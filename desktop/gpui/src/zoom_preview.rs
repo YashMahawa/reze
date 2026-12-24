@@ -1,6 +1,6 @@
 //! While the slider is held, rewrap a window of existing blocks. On
 //! release the normal builder refreshes all geometry and raster detail.
-use crate::page::{ItemKind, Page, PageLayout};
+use crate::page::{Item, ItemKind, Page, PageLayout};
 use crate::richtext::{Paragraph, Piece};
 use gpui::Window;
 
@@ -43,11 +43,51 @@ fn resize(paragraph: &mut Paragraph, ratio: f32) {
     }
 }
 
+/// One item with every length `ratio` times as large.
+pub(crate) fn scale_item(item: &mut Item, ratio: f32) {
+    item.above *= ratio;
+    item.below *= ratio;
+    item.left *= ratio;
+    item.right *= ratio;
+    match &mut item.kind {
+        ItemKind::Text(lines) => {
+            for line in lines {
+                resize(line, ratio);
+            }
+        }
+        ItemKind::Table(table) => {
+            table.scale *= ratio;
+            for cell in table.rows.iter_mut().flatten() {
+                resize(&mut cell.paragraph, ratio);
+            }
+        }
+        ItemKind::Figure { natural, caption, .. } => {
+            natural.0 *= ratio;
+            natural.1 *= ratio;
+            if let Some(tag) = caption {
+                tag.size *= ratio;
+            }
+        }
+        ItemKind::CodeHead(head) => head.em *= ratio,
+        ItemKind::ChartControls(controls) => controls.em *= ratio,
+        ItemKind::StepHead(head) => {
+            head.font_size *= ratio;
+            head.line *= ratio;
+        }
+        ItemKind::StepNav(nav) => {
+            nav.font_size *= ratio;
+            nav.em *= ratio;
+        }
+        ItemKind::Rule { .. } => {}
+    }
+}
+
 fn section(source: &Page, range: std::ops::Range<usize>, ratio: f32) -> Page {
     let mut page = Page {
         items: source.items[range].to_vec(),
         zoom: source.k() * ratio,
         picture_room: source.picture_room * ratio,
+        decks: source.decks.clone(),
         ..Page::default()
     };
     // A preview can start inside a child. Copy its ancestors first so the
@@ -68,44 +108,15 @@ fn section(source: &Page, range: std::ops::Range<usize>, ratio: f32) -> Page {
     let mut map = std::collections::HashMap::new();
     for item in &mut page.items {
         item.card = item.card.map(|i| copy_card(source, &mut page.cards, &mut map, i));
-        item.above *= ratio;
-        item.below *= ratio;
-        item.left *= ratio;
-        item.right *= ratio;
-        match &mut item.kind {
-            ItemKind::Text(lines) => {
-                for line in lines {
-                    resize(line, ratio);
-                }
-            }
-            ItemKind::Table(table) => {
-                table.scale *= ratio;
-                for cell in table.rows.iter_mut().flatten() {
-                    resize(&mut cell.paragraph, ratio);
-                }
-            }
-            ItemKind::Figure { natural, caption, .. } => {
-                natural.0 *= ratio;
-                natural.1 *= ratio;
-                if let Some(tag) = caption {
-                    tag.size *= ratio;
-                }
-            }
-            ItemKind::CodeHead(head) => head.em *= ratio,
-            ItemKind::ChartControls(controls) => controls.em *= ratio,
-            ItemKind::StepHead(head) => head.font_size *= ratio,
-            ItemKind::StepNav(nav) => {
-                nav.font_size *= ratio;
-                nav.em *= ratio;
-            }
-            ItemKind::Rule { .. } => {}
-        }
+        scale_item(item, ratio);
     }
     for card in &mut page.cards {
         if let crate::page::CardKind::Callout { icon_size, .. } = &mut card.kind {
             *icon_size *= ratio;
         }
     }
+    // A deck that fills the pane grows no further.
+    page.refit();
     page
 }
 
@@ -136,7 +147,9 @@ impl Preview {
         // all of a deck or the layout would differ.
         for (at, item) in source.items.iter().enumerate().skip(range.start) {
             if let ItemKind::StepNav(nav) = &item.kind {
-                let from = at.saturating_sub(nav.slide_items + 1);
+                let from = source.items[..at].iter()
+                    .rposition(|item| matches!(&item.kind, ItemKind::StepHead(head) if head.deck == nav.deck))
+                    .unwrap_or_else(|| at.saturating_sub(nav.slide_items + 1));
                 if from < range.end {
                     range.start = range.start.min(from);
                     range.end = range.end.max(at + 1);
@@ -154,7 +167,6 @@ impl Preview {
             .filter_map(|(&index, &shift)| Some((index.checked_sub(first_item).filter(|local| *local < count)?, shift * ratio)))
             .collect();
         layout.shift = shift;
-        crate::note_view::hold_heights(&page, &mut layout, old, first_item, ratio);
         let item = layout.items.get(local)?;
         let scroll = (held.place(item.y, item.height, zoom * ratio) - centre)
             .min((layout.height - height).max(0.0));
@@ -172,7 +184,7 @@ impl Preview {
 
 #[test]
 fn a_drag_keeps_source_ranges_and_only_copies_visible_cards() {
-    use crate::page::{Card, CardKind, Item};
+    use crate::page::{Card, CardKind};
     let fill = gpui::rgb(0x222222).into();
     let mut page = Page::default();
     page.text = "test".repeat(30000);

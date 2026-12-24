@@ -47,6 +47,8 @@ pub struct Palette {
     source_syntax: [Hsla; 7],
     pub selection: Hsla,
     pub find: Hsla,
+    /// What a step deck's card is painted with (`on_deck`).
+    deck: Option<std::sync::Arc<Palette>>,
     /// The page's background pattern, when the palette has one.
     pub pattern: Option<Pattern>,
     pub artwork: crate::artwork::Artwork,
@@ -132,6 +134,7 @@ impl Palette {
             source_syntax: [text; 7],
             selection,
             find,
+            deck: None,
             pattern,
             artwork: crate::artwork::Artwork::resolve(value, scheme),
         };
@@ -149,6 +152,7 @@ impl Palette {
         }
         palette.separate();
         palette.settle_code(value);
+        palette.deck = Some(std::sync::Arc::new(palette.on_deck()));
         palette
     }
 
@@ -188,6 +192,49 @@ impl Palette {
             };
             legible(ink, ground, TEXT_CONTRAST)
         })
+    }
+
+    /// The palette for a step deck: its `surface` is the card, a clear step
+    /// from the page, and `surface_low` the drawings' and tables' panels on
+    /// it, as clear a step back.
+    pub fn deck(&self) -> &Self {
+        self.deck.as_deref().unwrap_or(self)
+    }
+
+    fn on_deck(&self) -> Self {
+        let solid = |color: Hsla| Self::alpha(color, 1.0);
+        let page = solid(self.surface);
+        let card = stand_out(solid(self.surface_high), self.primary, &[page], LAYER_CONTRAST);
+        // Lighter paper on a light card, the page's own depth on a dark one.
+        let panel = if self.dark { page } else { page.blend(Self::alpha(gpui::white(), 0.6)) };
+        let mut deck = self.clone();
+        deck.surface = card;
+        deck.surface_low = panel;
+        // The tables' and code's header rows, on the panel and the card.
+        deck.surface_high = card.blend(Self::alpha(self.primary, if self.dark { 0.14 } else { 0.10 }));
+        let grounds = [card, panel, deck.surface_high];
+        for ink in [&mut deck.text, &mut deck.muted, &mut deck.primary, &mut deck.link, &mut deck.heading] {
+            for ground in grounds {
+                *ink = legible(*ink, ground, TEXT_CONTRAST);
+            }
+        }
+        // The arrows and the count, on the card.
+        deck.secondary_container = stand_out(self.secondary_container, self.primary, &[card], FILL_CONTRAST);
+        deck.on_secondary_container = legible(self.on_secondary_container, deck.secondary_container, TEXT_CONTRAST);
+        deck.primary_container = stand_out(self.primary_container, self.primary, &[card], FILL_CONTRAST);
+        deck.on_primary_container = legible(self.on_primary_container, deck.primary_container, TEXT_CONTRAST);
+        deck.outline = stand_out(self.outline, deck.text, &[page, card, panel], EDGE_CONTRAST);
+        // The code keeps a theme's own colours.
+        if self.code_ring.is_none() && self.code_body == self.surface_low {
+            deck.code_body = panel;
+            deck.code_head = deck.surface_high;
+            deck.code_line = Self::alpha(deck.outline, 0.8);
+            deck.code_text = legible(self.code_text, panel, TEXT_CONTRAST);
+            deck.code_head_text = legible(self.code_head_text, deck.code_head, TEXT_CONTRAST);
+            deck.code_label = legible(self.code_label, deck.code_head, TEXT_CONTRAST);
+            deck.syntax = deck.syntax_on(panel);
+        }
+        deck
     }
 
     /// A syntax colour on a code card, or (`page`) on the bare page.
@@ -473,6 +520,41 @@ const LINE_CONTRAST: f64 = 1.55;
 
 /// `color`, mixed towards `ink` until it has `least` contrast with every one
 /// of `grounds`.
+/// A step deck's card against the page, and its panels against the card.
+const LAYER_CONTRAST: f64 = 1.13;
+/// Its edges, against all of them.
+const EDGE_CONTRAST: f64 = 1.6;
+
+/// The page, a step deck's card and the panels on it are three tones, with
+/// edges, words and controls that show on each.
+#[test]
+fn a_step_decks_layers_can_be_told_apart_in_every_built_in_theme() {
+    for (accent, _) in theme::ACCENTS.iter().filter(|(id, _)| *id != "system" && *id != "custom") {
+        for scheme in ["light", "dark", "black"] {
+            let p = Palette::with_scheme(&serde_json::json!({ "accent": accent }), scheme);
+            let deck = p.deck();
+            let name = format!("{accent} {scheme}");
+            let (page, card, panel) = (p.surface, deck.surface, deck.surface_low);
+            assert!(contrast(page, card) >= LAYER_CONTRAST, "{name} card {:.2}", contrast(page, card));
+            assert!(contrast(card, panel) >= LAYER_CONTRAST, "{name} panel {:.2}", contrast(card, panel));
+            for ground in [page, card, panel] {
+                assert!(contrast(deck.outline, ground) >= EDGE_CONTRAST - 0.01, "{name} edge {:.2}", contrast(deck.outline, ground));
+            }
+            for ink in [deck.text, deck.muted, deck.primary, deck.link] {
+                assert!(contrast(ink, card) >= TEXT_CONTRAST - 0.01 && contrast(ink, panel) >= TEXT_CONTRAST - 0.01, "{name} words");
+            }
+            assert!(contrast(deck.secondary_container, card) >= FILL_CONTRAST - 0.01 && contrast(deck.on_secondary_container, deck.secondary_container) >= TEXT_CONTRAST - 0.01, "{name} arrows");
+            // The other steps' dots, and an arrow with nowhere to go.
+            assert!(contrast(card.blend(Palette::alpha(deck.muted, STEP_DOT)), card) >= 2.0, "{name} dots");
+            assert!(contrast(card.blend(Palette::alpha(deck.text, STEP_OFF)), card) >= 2.3, "{name} disabled arrow");
+        }
+    }
+}
+
+/// The strength of another step's dot, and of a disabled arrow.
+pub const STEP_DOT: f32 = 0.6;
+pub const STEP_OFF: f32 = 0.5;
+
 fn stand_out(color: Hsla, ink: Hsla, grounds: &[Hsla], least: f64) -> Hsla {
     let channels = |color: Hsla| Palette::bytes(color).map(f64::from);
     let clear = |color: Hsla| grounds.iter().all(|ground| crate::svg_theme::contrast(channels(color), channels(*ground)) >= least);

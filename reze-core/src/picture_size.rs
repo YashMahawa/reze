@@ -51,6 +51,15 @@ pub fn shown_scale(svg: &str, body: f64) -> f64 {
     (body / label).max(READABLE / least).min(1.0)
 }
 
+/// [`shown_scale`] on a full-screen slide: a drawing with labels smaller than
+/// the text also grows until they match, within reason.
+pub fn slide_scale(svg: &str, body: f64) -> f64 {
+    match svg_size(svg).and_then(|size| size.labels) {
+        Some((label, least)) if body > 0.0 => (body / label).max(READABLE / least).min(1.8),
+        _ => 1.0,
+    }
+}
+
 fn number(value: &str) -> Option<(f64, &str)> {
     let value = value.trim();
     let end = value.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+'))).unwrap_or(value.len());

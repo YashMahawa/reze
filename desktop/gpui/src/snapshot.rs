@@ -196,6 +196,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
         if !shown(*y, *h) {
             continue;
         }
+        let k = page.k_of(Some(*card));
         let card = &page.cards[*card];
         let x = x + offset;
         match &card.kind {
@@ -222,7 +223,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 rect(&mut svg, x, *y + 12.0, 4.0, (*h - 24.0).max(1.0), Hsla { a: 0.5, ..*accent }, 2.0);
             }
             CardKind::Code { fill, ring, shape } => {
-                let (top, bottom) = shape.corners(page.k());
+                let (top, bottom) = shape.corners(k);
                 slab(&mut svg, x, *y, *w, *h, *fill, [top, top, bottom, bottom]);
                 if let Some(ring) = ring {
                     let (stroke, _) = color(*ring);
@@ -231,10 +232,11 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 }
             }
             CardKind::Properties { fill, .. } => rect(&mut svg, x, *y, *w, *h, *fill, 16.0),
-            CardKind::StepDeck { fill, border } | CardKind::Diagram { fill, border } => {
-                rect(&mut svg, x, *y, *w, *h, *fill, 16.0);
+            CardKind::StepDeck { fill, border, .. } | CardKind::Diagram { fill, border } => {
+                let radius = k * if matches!(card.kind, CardKind::StepDeck { .. }) { crate::page::DECK_RADIUS } else { crate::page::PANEL_RADIUS };
+                rect(&mut svg, x, *y, *w, *h, *fill, radius);
                 let (stroke, _) = color(*border);
-                let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="16" fill="none" stroke="{stroke}"/>"#, x + 0.5, y + 0.5, w - 1.0, h - 1.0);
+                let _ = write!(svg, r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{radius:.1}" fill="none" stroke="{stroke}"/>"#, x + 0.5, y + 0.5, w - 1.0, h - 1.0);
             }
         }
     }
@@ -289,7 +291,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 header_text(&mut svg, "▣", x + dx + w / 2.0, placed.y + dy + h / 2.0, head.font_size, head.icon);
             }
             (Placed::CodeHead(row), ItemKind::CodeHead(head)) => {
-                let k = page.k();
+                let k = page.k_of(item.card);
                 let card = item.card.and_then(|at| layout.cards.iter().find(|card| card.0 == at)).and_then(|&(at, x, _, w, _)| match page.cards[at].kind {
                     CardKind::Code { shape, .. } => Some((x + offset, w, shape)),
                     _ => None,
@@ -329,7 +331,7 @@ pub fn svg(page: &Page, layout: &PageLayout, left: f32, top: f32, width: f32, he
                 let disabled = Hsla { a: 0.12, ..nav.disabled };
                 for (r, line, enabled, fill, ink) in [
                     (layout.prev_rect, &layout.prev, nav.current > 0, nav.tonal, nav.on_tonal),
-                    (layout.next_rect, &layout.next, nav.current + 1 < nav.count, nav.primary, nav.on_primary),
+                    (layout.next_rect, &layout.next, nav.current + 1 < nav.count, nav.filled, nav.on_primary),
                 ] {
                     rect(&mut svg, x + r.0, placed.y + r.1, r.2, r.3, if enabled { fill } else { disabled }, r.3 * 0.5);
                     label(&mut svg, line, x + r.0 + r.2 / 2.0, if enabled { ink } else { nav.muted });

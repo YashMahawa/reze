@@ -1535,7 +1535,7 @@ impl Workspace {
     }
 
     fn zoom_reset(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(view) = self.current().cloned() {
+        if let Some(view) = self.current().cloned().filter(|_| self.presenter.is_none()) {
             view.update(cx, |view, cx| view.glide_zoom(1.0, cx));
         }
         self.zoom_field_shown = -1.0;
@@ -1544,8 +1544,9 @@ impl Workspace {
 
     /// One of GTK's round zoom steps up (`direction` > 0) or down.
     fn zoom(&mut self, direction: i32, _: &mut Window, cx: &mut Context<Self>) {
-        // The slider and field follow the zoom on each frame.
-        if let Some(view) = self.current().cloned() {
+        // The slider and field follow the zoom on each frame. The note under
+        // a presented deck stays as it was.
+        if let Some(view) = self.current().cloned().filter(|_| self.presenter.is_none()) {
             view.update(cx, |view, cx| view.glide_zoom(crate::zoom::step(view.zoom_target(), direction), cx));
         }
         cx.notify();
@@ -2709,7 +2710,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// GTK's presenter: the deck alone, full screen, at 1.45x, on the
+    /// GTK's presenter: the deck alone, full screen, on the
     /// reader's step; arrows, Home and End step, Esc returns.
     fn present(&mut self, owner: gpui::WeakEntity<NoteView>, source: &SharedString, deck: usize, step: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.presenter.is_some() {
@@ -2722,7 +2723,7 @@ impl Workspace {
             let mut view = NoteView::new(None, text, None, Mode::Read, palette, cx);
             view.show_step(0, step, cx);
             // Set directly: a slide's zoom is its own, never the shared one.
-            view.zoom = 1.45;
+            view.zoom = 1.0;
             view.presenter_owner = Some(owner.clone());
             view
         });

@@ -98,7 +98,7 @@ pub struct Context<'a> {
     /// The tallest a figure may be at 100 %: less inside a step deck's card.
     pub max_picture: f32,
     /// Presented full screen: the tallest a step's picture may be there.
-    pub presenting: Option<f32>,
+    pub presenting: bool,
     pub family: SharedString,
     /// The note's folder, for relative pictures.
     pub folder: Option<PathBuf>,
@@ -141,8 +141,6 @@ pub struct Context<'a> {
     pub charts: Option<std::rc::Rc<crate::chart_controls::Charts>>,
     /// What the drawing being built stands on (its box), else the page.
     pub figure_paper: Option<Hsla>,
-    /// Building a step's body on its own, ahead of its deck.
-    in_deck: bool,
     /// The bytes Source's folds hide (`source_chrome`).
     pub folded: Vec<std::ops::Range<usize>>,
     /// The note's file and the workspace folder, which `![[embeds]]` are
@@ -367,7 +365,7 @@ impl<'a> Context<'a> {
             scale,
             zoom: 1.0,
             max_picture: MAX_PICTURE_HEIGHT,
-            presenting: None,
+            presenting: false,
             family: crate::fonts::reading().into(),
             folder,
             assets: None,
@@ -388,7 +386,6 @@ impl<'a> Context<'a> {
             reveal: None,
             charts: None,
             figure_paper: None,
-            in_deck: false,
             folded: Vec::new(),
             note: None,
             workspace: None,
@@ -558,7 +555,7 @@ impl<'a> Context<'a> {
         // Shown at most the column's width (any width full screen, or
         // before the column is known).
         let (column, zoom, scale) = (self.column, self.zoom, self.scale);
-        let whole = column <= 0.0 || self.presenting.is_some();
+        let whole = column <= 0.0 || self.presenting;
         let widest = |(w, h): (f32, f32)| {
             if whole {
                 return f32::INFINITY;
@@ -650,15 +647,13 @@ impl<'a> Context<'a> {
                     Some(crate::visual::Kind::Svg | crate::visual::Kind::Mermaid) => (natural.0 * text, natural.1 * text),
                     _ => natural,
                 };
-                let (w, h) = if self.presenting.is_some() {
-                    crate::visual::fit_block(language, drawn, room, f64::from(self.max_picture))
-                } else {
-                    // As the PDF: labels about the size of the text around
-                    // them, and never larger than the drawing itself.
-                    let shown = label_scale(svg.id, &svg.text, self.size / self.zoom.max(0.01));
-                    let own = (natural.0 * shown, natural.1 * shown);
-                    crate::visual::fit(own, room.min(own.0), f64::from(self.max_picture))
-                };
+                // As the PDF: labels about the size of the text around
+                // them, and never larger than the drawing itself.
+                let body = self.size / self.zoom.max(0.01);
+                // On a slide a small one grows until they are.
+                let shown = if self.presenting { reze_core::slide_scale(&svg.text, f64::from(body)) } else { label_scale(svg.id, &svg.text, body) };
+                let own = (natural.0 * shown, natural.1 * shown);
+                let (w, h) = crate::visual::fit(own, room.min(own.0), f64::from(self.max_picture));
                 // Match the drag preview, including the natural-size cap on
                 // portrait diagrams. Rasterize only at the settled zoom.
                 // Keep a stable base image across zoom levels. Only visible
@@ -1668,7 +1663,7 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[reze_document::R
             }
             Segment::Figure(content, natural, link, source, view, gap, scrolls, number, bare, drawing) => {
                 first_segment = false;
-                if drawing && !bare && boxes_drawing(natural, k) {
+                if drawing && !bare && !builder.cx.presenting && boxes_drawing(natural, k) {
                     let (outer, fill) = (builder.card, diagram_fill(builder));
                     builder.page.cards.push(diagram_card(palette, fill, outer));
                     builder.card = Some(builder.page.cards.len() - 1);
@@ -1759,8 +1754,10 @@ fn code_block(builder: &mut Builder, block: &Block) {
                 view = Some(moved.view.clone());
             }
             let outer = builder.card;
-            builder.page.cards.push(diagram_card(palette, fill, outer));
-            builder.card = Some(builder.page.cards.len() - 1);
+            if !builder.cx.presenting {
+                builder.page.cards.push(diagram_card(palette, fill, outer));
+                builder.card = Some(builder.page.cards.len() - 1);
+            }
             let below = if live.is_some() { 0.3 * em } else { 1.2 * em };
             let view = view.map(|view| Arc::new(crate::page::Viewable {
                 title: view.title.clone(),
@@ -1794,8 +1791,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
         }
     }
     let card_was = builder.card;
-    let on_step = on_step_card(builder);
-    let fill = if on_step { palette.surface } else { palette.code_body };
+    let fill = palette.code_body;
     let shape = CodeShape::Block { open: true, joined: false };
     builder.page.cards.push(Card { kind: CardKind::Code { fill, ring: palette.code_ring, shape }, fill, parent: card_was });
     builder.card = Some(builder.page.cards.len() - 1);
@@ -1857,7 +1853,7 @@ fn code_block(builder: &mut Builder, block: &Block) {
                 pieces.push(builder.text_piece(&body[at..s], look.clone(), None));
             }
             let mut colored = look.clone();
-            colored.color = palette.syntax(kind, on_step);
+            colored.color = palette.syntax(kind, false);
             colored.italic = kind == reze_document::syntax::Kind::Comment;
             pieces.push(builder.text_piece(&body[s..e], colored, None));
             at = e;
@@ -1886,19 +1882,9 @@ fn code_block(builder: &mut Builder, block: &Block) {
     builder.card = card_was;
 }
 
-/// A step card is painted in the tables' body colour too, so a card on one
-/// takes the page's, or it would have no edge.
-fn on_step_card(builder: &Builder) -> bool {
-    let palette = builder.cx.palette;
-    let up = |card: usize| builder.page.cards.get(card).and_then(|card| card.parent);
-    palette.code_body == palette.surface_low
-        && builder.cx.presenting.is_none()
-        && (builder.cx.in_deck || std::iter::successors(builder.card, |card| up(*card)).any(|card| matches!(builder.page.cards[card].kind, CardKind::StepDeck { .. })))
-}
-
-/// The surface a drawing's box has here.
+/// The surface a drawing's box has here: a step deck's panel, on its card.
 fn diagram_fill(builder: &Builder) -> Hsla {
-    if on_step_card(builder) { builder.cx.palette.surface } else { builder.cx.palette.surface_low }
+    if builder.cx.presenting { builder.cx.palette.surface } else { builder.cx.palette.surface_low }
 }
 
 /// The box around a drawing on `fill`, in the card `parent`.
@@ -2028,7 +2014,6 @@ fn preload_step(cx: &mut Context, body: &str) {
     scratch.zoom = cx.zoom;
     scratch.charts = cx.charts.clone();
     scratch.preloading = true;
-    scratch.in_deck = cx.presenting.is_none();
     let blocks = reze_document::rich_presentation_html(body);
     build_blocks(body, &blocks, &mut scratch);
     cx.preloads.append(&mut scratch.jobs);
@@ -2039,26 +2024,27 @@ fn preload_step(cx: &mut Context, body: &str) {
 /// dots and Next to move between steps.
 fn step_deck(builder: &mut Builder, deck: &reze_document::StepDeck) {
     let em = builder.cx.size;
-    let palette = builder.cx.palette;
     let number = builder.decks;
     builder.decks += 1;
     let count = deck.steps.len();
     if count == 0 {
         return;
     }
+    // Everything on the card is painted for the card. A slide is one plain
+    // page: its drawings stand on it bare (Android's presenter).
+    let outside = builder.cx.palette;
+    let presenting = builder.cx.presenting;
+    let palette = if presenting { outside } else { outside.deck() };
+    builder.cx.palette = palette;
     let current = builder.cx.steps.get(&number).copied().unwrap_or(0).min(count - 1);
     let card_was = builder.card;
     let first_item = builder.page.items.len();
-    let fill = palette.surface_low;
-    // Android's card: a low surface, a thin outline, a 16px corner.
-    let border = palette.outline;
-    builder.page.cards.push(Card { kind: CardKind::StepDeck { fill, border }, fill, parent: card_was });
+    let fill = palette.surface;
+    let border = if presenting { gpui::transparent_black() } else { palette.outline };
+    builder.page.cards.push(Card { kind: CardKind::StepDeck { fill, border, em, scale: 1.0 }, fill, parent: card_was });
     let card = Some(builder.page.cards.len() - 1);
     builder.card = card;
-    // GTK's `PICTURE_HEIGHT`: a card's pictures stay short enough that a
-    // step reads as one slide.
-    let inline = (360.0 * em / builder.cx.zoom.max(0.01) / 18.0).min(MAX_PICTURE_HEIGHT);
-    let tallest = std::mem::replace(&mut builder.cx.max_picture, builder.cx.presenting.map_or(inline, |cap| cap / builder.cx.zoom.max(0.01)));
+    // The deck's plan (`page::deck`) sizes the pictures.
     let text_item = |builder: &mut Builder, text: &str, look: Look, link: Option<SharedString>, above: f32, below: f32| {
         let piece = builder.text_piece(text, look.clone(), link);
         let source = piece.source();
@@ -2066,7 +2052,7 @@ fn step_deck(builder: &mut Builder, deck: &reze_document::StepDeck) {
         builder.item(ItemKind::Text(vec![para(vec![piece], 1.3, look.size)]), source, above, below, 0.0);
     };
     // GTK's heading row: the title, then the "2 / 5" pill and Present.
-    let label = format!("{} / {count}", current + 1);
+    let label = crate::i18n::trf("{step} of {count}", &[("step", &(current + 1).to_string()), ("count", &count.to_string())]);
     // Scratch pages have no Present action. Serializing all N steps on
     // each of N height measurements grows quadratically with deck size.
     let source: SharedString = if builder.cx.preloading { "".into() } else { deck.to_markdown().into() };
@@ -2076,7 +2062,7 @@ fn step_deck(builder: &mut Builder, deck: &reze_document::StepDeck) {
     if builder.live {
         room += (crate::page::STEP_HEAD + 8.0) * k;
     }
-    let presenting = builder.cx.presenting.is_some();
+    let title_size = em * if presenting { 1.2 } else { 1.0 };
     let head = |builder: &mut Builder, overlay: bool, above: f32| {
         let spec = crate::page::StepHead {
             deck: number,
@@ -2084,6 +2070,7 @@ fn step_deck(builder: &mut Builder, deck: &reze_document::StepDeck) {
             label: label.clone().into(),
             font_size: head_size,
             overlay,
+            line: if overlay { title_size * 1.3 } else { 0.0 },
             edit: builder.live,
             pill: palette.primary_container,
             text: palette.on_primary_container,
@@ -2097,17 +2084,17 @@ fn step_deck(builder: &mut Builder, deck: &reze_document::StepDeck) {
     let mut title_item = None;
     if !deck.title.trim().is_empty() {
         let mut look = builder.cx.body();
-        look.size = em;
+        look.size = title_size;
         look.weight = FontWeight(600.0);
         look.color = palette.text;
         head(builder, true, 0.4 * em);
         title_item = Some(builder.page.items.len());
-        text_item(builder, deck.title.trim(), look, None, 0.0, 0.4 * em);
+        text_item(builder, deck.title.trim(), look, None, 0.0, 0.2 * em);
     } else {
         head(builder, false, 0.2 * em);
     }
     // Android's presenter leaves the introduction to the page.
-    if !deck.intro.trim().is_empty() && builder.cx.presenting.is_none() {
+    if !deck.intro.trim().is_empty() && !builder.cx.presenting {
         let blocks = reze_document::rich_presentation_html(&deck.intro);
         let whole = std::mem::replace(&mut builder.markdown, deck.intro.as_str().into());
         render_blocks(builder, &blocks, card);
@@ -2121,13 +2108,13 @@ fn step_deck(builder: &mut Builder, deck: &reze_document::StepDeck) {
     let top_gap = if deck.title.trim().is_empty() && deck.intro.trim().is_empty() { 0.4 * em } else { 1.0 * em };
     // GTK's eyebrow: "STEP 2" (the pill above gives the count).
     let eyebrow = builder.page.items.len();
-    text_item(builder, &format!("{} {}", crate::i18n::tr("Step"), current + 1).to_uppercase(), counter, None, top_gap, 0.25 * em);
+    text_item(builder, &format!("{} {}", crate::i18n::tr("Step"), current + 1).to_uppercase(), counter, None, top_gap, 0.1 * em);
     if !step.label.trim().is_empty() {
         let mut look = builder.cx.body();
-        look.size = em * 1.5;
+        look.size = em * 1.35;
         look.weight = FontWeight(400.0);
         look.color = palette.text;
-        text_item(builder, step.label.trim(), look, None, 0.1 * em, 0.55 * em);
+        text_item(builder, step.label.trim(), look, None, 0.05 * em, 0.4 * em);
     }
     let start = builder.page.items.len();
     let blocks = reze_document::rich_presentation_html(&step.body);
@@ -2144,7 +2131,6 @@ fn step_deck(builder: &mut Builder, deck: &reze_document::StepDeck) {
             preload_step(builder.cx, &deck.steps[neighbour].body);
         }
     }
-    builder.cx.max_picture = tallest;
     builder.card = card;
     // Unseen: the space above the controls, which a taller step's room opens at.
     builder.item(ItemKind::Rule { color: gpui::transparent_black() }, builder.page.text.len()..builder.page.text.len(), 0.6 * em, 0.2 * em, 0.0);
@@ -2164,26 +2150,17 @@ fn step_deck(builder: &mut Builder, deck: &reze_document::StepDeck) {
         next: SharedString::from(crate::i18n::tr("Next")),
         font_size: f32::from(crate::theme::ui(crate::theme::LABEL)).clamp(13.0, 21.0) * k,
         primary: palette.primary,
+        filled: palette.secondary_container,
         muted: palette.muted,
-        dot: palette.outline,
-        on_primary: palette.on_primary,
+        dot: Palette::alpha(palette.muted, crate::palette::STEP_DOT),
+        on_primary: palette.on_secondary_container,
         // Previous is filled like Next whenever it can be pressed.
-        tonal: palette.primary,
-        on_tonal: palette.on_primary,
+        tonal: palette.secondary_container,
+        on_tonal: palette.on_secondary_container,
         disabled: palette.text,
-        dots: presenting,
+        dots: true,
         em,
     };
-    // Pictures stop at GTK's card height, so a step reads as a slide.
-    let cap = builder.cx.presenting.unwrap_or_else(|| crate::page::step_picture_height(em));
-    for item in &mut builder.page.items[first_item..] {
-        let scrolls = item.scrolls;
-        if let ItemKind::Figure { natural, view: Some(_), .. } = &mut item.kind {
-            if !scrolls && natural.1 > cap {
-                *natural = (natural.0 * cap / natural.1, cap);
-            }
-        }
-    }
     builder.item(ItemKind::StepNav(nav), builder.page.text.len()..builder.page.text.len(), 0.15 * em, 0.2 * em, 0.0);
     for item in &mut builder.page.items[first_item..] {
         let code = item.card.and_then(|at| builder.page.cards.get(at)).is_some_and(|at| at.parent == card && matches!(at.kind, CardKind::Code { .. } | CardKind::Diagram { .. }));
@@ -2203,6 +2180,7 @@ fn step_deck(builder: &mut Builder, deck: &reze_document::StepDeck) {
         builder.page.items[title].right += room;
     }
     builder.card = card_was;
+    builder.cx.palette = outside;
 }
 
 /// A Python cell's output inside its box: printed text, errors in the
@@ -2930,7 +2908,7 @@ fn nested_cards_and_quotes_step_in_within_their_parent() {
     let cards = vec![
         card(CardKind::Callout { accent: ink, icon: None, icon_size: 0.0, tight: false }, None),
         card(CardKind::Code { fill: ink, ring: None, shape: CodeShape::Plain }, Some(0)),
-        card(CardKind::StepDeck { fill: ink, border: ink }, None),
+        card(CardKind::StepDeck { fill: ink, border: ink, em: 16.0, scale: 1.0 }, None),
         card(CardKind::Quote { accent: ink }, Some(2)),
         card(CardKind::Code { fill: ink, ring: None, shape: CodeShape::Plain }, Some(3)),
     ];

@@ -26,7 +26,9 @@ pub enum CardKind {
     /// card's surface and edge.
     Diagram { fill: Hsla, border: Hsla },
     /// A step deck (`reze-steps`) slide card.
-    StepDeck { fill: Hsla, border: Hsla },
+    /// `em` is its text size as built, `scale` how it has been resized since
+    /// (`page::deck`).
+    StepDeck { fill: Hsla, border: Hsla, em: f32, scale: f32 },
 }
 
 #[derive(Clone)]
@@ -129,14 +131,15 @@ pub struct StepNav {
     pub muted: Hsla,
     /// The other steps' dots.
     pub dot: Hsla,
-    /// The ink on Next, the filled button.
+    /// Next, and its ink.
+    pub filled: Hsla,
     pub on_primary: Hsla,
     /// Previous (Android's filled tonal button), and the ink a disabled
     /// button fades from.
     pub tonal: Hsla,
     pub on_tonal: Hsla,
     pub disabled: Hsla,
-    /// Presented: round arrows with a dot per step between them (Android).
+    /// A dot per step between the arrows (Android), else "2 of 5".
     pub dots: bool,
     /// The reading size, for the inline picture height.
     pub em: f32,
@@ -165,6 +168,8 @@ pub struct StepHead {
     pub label: SharedString,
     pub font_size: f32,
     pub overlay: bool,
+    /// The title's line height, beside which it stands.
+    pub line: f32,
     /// Live's "Edit step Markdown" button, left of the pill.
     pub edit: bool,
     /// Presented: the step count shows and the button closes (Android).
@@ -175,12 +180,12 @@ pub struct StepHead {
     pub icon: Hsla,
 }
 
-pub const STEP_HEAD: f32 = 32.0;
-const STEP_PILL_HEIGHT: f32 = 28.0;
+pub const STEP_HEAD: f32 = 40.0;
+const STEP_PILL_HEIGHT: f32 = 32.0;
 
 /// The room a deck's title keeps free for its heading tools.
 pub fn step_head_room(label_width: f32, k: f32) -> f32 {
-    label_width + (20.0 + 8.0 + STEP_HEAD + 8.0) * k
+    label_width + (26.0 + 8.0 + STEP_HEAD + 8.0) * k
 }
 
 pub struct StepHeadPlaced {
@@ -373,6 +378,10 @@ pub struct Page {
     /// The tallest a picture or diagram shows, so that all of it is on
     /// screen at once (0: no limit). The viewer has the detail.
     pub picture_room: f32,
+    /// How each step deck, by number, is arranged (none: as it comes).
+    pub decks: std::collections::HashMap<usize, DeckPlan>,
+    /// Where each deck's parts were put by the last layout.
+    pub(crate) arranged: std::cell::RefCell<std::collections::HashMap<usize, deck::Geometry>>,
 }
 
 /// What of the pane's height a picture may take, leaving its frame and a
@@ -388,9 +397,13 @@ pub fn picture_room(height: f32, zoom: f32) -> f32 {
     (height * PICTURE_SHARE / 16.0).floor().max(10.0) * 16.0 * zoom
 }
 
-pub(crate) const STEP_HEIGHT: f32 = 48.0;
+pub(crate) const STEP_HEIGHT: f32 = 52.0;
+/// Another step's dot, and the space between two.
+const STEP_DOT: f32 = 9.0;
+const STEP_DOT_SHOWN: f32 = 12.0;
+const STEP_DOT_GAP: f32 = 7.0;
 /// How much wider than tall both arrow pills are.
-const STEP_WIDE: f32 = 1.6;
+const STEP_WIDE: f32 = 1.0;
 /// A progress pip, how much longer the current one is, and the space
 pub struct StepNavPlaced {
     pub(crate) prev: gpui::ShapedLine,
@@ -786,7 +799,9 @@ fn clip_across(rect: (f32, f32, f32, f32), left: f32, right: f32) -> Option<(f32
     (end > start).then_some((start, y, end - start, h))
 }
 
+mod deck;
 mod presenter;
+pub use deck::{plan_deck, DeckPlan, Room, Stage};
 
 /// A page laid out at a width.
 #[derive(Default)]
@@ -801,12 +816,8 @@ pub struct PageLayout {
     /// these offsets change on a sideways scroll, never the layout; read
     /// through `shift_at`, which clamps them to the block's overflow.
     pub shift: std::collections::HashMap<usize, f32>,
-    /// Room added above a presented deck's controls to fill the screen.
-    pub(crate) stretch: f32,
-    /// The room a shorter presented step leaves for the tallest one, and how
-    /// far its content has been moved down to sit centred.
-    pub(crate) pad: f32,
-    pub(crate) centred: f32,
+    /// Where each deck's steps change, by deck number.
+    pub(crate) stages: std::collections::HashMap<usize, Stage>,
     /// How many items are still `Placed::Pending`.
     pub(crate) unshaped: usize,
     /// The room offered to wide formulas, kept for shaping the rest.
@@ -835,6 +846,12 @@ pub fn card_pads(kind: &CardKind, k: f32) -> (f32, f32) {
         _ => (CARD_PAD * k, CARD_PAD * k),
     }
 }
+/// How a step deck lifts off the page: (down, blur, strength).
+const DECK_SHADOW: [(f32, f32, f32); 2] = [(1.0, 3.0, 0.16), (4.0, 14.0, 0.12)];
+/// A step deck's corner (Material's extra large), and a drawing's box's,
+/// which sits inside it.
+pub(crate) const DECK_RADIUS: f32 = 28.0;
+pub(crate) const PANEL_RADIUS: f32 = 16.0;
 /// GTK's picture frame corner.
 pub const FRAME_RADIUS: f32 = 12.0;
 pub(crate) const CELL_PAD_X: f32 = 12.0;
@@ -893,26 +910,32 @@ impl Page {
         let mut y = 0.0f32;
         let mut previous_below = 0.0f32;
         let mut previous_card: Option<usize> = None;
+        let mut arranged_cards = std::collections::HashMap::new();
+        let mut skip = 0;
         for (index, item) in self.items.iter().enumerate() {
+            if index < skip { continue; }
+            // A planned deck is one block in whatever holds its card.
+            let deck = if self.decks.is_empty() { None } else { self.planned(index) };
+            let card = if deck.is_some() { item.card.and_then(|card| self.cards[card].parent) } else { item.card };
             // A card's padding opens above its first item and closes below its last.
             let is_child_of = |child: Option<usize>, parent: Option<usize>| match (child, parent) {
                 (Some(c), Some(p)) => self.cards.get(c).is_some_and(|card| card.parent == Some(p)),
                 _ => false,
             };
-            let opens = item.card.is_some() && item.card != previous_card && !is_child_of(previous_card, item.card);
-            let closes = previous_card.is_some() && item.card != previous_card && !is_child_of(item.card, previous_card);
+            let opens = card.is_some() && card != previous_card && !is_child_of(previous_card, card);
+            let closes = previous_card.is_some() && card != previous_card && !is_child_of(card, previous_card);
             let mut gap = if index == 0 { item.above.min(8.0 * k) } else { previous_below.max(item.above) };
-            if opens || closes {
+            if opens || closes || deck.is_some() && index > 0 {
                 gap = gap.max(12.0 * k);
             }
-            if opens && item.card.is_some_and(|card| matches!(self.cards[card].kind, CardKind::Code { shape: CodeShape::Output, .. })) {
+            if opens && card.is_some_and(|card| matches!(self.cards[card].kind, CardKind::Code { shape: CodeShape::Output, .. })) {
                 gap = JOINED_GAP * k;
             }
             if closes {
                 if let Some(prev) = previous_card {
                     y += card_pads(&self.cards[prev].kind, k).1;
                     if let Some(parent) = self.cards[prev].parent {
-                        if item.card != Some(parent) && !is_child_of(item.card, Some(parent)) {
+                        if card != Some(parent) && !is_child_of(card, Some(parent)) {
                             y += card_pads(&self.cards[parent].kind, k).1;
                         }
                     }
@@ -920,12 +943,29 @@ impl Page {
             }
             y += gap;
             if opens {
-                y += item.card.map_or(CARD_PAD * k, |card| card_pads(&self.cards[card].kind, k).0);
+                y += card.map_or(CARD_PAD * k, |card| card_pads(&self.cards[card].kind, k).0);
                 // A card that starts with another opens above both.
-                if let Some(parent) = item.card.and_then(|card| self.cards[card].parent) {
+                if let Some(parent) = card.and_then(|card| self.cards[card].parent) {
                     if previous_card != Some(parent) && !is_child_of(previous_card, Some(parent)) {
                         y += card_pads(&self.cards[parent].kind, k).0;
                     }
+                }
+            }
+            if let Some((plan, last)) = deck {
+                let kept: Option<Vec<PlacedItem>> = (index..=last)
+                    .map(|at| reuse.get(at).copied().flatten().and_then(|(from, delta)| old.get_mut(from).filter(|_| delta == 0).and_then(Option::take)))
+                    .collect();
+                if let (Some(made), ItemKind::StepHead(head)) = (self.arrange_again(index, &plan, width, kept, window), &item.kind) {
+                    if index == 0 { y = y.max(plan.top * k); }
+                    out.items.extend(made.items.into_iter().map(|mut item| { item.y += y; item }));
+                    arranged_cards.extend(made.cards.into_iter().map(|(card, x, top, w, h)| (card, (x, y + top, w, h))));
+                    out.stages.insert(head.deck, Stage { top: y + made.stage.top, bottom: y + made.stage.bottom, ..made.stage });
+                    out.slide |= plan.side;
+                    y += made.height;
+                    previous_below = 12.0 * k;
+                    previous_card = card;
+                    skip = last + 1;
+                    continue;
                 }
             }
             let x = item.left;
@@ -971,7 +1011,7 @@ impl Page {
                 y += out.items.last().map_or(0.0, PlacedItem::rule_gap) + k;
             }
             previous_below = item.below;
-            previous_card = item.card;
+            previous_card = card;
         }
         if let Some(prev) = previous_card {
             y += card_pads(&self.cards[prev].kind, k).1;
@@ -982,11 +1022,16 @@ impl Page {
         out.height = y + previous_below.min(24.0 * k);
         for (index, item) in self.items.iter().enumerate() {
             if let ItemKind::StepNav(nav) = &item.kind {
-                out.arrange_step(self, index, nav, false, window);
+                if self.decks.contains_key(&nav.deck) { continue; }
+                out.arrange_step(self, index, nav, window);
             }
         }
         let bounds = self.card_spans();
         for (card, span) in bounds.into_iter().enumerate() {
+            if let Some(&(x, y, w, h)) = arranged_cards.get(&card) {
+                out.cards.push((card, x, y, w, h));
+                continue;
+            }
             let Some((first, last, min_left, min_right)) = span else { continue };
             let (pad_top, pad_bottom) = card_pads(&self.cards[card].kind, k);
             let top = out.items[first].y - pad_top - self.nested_pads(first, card, k).0;
@@ -1037,14 +1082,15 @@ impl Page {
 
     /// The tallest `item` may be as a picture.
     pub(crate) fn room_for(&self, item: &Item) -> f32 {
-        if self.picture_room <= 0.0 || !matches!(item.kind, ItemKind::Figure { .. }) {
+        if !matches!(item.kind, ItemKind::Figure { .. }) {
             return self.picture_room;
         }
         let mut cursor = item.card;
         for _ in 0..self.cards.len() {
             let Some(card) = cursor.and_then(|card| self.cards.get(card)) else { break };
-            if matches!(card.kind, CardKind::StepDeck { .. }) {
-                return self.picture_room * STEP_PICTURE_SHARE / PICTURE_SHARE;
+            if let CardKind::StepDeck { em, scale, .. } = card.kind {
+                let own = step_picture_height(em * scale);
+                return if self.picture_room > 0.0 { own.min(self.picture_room * STEP_PICTURE_SHARE / PICTURE_SHARE) } else { own };
             }
             cursor = card.parent;
         }
@@ -1226,11 +1272,13 @@ pub fn step_head_label(label: SharedString, size: f32, color: Hsla, window: &mut
 fn layout_step_head(head: &StepHead, width: f32, k: f32, window: &mut Window) -> StepHeadPlaced {
     let label = step_head_label(head.label.clone(), head.font_size, head.text, window);
     let side = STEP_HEAD * k;
-    let pill_width = f32::from(label.width) + 20.0 * k;
-    let present = (width - side, 0.0, side, side);
-    let pill = (present.0 - 8.0 * k - pill_width, (STEP_HEAD - STEP_PILL_HEIGHT) * k / 2.0, pill_width, STEP_PILL_HEIGHT * k);
+    let pill_width = f32::from(label.width) + 26.0 * k;
+    // In the middle of the title's first line.
+    let top = ((head.line - side) / 2.0).max(0.0);
+    let present = (width - side, top, side, side);
+    let pill = (present.0 - 8.0 * k - pill_width, top + (STEP_HEAD - STEP_PILL_HEIGHT) * k / 2.0, pill_width, STEP_PILL_HEIGHT * k);
     let mirror = |r: (f32, f32, f32, f32)| if crate::i18n::rtl() { (width - r.0 - r.2, r.1, r.2, r.3) } else { r };
-    let edit = head.edit.then(|| (pill.0 - 8.0 * k - side, 0.0, side, side));
+    let edit = head.edit.then(|| (pill.0 - 8.0 * k - side, top, side, side));
     StepHeadPlaced { label, pill: mirror(pill), present: mirror(present), edit: edit.map(mirror) }
 }
 
@@ -1955,6 +2003,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
         if !visible(*y, *h) {
             continue;
         }
+        let k = page.k_of(Some(*card));
         let card = &page.cards[*card];
         let bounds = Bounds::new(at(*x, *y), size(px(*w), px(*h)));
         match &card.kind {
@@ -1974,13 +2023,13 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                             _ => None,
                         });
                         let line_h = title.and_then(|(paragraph, ..)| paragraph.lines.first()).map_or(side * 1.5, |line| line.height);
-                        let first_y = layout.items.get(first).map_or(y + CARD_PAD * page.k(), |item| item.y);
+                        let first_y = layout.items.get(first).map_or(y + CARD_PAD * k, |item| item.y);
                         let top = first_y + (line_h - side) / 2.0 + 0.5;
                         // A right-to-left title starts at the right: its icon mirrors.
                         let left = match title {
                             Some((paragraph, item_x, item_width)) if paragraph.rtl => item_x + item_width - side,
                             Some((_, item_x, _)) => item_x,
-                            None => x + CALLOUT_INSET * page.k(),
+                            None => x + CALLOUT_INSET * k,
                         };
                         let icon_bounds = Bounds::new(at(left, top), size(px(side), px(side)));
                         let _ = window.paint_image(icon_bounds, icon_bounds, Default::default(), image, 0, false);
@@ -1993,7 +2042,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 paint_callout_bar(bounds, Hsla { a: 0.5, ..*accent }, window);
             }
             CardKind::Code { fill, ring, shape } => {
-                let card = gpui::fill(bounds, *fill).corner_radii(code_corners(*shape, page.k()));
+                let card = gpui::fill(bounds, *fill).corner_radii(code_corners(*shape, k));
                 window.paint_quad(match ring {
                     Some(ring) => card.border_widths(px(1.0)).border_color(*ring),
                     None => card,
@@ -2009,10 +2058,14 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let (left, top) = (snap(bounds.origin.x), snap(bounds.origin.y));
                 let bounds = Bounds::new(point(left, top), size(snap(bounds.right()) - left, snap(bounds.bottom()) - top));
                 let edge = px(scale.round().max(1.0) / scale);
-                window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)).border_widths(edge).border_color(*border));
+                window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(PANEL_RADIUS * k)).border_widths(edge).border_color(*border));
             }
-            CardKind::StepDeck { fill, border } => {
-                window.paint_quad(gpui::fill(bounds, *fill).corner_radii(px(16.0)).border_widths(px(1.0)).border_color(*border));
+            CardKind::StepDeck { fill, border, .. } => {
+                let radius = px(DECK_RADIUS * k);
+                let shadow = DECK_SHADOW.map(|(y, blur, alpha)| crate::palette::Palette::drop_shadow(y, blur, alpha).remove(0));
+                // A slide's card has no edge: it is the whole screen.
+                if border.a > 0.0 { window.paint_drop_shadows(bounds, gpui::Corners::all(radius), &shadow); }
+                window.paint_quad(gpui::fill(bounds, *fill).corner_radii(radius).border_widths(px(1.0)).border_color(*border));
             }
         }
     }
@@ -2080,13 +2133,11 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let side = placed_head.present.2;
                 let icon = side * 0.56;
                 let glyph = Bounds::new(point(button.origin.x + px((side - icon) / 2.0), button.origin.y + px((side - icon) / 2.0)), size(px(icon), px(icon)));
-                if head.close {
-                    let pill = rect(placed_head.pill);
-                    window.paint_quad(gpui::fill(pill, head.pill).corner_radii(pill.size.height / 2.0));
-                    let line = px(head.font_size * 1.3);
-                    let start = point(pill.origin.x + (pill.size.width - placed_head.label.width) / 2.0, pill.origin.y + (pill.size.height - line) / 2.0);
-                    let _ = placed_head.label.paint(start, line, gpui::TextAlign::Left, None, window, cx);
-                }
+                let pill = rect(placed_head.pill);
+                window.paint_quad(gpui::fill(pill, head.pill).corner_radii(pill.size.height / 2.0));
+                let line = px(head.font_size * 1.3);
+                let start = point(pill.origin.x + (pill.size.width - placed_head.label.width) / 2.0, pill.origin.y + (pill.size.height - line) / 2.0);
+                let _ = placed_head.label.paint(start, line, gpui::TextAlign::Left, None, window, cx);
                 let shown = if head.close { "icons/X.svg" } else { "icons/Fullscreen.svg" };
                 let _ = window.paint_svg(glyph, shown.into(), None, gpui::TransformationMatrix::unit(), head.icon, cx);
                 if let Some(edit) = placed_head.edit {
@@ -2102,7 +2153,7 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let look = wide.code;
                 let folding = look.hover == Some(CodeHit::Fold(head.number));
                 let wash = |alpha: f32| Hsla { a: alpha, ..head.text };
-                let k = page.k();
+                let k = page.k_of(item.card);
                 // The band across the card's top, as a table's header row.
                 let (left, width, shape) = layout
                     .cards
@@ -2178,10 +2229,10 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 let (back, on) = if rtl { ("icons/ArrowForward.svg", "icons/ArrowBack.svg") } else { ("icons/ArrowBack.svg", "icons/ArrowForward.svg") };
                 for (r, enabled, icon, fill, ink) in [
                     (placed_nav.prev_rect, nav.current > 0, back, nav.tonal, nav.on_tonal),
-                    (placed_nav.next_rect, nav.current + 1 < nav.count, on, nav.primary, nav.on_primary),
+                    (placed_nav.next_rect, nav.current + 1 < nav.count, on, nav.filled, nav.on_primary),
                 ] {
                     let button = Bounds::new(at(placed.x + r.0, placed.y + r.1), size(px(r.2), px(r.3)));
-                    let (fill, ink) = if enabled { (fill, ink) } else { (Hsla { a: 0.12, ..nav.disabled }, Hsla { a: 0.38, ..nav.disabled }) };
+                    let (fill, ink) = if enabled { (fill, ink) } else { (Hsla { a: 0.10, ..nav.disabled }, Hsla { a: crate::palette::STEP_OFF, ..nav.disabled }) };
                     window.paint_quad(gpui::fill(button, fill).corner_radii(px(r.3 / 2.0)));
                     let side = r.3 * 0.5;
                     let glyph = Bounds::new(point(button.origin.x + px((r.2 - side) / 2.0), button.origin.y + px((r.3 - side) / 2.0)), size(px(side), px(side)));
@@ -2189,17 +2240,18 @@ pub fn paint<'a>(page: &Page, layout: &PageLayout, origin: Point<Pixels>, clip: 
                 }
                 if nav.dots && nav.count > 1 {
                     // Android's: nine at most, sliding along with the step.
-                    let k = page.k();
+                    let k = page.k_of(item.card);
                     let first = nav.current.saturating_sub(4).min(nav.count.saturating_sub(9));
                     let shown = nav.count.min(9);
-                    let width = (6.0 * (shown - 1) as f32 + 8.0 + 4.0 * (shown - 1) as f32) * k;
+                    // The step shown has the larger one.
+                    let width = (STEP_DOT_SHOWN + (STEP_DOT + STEP_DOT_GAP) * (shown - 1) as f32) * k;
                     let mut x = placed.x + (placed.width - width) / 2.0;
                     for dot in 0..shown {
                         let current = first + if rtl { shown - 1 - dot } else { dot } == nav.current;
-                        let side = if current { 8.0 } else { 6.0 } * k;
+                        let side = if current { STEP_DOT_SHOWN } else { STEP_DOT } * k;
                         let bounds = Bounds::new(at(x, placed.y + (placed.height - side) / 2.0), size(px(side), px(side)));
                         window.paint_quad(gpui::fill(bounds, if current { nav.primary } else { nav.dot }).corner_radii(px(side / 2.0)));
-                        x += side + 4.0 * k;
+                        x += side + STEP_DOT_GAP * k;
                     }
                 }
                 if let Some(counter) = &placed_nav.counter {
@@ -2323,9 +2375,7 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
         cards: Vec::new(),
         slide: false,
         shift: Default::default(),
-        stretch: 0.0,
-        pad: 0.0,
-        centred: 0.0,
+        stages: Default::default(),
         unshaped: 0,
         room: 0.0,
     };
@@ -2347,7 +2397,7 @@ fn task_boxes_are_hit_across_their_column_on_their_line() {
     // A step deck's blocks come from the deck's own text: never ticked,
     // even through a card nested inside the deck.
     page.cards = vec![
-        Card { kind: CardKind::StepDeck { fill: color, border: color }, fill: color, parent: None },
+        Card { kind: CardKind::StepDeck { fill: color, border: color, em: 16.0, scale: 1.0 }, fill: color, parent: None },
         Card { kind: CardKind::Quote { accent: color }, fill: color, parent: Some(0) },
     ];
     page.items[0].card = Some(1);
@@ -2468,7 +2518,7 @@ fn nested_card_keeps_parent_step_deck_single_and_behind_child() {
     let accent: gpui::Hsla = gpui::rgb(0xffb4ab).into();
     let mut page = Page::default();
     page.cards = vec![
-        Card { kind: CardKind::StepDeck { fill, border }, fill, parent: None },
+        Card { kind: CardKind::StepDeck { fill, border, em: 16.0, scale: 1.0 }, fill, parent: None },
         Card { kind: CardKind::Code { fill, ring: None, shape: CodeShape::Plain }, fill, parent: Some(0) },
     ];
     let item = |card: usize, left: f32, right: f32| {

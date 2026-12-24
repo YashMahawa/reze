@@ -26,7 +26,7 @@ mod diagram;
 mod equations;
 mod math_compatibility;
 mod picture_size;
-pub use picture_size::shown_scale;
+pub use picture_size::{shown_scale, slide_scale};
 mod step_grid;
 mod study;
 mod typesetter;

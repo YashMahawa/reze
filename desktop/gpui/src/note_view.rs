@@ -35,7 +35,6 @@ mod format;
 pub use format::Tool;
 pub mod dock;
 mod history;
-pub(crate) use decks::hold_heights;
 mod momentum;
 mod near;
 mod scrollbar;
@@ -112,6 +111,8 @@ pub struct Pane {
     laid_out: Option<(u64, u32, u32, u32)>,
     /// The tallest a picture may be (`page::picture_room`; 0: no limit).
     picture_room: f32,
+    /// The pane at 100 %, for the step decks (`page::plan_deck`).
+    deck_room: Option<crate::page::Room>,
     pub scroll: f32,
     /// Room kept free under the page for the formatting dock.
     cover: f32,
@@ -328,7 +329,6 @@ struct BuildKey {
     flavor: Option<Flavor>,
     palette: u64,
     settings: u64,
-    stage: (bool, u32),
     size: u32,
     // A settled pane has no outstanding raster dependencies. Completions
     // in other windows must not trigger a full parse and layout here.
@@ -489,11 +489,6 @@ pub struct NoteView {
     /// Resolve media through the owner without giving a temporary
     /// presentation the path or save identity of the source document.
     pub presenter_owner: Option<gpui::WeakEntity<NoteView>>,
-    fit_presenter: bool,
-    fitted_stage: Option<(u32, u32)>,
-    /// Presented: whether the screen is wide enough for two columns, and the
-    /// tallest a picture may be.
-    stage: (bool, u32),
     /// The last clicked deck, while it remains on screen.
     pub active_deck: Option<usize>,
     /// A drag and its release glide, with at most one neighbouring page.
@@ -706,9 +701,6 @@ impl NoteView {
             code_pressed: false,
             code_copied: None,
             presenter_owner: None,
-            fit_presenter: true,
-            fitted_stage: None,
-            stage: (false, 0),
             active_deck: None,
             deck_slide: None,
             swipe_spent: None,
@@ -2514,7 +2506,6 @@ impl NoteView {
     }
 
     pub fn slider_zoom(&mut self, zoom: f32, commit: bool, cx: &mut Context<Self>) {
-        if self.presenter_owner.is_some() { self.fit_presenter = false; }
         self.zoom_glide = None;
         self.wheel_settle = None;
         self.pinch_start = None;
@@ -2535,7 +2526,9 @@ impl NoteView {
     /// A key, button or wheel-notch zoom: glide there around the focal
     /// point (GTK's `zoom_to`), or go at once with motion off.
     pub fn glide_zoom(&mut self, goal: f32, cx: &mut Context<Self>) {
-        if !crate::theme::expressive() || self.presenter_owner.is_some() || !crate::zoom::glides(self.shown_zoom(), goal) {
+        // A slide already fills the screen.
+        if self.presenter_owner.is_some() { return; }
+        if !crate::theme::expressive() || !crate::zoom::glides(self.shown_zoom(), goal) {
             self.slider_zoom(goal, true, cx);
             return;
         }
@@ -2682,7 +2675,6 @@ impl NoteView {
             flavor,
             palette: self.palette_key,
             settings: self.settings_generation,
-            stage: self.stage,
             size: (size * 100.0) as u32,
             scale: scale.to_bits(),
             // Read takes in every drawing landed by building all its blocks:
@@ -2726,7 +2718,13 @@ impl NoteView {
         let reach = f32::from(pane.viewport.size.height) - 2.0 * TOP_PAD;
         // A pane that grew or shrank under pictures it limits keeps it too.
         let tallest = pane.picture_room;
-        let limit_key = |page: &Page| if tallest > 0.0 && page.has_taller_than(tallest) { tallest.to_bits() } else { 0 };
+        // Its decks are planned for the whole pane.
+        let deck_room = pane.deck_room;
+        let limit_key = |page: &Page| {
+            let decks = deck_room.filter(|_| page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_))));
+            let pane = decks.map_or(0, |room| (room.pane.0 as u32).rotate_left(16) ^ room.pane.1 as u32);
+            pane ^ if tallest > 0.0 && page.has_taller_than(tallest) { tallest.to_bits() } else { 0 }
+        };
         let resized = pane.laid_out.is_some_and(|laid| laid.3 != limit_key(&pane.page));
         let ended = pane.at_end();
         let hold = if !reflow && pane.built.as_ref().is_some_and(|old| (resized || old != &key) && old.revision == key.revision && old.flavor == key.flavor) {
@@ -2743,7 +2741,7 @@ impl NoteView {
             cx.note = path.clone();
             cx.workspace = self.workspace_root.clone();
             cx.zoom = self.zoom;
-            cx.presenting = self.presenter_owner.is_some().then_some(self.stage.1 as f32);
+            cx.presenting = self.presenter_owner.is_some();
             // Figures and web cards fill the column as it is now; equations
             // break at the key's 16 px step.
             cx.column = if key.breaks > 0 { key.breaks as f32 * self.zoom } else { width.floor().max(0.0) };
@@ -2773,7 +2771,7 @@ impl NoteView {
                 // Not the drawings landed: that would reshape the whole note
                 // for each one. Read matches its items (images by identity),
                 // Live rebuilds the parts that were waiting.
-                (key.toggles, key.palette, key.settings, key.stage, key.size, key.scale, key.web, key.media, key.cells, key.breaks, pane.embed_changes).hash(&mut hasher);
+                (key.toggles, key.palette, key.settings, key.size, key.scale, key.web, key.media, key.cells, key.breaks, pane.embed_changes).hash(&mut hasher);
                 // Read matches its blocks one by one, so a turned deck keeps
                 // the rest of the note; Live's parts are cached whole.
                 flavor.map(|_| key.steps).hash(&mut hasher);
@@ -2844,6 +2842,36 @@ impl NoteView {
             pane.page.picture_room = tallest;
             pane.preview = None;
             let started = Instant::now();
+            if let Some(deck_room) = deck_room.filter(|_| pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_)))) {
+                let mut sizing = BuildContext::new(&self.palette, size, scale, read::folder_of(path.as_deref()));
+                sizing.note = path.clone();
+                sizing.workspace = self.workspace_root.clone();
+                sizing.zoom = self.zoom;
+                sizing.presenting = self.presenter_owner.is_some();
+                sizing.column = if key.breaks > 0 { key.breaks as f32 * self.zoom } else { width.floor().max(0.0) };
+                sizing.toggled = self.toggled.clone();
+                sizing.cells = self.cells.clone();
+                sizing.charts = flavor.is_none().then(|| self.charts.clone());
+                if let Some(Container::Portable { note: reze_portable::Note::Portable { document, .. } }) = container {
+                    sizing.assets = Some(&document.assets);
+                }
+                let stamp = {
+                    use std::hash::{Hash, Hasher};
+                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                    (key.palette, key.settings, key.media, key.cells, key.breaks).hash(&mut hasher);
+                    hasher.finish()
+                };
+                // A hidden step's figure landing lays the page out again,
+                // before its step is asked for.
+                if pane.tracks.plan(&mut pane.page, layout_width, &mut sizing, stamp, deck_room, window) {
+                    if let Some(built) = &mut pane.built {
+                        built.pictures = Some(pictures);
+                    }
+                    watch = Some(pictures + key.web);
+                }
+            } else {
+                pane.tracks = Default::default();
+            }
             // Only what is near is shaped (`near`): the screen's height each
             // way, what was near before, and what the pane is about to show.
             let lazy = wrap && self.presenter_owner.is_none();
@@ -2881,7 +2909,16 @@ impl NoteView {
             // from the last layout, when that was at this very width.
             let reuse = pane.reuse.take().filter(|_| rebuilt && !reflow && same_limit && pane.layout.width.to_bits() == layout_width.to_bits());
             let mut layout = match reuse {
-                Some(reuse) => {
+                Some(mut reuse) => {
+                    // A deck may have been resized since it was matched.
+                    if !pane.page.decks.is_empty() {
+                        let mut inside = false;
+                        for (item, hint) in pane.page.items.iter().zip(&mut reuse) {
+                            inside |= matches!(item.kind, crate::page::ItemKind::StepHead(_));
+                            if inside { *hint = None; }
+                            inside &= !matches!(item.kind, crate::page::ItemKind::StepNav(_));
+                        }
+                    }
                     let old = std::mem::take(&mut pane.layout.items);
                     pane.page.layout_near(layout_width, room, window, &reuse, old, want)
                 }
@@ -2899,50 +2936,6 @@ impl NoteView {
                 for card in &mut layout.cards {
                     card.3 = card.3.min(pane.content_width + crate::page::CARD_PAD * pane.page.k() - card.1).max(0.0);
                 }
-            }
-            let presenting = self.presenter_owner.is_some().then_some(self.stage.0);
-            // Presented, a deck is the screen itself (Android): no card edge.
-            if presenting.is_some() {
-                for card in &mut pane.page.cards {
-                    if let crate::page::CardKind::StepDeck { fill, border } = &mut card.kind {
-                        *fill = self.palette.surface;
-                        *border = gpui::transparent_black();
-                        card.fill = self.palette.surface;
-                    }
-                }
-            }
-            if let Some(wide) = presenting {
-                layout.present(&pane.page, wide, window);
-            }
-            if pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_))) {
-                let mut sizing = BuildContext::new(&self.palette, size, scale, read::folder_of(path.as_deref()));
-                sizing.note = path.clone();
-                sizing.workspace = self.workspace_root.clone();
-                sizing.zoom = self.zoom;
-                sizing.presenting = self.presenter_owner.is_some().then_some(self.stage.1 as f32);
-                sizing.column = if key.breaks > 0 { key.breaks as f32 * self.zoom } else { width.floor().max(0.0) };
-                sizing.toggled = self.toggled.clone();
-                sizing.cells = self.cells.clone();
-                sizing.charts = flavor.is_none().then(|| self.charts.clone());
-                if let Some(Container::Portable { note: reze_portable::Note::Portable { document, .. } }) = container {
-                    sizing.assets = Some(&document.assets);
-                }
-                let stamp = {
-                    use std::hash::{Hash, Hasher};
-                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                    (key.palette, key.settings, key.stage, key.media, key.cells, key.breaks, picture_key).hash(&mut hasher);
-                    hasher.finish()
-                };
-                // A hidden step's figure landing lays the page out again,
-                // before its step is asked for.
-                if pane.tracks.reserve(&pane.page, &mut layout, &mut sizing, stamp, room, presenting, window) {
-                    if let Some(built) = &mut pane.built {
-                        built.pictures = Some(pictures);
-                    }
-                    watch = Some(pictures + key.web);
-                }
-            } else {
-                pane.tracks = Default::default();
             }
             if debug_edit() {
                 eprintln!("reze: layout {:?} ({} items, {} to shape later)", started.elapsed(), layout.items.len(), layout.unshaped);
@@ -3450,6 +3443,7 @@ impl NoteView {
     }
 
     fn pinch(&mut self, kind: PaneKind, event: &PinchEvent, cx: &mut Context<Self>) {
+        if self.presenter_owner.is_some() { return; }
         use TouchPhase::*;
         match event.phase {
             Started => {
@@ -3478,6 +3472,7 @@ impl NoteView {
         self.hide_link_preview(cx);
         self.stop_glides();
         if self.zoom_key || event.modifiers.control || event.modifiers.secondary(cx) {
+            if self.presenter_owner.is_some() { return; }
             let lines = match event.delta {
                 ScrollDelta::Pixels(delta) => f32::from(delta.y) / 40.0,
                 ScrollDelta::Lines(lines) => lines.y,
@@ -5151,29 +5146,14 @@ impl Element for PageElement {
             view.advance_zoom_glide(window, _cx);
             view.follow_zoom(window.window_handle().window_id());
             let pane_width = f32::from(bounds.size.width);
-            let auto_fit = view.presenter_owner.is_some() && view.fit_presenter;
-            if view.presenter_owner.is_some() {
-                // Android's rule: two columns on a landscape screen, else one
-                // scrolling column whose pictures keep 60% of it.
-                let height = f32::from(bounds.size.height);
-                let wide = pane_width > height * 1.2 && pane_width >= 560.0;
-                let room = (height - 2.0 * TOP_PAD - 8.0 * view.text_size()).max(120.0);
-                view.stage = (wide, (room * if wide { 1.0 } else { 0.6 } / 16.0).floor() as u32 * 16);
-            }
-            if auto_fit {
-                let stage = (pane_width as u32, f32::from(bounds.size.height) as u32);
-                if view.fitted_stage != Some(stage) {
-                    view.fitted_stage = Some(stage);
-                    view.zoom = 1.45;
-                }
-            }
-            // A fitted slide uses the available stage, independent of a
-            // narrow reading preference or the text size chosen to fit it.
-            let share = if auto_fit { 0.92 } else { crate::reading::column_share() };
+            let presenting = view.presenter_owner.is_some();
+            // A slide uses the whole screen, whatever the reading width; its
+            // zoom only sizes its type.
+            let share = if presenting { 0.92 } else { crate::reading::column_share() };
             // Source reflows to the magnified type, as a code editor's zoom;
             // every other page is magnified whole, as a PDF.
             let reflows = kind == PaneKind::Editor && view.visible_mode() != Mode::Live;
-            let magnify = |zoom: f32| if reflows || auto_fit { 1.0 } else { zoom };
+            let magnify = |zoom: f32| if reflows || presenting { 1.0 } else { zoom };
             // Opted in (Settings › Reading), a settled zoom below 100 %
             // lays the page out again at the wider width (GTK
             // `relayout_for_zoom`); a zoom in progress still magnifies.
@@ -5196,28 +5176,22 @@ impl Element for PageElement {
             // The presenter gives pictures its own room.
             view.pane_mut(kind).picture_room = if view.presenter_owner.is_some() { 0.0 }
                 else { crate::page::picture_room(f32::from(bounds.size.height) - 2.0 * TOP_PAD, settled) };
+            // In 8 px steps, so a window drag plans the decks now and then.
+            let step = |length: f32| (length / 8.0).floor() * 8.0;
+            view.pane_mut(kind).deck_room = Some(if presenting {
+                // The slide's zoom sizes its type; the slide is the screen.
+                let zoom = view.zoom.max(0.01);
+                crate::page::Room { pane: (pane_width / zoom, step(f32::from(bounds.size.height) - 2.0 * TOP_PAD) / zoom - 16.0), column: column / zoom, presenting: true }
+            } else {
+                crate::page::Room { pane: (step(pane_width), step(f32::from(bounds.size.height))), column: column / settled, presenting: false }
+            });
             // A completed picture must not invalidate the entire document on
             // a drag frame. The settled layout picks up all completed jobs.
-            let preview = view.preview_zoom.map(|z| z / view.zoom);
+            // A slide always fits the screen: it takes its new size at the end.
+            let preview = view.preview_zoom.map(|z| z / view.zoom).filter(|_| !presenting);
             let current = view.pane(kind).built.as_ref();
             if preview.is_none() || current.is_none_or(|key| key.revision != view.revision) {
                 if let Some(seen) = view.prepare(kind, column, window, _cx) { view.watch_pictures(seen, _cx); }
-            }
-            // Shrunk to fit before anything is painted, so the slide is
-            // seen at one size only.
-            while view.presenter_owner.is_some() && view.fit_presenter && view.stage.0 && preview.is_none() {
-                let room = f32::from(bounds.size.height) - 2.0 * TOP_PAD;
-                let fitted = decks::fit(view.zoom, view.reader.layout.height - view.reader.layout.stretch, room);
-                if fitted >= view.zoom {
-                    break;
-                }
-                view.zoom = fitted;
-                if let Some(seen) = view.prepare(kind, column, window, _cx) { view.watch_pictures(seen, _cx); }
-            }
-            if view.presenter_owner.is_some() && preview.is_none() {
-                let room = (f32::from(bounds.size.height) - 2.0 * TOP_PAD) / magnify(view.zoom);
-                let Pane { page, layout, .. } = &mut view.reader;
-                layout.fill(page, room, view.stage.0);
             }
             // Read's page changed under an open search: find again in it,
             // and draw once more so the bar's count follows.
@@ -5382,7 +5356,8 @@ impl Element for PageElement {
         let origin = point(pane.origin.x, pane.origin.y - px(scroll));
         window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
             if let Some(layer) = &palette.artwork.reader { layer.paint(bounds, palette.surface, window); }
-            if let Some(pattern) = &palette.pattern {
+            // A slide is plain: its card is the whole screen.
+            if let Some(pattern) = palette.pattern.as_ref().filter(|_| view.presenter_owner.is_none()) {
                 paint_pattern(pattern, bounds, 0.0, window);
             }
             // The items on screen: all that marks need to look at.

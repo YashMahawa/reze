@@ -626,7 +626,7 @@ mod tests {
             CardKind::Code { fill, ring, shape } => format!("code {fill:?} {ring:?} {shape:?}"),
             CardKind::Properties { fill, border } => format!("properties {fill:?} {border:?}"),
             CardKind::Diagram { fill, border } => format!("diagram {fill:?} {border:?}"),
-            CardKind::StepDeck { fill, border } => format!("deck {fill:?} {border:?}"),
+            CardKind::StepDeck { fill, border, .. } => format!("deck {fill:?} {border:?}"),
         };
         format!("{kind} {:?}", card.fill)
     }

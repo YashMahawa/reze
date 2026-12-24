@@ -1,7 +1,7 @@
-//! Stable deck navigation. Keep heights across step changes, never a
+//! Stable deck navigation. Keep the plan across step changes, never a
 //! hidden step's text, images, selection targets or queued render jobs.
 use super::*;
-use crate::page::ItemKind;
+use crate::page::{DeckPlan, ItemKind, Room};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -12,83 +12,91 @@ struct Measure {
     /// Width, size and scale bits, and everything else the steps were
     /// built from.
     key: (u32, u32, u32, u64),
+    /// What the plan was made for: the same at every zoom.
+    room: (u32, u32, u32, u32, u64),
+    plan: DeckPlan,
     /// Every step laid out, ready to slide in without building anything.
     steps: Vec<Step>,
-    tallest: f32,
 }
 
 struct Step {
     page: Page,
     layout: PageLayout,
-    /// From the deck's heading to the rule above its controls.
-    height: f32,
     /// Figures or pictures were still on their way, `landed` counted.
     waiting: bool,
     landed: u64,
 }
 
-fn measure(context: &mut BuildContext, deck: &reze_document::StepDeck, step: usize, width: f32, room: f32, presenting: Option<bool>, landed: u64, tallest: f32, window: &mut Window) -> Step {
+fn build(context: &mut BuildContext, deck: &reze_document::StepDeck, step: usize, landed: u64) -> Step {
     context.waiting = false;
-    let mut page = context.measure_step(deck, step);
-    page.picture_room = tallest;
-    let mut layout = page.layout_with_room(width, room, window, &[], Vec::new());
-    if let Some(wide) = presenting {
-        layout.present(&page, wide, window);
-    }
-    let height = layout.items.len().checked_sub(2).map_or(0.0, |rule| layout.items[rule].y - layout.items[0].y);
-    // A sliding step is drawn on the shown card, without one of its own.
-    layout.cards.retain(|card| !matches!(page.cards.get(card.0).map(|c| &c.kind), Some(crate::page::CardKind::StepDeck { .. })));
-    Step { page, layout, height, waiting: context.waiting, landed }
+    let page = context.measure_step(deck, step);
+    Step { page, layout: PageLayout::default(), waiting: context.waiting, landed }
 }
 
-/// The height every step of a deck is given: the tallest, never less than
-/// what has been shown.
-fn track_height(kept: f32, shown: f32, steps: impl Iterator<Item = f32>) -> f32 {
-    steps.fold(kept.max(shown), f32::max)
+impl Step {
+    fn arrange(&mut self, plan: DeckPlan, width: f32, window: &mut Window) {
+        self.page.decks.insert(0, plan);
+        self.page.refit();
+        self.layout = self.page.layout(width, window);
+        // A sliding step is drawn on the shown card, without one of its own.
+        let page = &self.page;
+        self.layout.cards.retain(|card| !matches!(page.cards.get(card.0).map(|c| &c.kind), Some(crate::page::CardKind::StepDeck { .. })));
+    }
 }
 
 impl Tracks {
-    /// Give every deck the height of its tallest step, so Previous and Next
-    /// never move. Whether a step is still waiting for a figure.
-    pub(super) fn reserve(&mut self, page: &Page, layout: &mut PageLayout, context: &mut BuildContext, stamp: u64, room: f32, presenting: Option<bool>, window: &mut Window) -> bool {
+    /// Choose each deck's arrangement from all of its steps, and lay them
+    /// out in it, before the page is. Whether a step still waits for a
+    /// figure.
+    pub(super) fn plan(&mut self, page: &mut Page, width: f32, context: &mut BuildContext, stamp: u64, room: Room, window: &mut Window) -> bool {
         let mut previous = std::mem::take(&mut self.0);
-        let mut starts = HashMap::new();
         let mut waiting = false;
         let landed = crate::render_cache::landed() + crate::youtube::landed();
-        for (index, item) in page.items.iter().enumerate() {
-            if let ItemKind::StepHead(head) = &item.kind {
-                starts.insert(head.deck, (index, head));
-            }
-            let ItemKind::StepNav(nav) = &item.kind else { continue };
-            let Some((first, head)) = starts.remove(&nav.deck) else { continue };
-            let Some(rule) = index.checked_sub(1).filter(|&i| i > first) else { continue };
-            let height = layout.items[rule].y - layout.items[first].y;
-            let key = (layout.width.to_bits(), context.size.to_bits(), context.scale.to_bits(), stamp);
-            let mut kept = previous.remove(&nav.deck).filter(|m| m.key == key && m.source == head.source);
-            if let Some(kept) = &mut kept {
-                // Only the steps whose figures have since landed.
-                if kept.steps.iter().any(|step| step.waiting && step.landed != landed) {
-                    if let Some(deck) = reze_document::parse_steps(&head.source) {
-                        for (number, step) in kept.steps.iter_mut().enumerate() {
-                            if step.waiting && step.landed != landed {
-                                *step = measure(context, &deck, number, layout.width, room, presenting, landed, page.picture_room, window);
-                            }
+        let heads: Vec<(usize, SharedString)> = page.items.iter().filter_map(|item| match &item.kind {
+            ItemKind::StepHead(head) => Some((head.deck, head.source.clone())),
+            _ => None,
+        }).collect();
+        page.decks.clear();
+        for (number, source) in heads {
+            let key = (width.to_bits(), context.size.to_bits(), context.scale.to_bits(), stamp);
+            let zoom = context.zoom.max(0.01);
+            // In whole pixels at 100 %, so rounding never makes a new plan.
+            let own = ((room.column).round() as u32, (context.size / zoom * 20.0).round() as u32, room.pane.0 as u32, room.pane.1 as u32, stamp);
+            let kept = previous.remove(&number).filter(|kept| kept.source == source);
+            let (mut steps, mut plan, fresh) = match kept {
+                Some(kept) if kept.key == key => (kept.steps, Some(kept.plan).filter(|_| kept.room == own), false),
+                Some(kept) => (Vec::new(), Some(kept.plan).filter(|_| kept.room == own && !kept.steps.iter().any(|step| step.waiting)), true),
+                None => (Vec::new(), None, true),
+            };
+            let stale = |step: &Step| step.waiting && step.landed != landed;
+            if fresh || steps.iter().any(stale) {
+                if let Some(deck) = reze_document::parse_steps(&source) {
+                    if fresh {
+                        steps = (0..deck.steps.len()).map(|step| build(context, &deck, step, landed)).collect();
+                    } else {
+                        // Only the steps whose figures have since landed.
+                        for (step, held) in steps.iter_mut().enumerate().filter(|(_, step)| stale(step)) {
+                            *held = build(context, &deck, step, landed);
                         }
+                        plan = None;
                     }
                 }
             }
-            let mut measured = kept.unwrap_or_else(|| {
-                let steps = reze_document::parse_steps(&head.source).map_or_else(Vec::new, |deck| {
-                    (0..deck.steps.len()).map(|step| measure(context, &deck, step, layout.width, room, presenting, landed, page.picture_room, window)).collect()
-                });
-                Measure { source: head.source.clone(), key, steps, tallest: 0.0 }
+            if steps.is_empty() { continue; }
+            let new = plan.unwrap_or_else(|| {
+                let pages: Vec<&Page> = steps.iter().map(|step| &step.page).collect();
+                crate::page::plan_deck(&pages, room, window)
             });
-            measured.tallest = track_height(measured.tallest, height, measured.steps.iter().map(|step| step.height));
-            waiting |= measured.steps.iter().any(|step| step.waiting);
-            reserve_before(layout, rule, measured.tallest - height);
-            layout.pad = (measured.tallest - height).max(0.0);
-            self.0.insert(nav.deck, measured);
+            for step in &mut steps {
+                if step.layout.items.is_empty() || step.page.decks.get(&0) != Some(&new) {
+                    step.arrange(new, width, window);
+                }
+            }
+            waiting |= steps.iter().any(|step| step.waiting);
+            page.decks.insert(number, new);
+            self.0.insert(number, Measure { source, key, room: own, plan: new, steps });
         }
+        page.refit();
         // The hidden steps' figures, drawn before they are asked for.
         let jobs = context.take_jobs();
         if !jobs.is_empty() {
@@ -96,55 +104,6 @@ impl Tracks {
         }
         waiting
     }
-}
-
-#[test]
-fn a_deck_is_as_tall_as_its_tallest_step_and_never_shrinks() {
-    assert_eq!(track_height(0.0, 100.0, [80.0, 300.0, 120.0].into_iter()), 300.0);
-    assert_eq!(track_height(300.0, 100.0, [80.0].into_iter()), 300.0);
-    assert_eq!(track_height(0.0, 400.0, [80.0].into_iter()), 400.0);
-}
-
-pub(crate) fn hold_heights(page: &Page, layout: &mut PageLayout, old: &PageLayout, first: usize, ratio: f32) {
-    let mut head = HashMap::new();
-    for (index, item) in page.items.iter().enumerate() {
-        if let ItemKind::StepHead(spec) = &item.kind {
-            head.insert(spec.deck, index);
-        }
-        let ItemKind::StepNav(nav) = &item.kind else { continue };
-        let Some(start) = head.remove(&nav.deck) else { continue };
-        let Some(rule) = index.checked_sub(1).filter(|&rule| rule > start) else { continue };
-        let (Some(top), Some(bottom)) = (old.items.get(first + start), old.items.get(first + rule)) else { continue };
-        let shown = layout.items[rule].y - layout.items[start].y;
-        reserve_before(layout, rule, (bottom.y - top.y) * ratio - shown);
-    }
-}
-
-fn reserve_before(layout: &mut PageLayout, index: usize, extra: f32) {
-    if extra <= 0.0 { return; }
-    let cut = layout.items[index].y;
-    for item in &mut layout.items[index..] { item.y += extra; }
-    for (_, _, y, _, h) in &mut layout.cards {
-        if *y >= cut { *y += extra; }
-        else if *y + *h > cut { *h += extra; }
-    }
-    layout.height += extra;
-}
-
-/// Shrink oversized slides in a few bounded passes. Never oscillate
-/// between sizes as a figure or formula arrives.
-pub(super) fn fit(current: f32, height: f32, available: f32) -> f32 {
-    if available < 120.0 || height <= available + 1.0 || current <= 0.55 { return current; }
-    (current * (available / height).sqrt()).min(current - 0.05).max(0.55)
-}
-
-#[test]
-fn fit_is_bounded_and_settles_without_growing() {
-    assert_eq!(fit(1.45, 500.0, 600.0), 1.45);
-    let smaller = fit(1.45, 900.0, 600.0);
-    assert!(smaller < 1.45 && smaller > 0.55);
-    assert_eq!(fit(smaller, 550.0, 600.0), smaller);
-    assert_eq!(fit(1.0, 5000.0, 150.0), 0.55);
 }
 
 /// The steps on their way past: after Previous, Next or a key (the page
@@ -360,28 +319,19 @@ impl NoteView {
     }
 }
 
-/// The top of a deck's sliding items and of the rule under them.
-fn stage(page: &Page, layout: &PageLayout, deck: usize) -> Option<(usize, f32, f32)> {
-    let (index, nav) = page.items.iter().enumerate().find_map(|(i, item)| match &item.kind {
-        ItemKind::StepNav(nav) if nav.deck == deck => Some((i, nav)),
-        _ => None,
-    })?;
-    let rule = index.checked_sub(1).filter(|&rule| rule < layout.items.len())?;
-    let start = rule.checked_sub(nav.slide_items)?;
-    let top = layout.items[start..rule].iter().map(|item| item.y).fold(f32::MAX, f32::min);
-    (top < f32::MAX).then(|| (index, top, layout.items[rule].y))
-}
-
 impl Slide {
     pub(super) fn paint(&self, tracks: &Tracks, kind: PaneKind, page: &Page, layout: &PageLayout, origin: Point<Pixels>, window: &mut Window, cx: &mut App, wide: &crate::page::WideLook) {
         if kind != self.pane { return; }
         let Some(measured) = tracks.0.get(&self.deck) else { return };
-        let Some((index, top, bottom)) = stage(page, layout, self.deck) else { return };
-        let Some(card) = page.items[index].card else { return };
-        let Some(&(_, left, _, width, _)) = layout.cards.iter().find(|r| r.0 == card) else { return };
-        let width = width - 2.0;
-        if width <= 0.0 || bottom <= top { return; }
-        let bounds = Bounds::new(point(origin.x + px(left + 1.0), origin.y + px(top - layout.centred)), size(px(width), px(bottom - top + layout.centred)));
+        let Some(stage) = layout.stages.get(&self.deck) else { return };
+        let Some(card) = page.items.iter().find_map(|item| match &item.kind {
+            ItemKind::StepNav(nav) if nav.deck == self.deck => item.card,
+            _ => None,
+        }) else { return };
+        // The step alone, inside the card's outline.
+        let width = stage.width - 2.0;
+        if width <= 0.0 || stage.bottom <= stage.top { return; }
+        let bounds = Bounds::new(point(origin.x + px(stage.x + 1.0), origin.y + px(stage.top)), size(px(width), px(stage.bottom - stage.top + 1.0)));
         window.paint_quad(gpui::fill(bounds, page.cards[card].fill));
         let first = self.position.floor().max(0.0) as usize;
         for number in [first, first + 1] {
@@ -389,17 +339,9 @@ impl Slide {
             if shift.abs() >= width { continue; }
             let Some(step) = measured.steps.get(number) else { continue };
             // Measured pages hold their deck as number 0.
-            let Some((_, from, rule)) = stage(&step.page, &step.layout, 0) else { continue };
-            // A centred (presented) step sits in the middle of the same room
-            // wherever its own content starts.
-            let above = top - layout.centred;
-            let drop = if layout.centred > 0.0 { ((bottom - above - (rule - from)) / 2.0).max(0.0) } else { 0.0 };
-            let top = above + drop;
-            // Only the step itself: a shorter one's own controls lie above
-            // the deck's, and would ride across the card with it.
-            let shown = Bounds::new(point(bounds.origin.x, origin.y + px(top)), size(bounds.size.width, px((rule - from).min(bottom - top))));
-            window.with_content_mask(Some(gpui::ContentMask { bounds: shown }), |window| {
-                crate::page::paint(&step.page, &step.layout, point(origin.x + px(shift), origin.y + px(top - from)), shown, window, cx, wide, &(), |_| None);
+            let Some(own) = step.layout.stages.get(&0) else { continue };
+            window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+                crate::page::paint(&step.page, &step.layout, point(origin.x + px(shift), origin.y + px(stage.top - own.top)), bounds, window, cx, wide, &(), |_| None);
             });
         }
     }
