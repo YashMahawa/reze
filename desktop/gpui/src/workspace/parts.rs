@@ -167,6 +167,53 @@ mod tests {
         }
     }
 
+    /// The app's keys in study full screen, wherever the keyboard is, or
+    /// with nothing holding it.
+    fn full_screen_keys(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+        let main = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+        cx.update(|window, _| window.toggle_fullscreen());
+        for mode in [Mode::Live, Mode::Source, Mode::Read] {
+            for focus in ["note", "window", "nothing"] {
+                cx.update(|window, cx| {
+                    workspace.update(cx, |this, cx| {
+                        this.activate(0, window, cx);
+                        this.set_mode(mode, window, cx);
+                        assert!(!this.modal_open());
+                        cx.notify();
+                    });
+                    window.refresh();
+                });
+                cx.run_until_parked();
+                cx.update(|window, cx| match focus {
+                    "note" => {}
+                    "window" => window.focus(&workspace.read(cx).focus.clone(), cx),
+                    _ => window.blur(cx),
+                });
+                cx.run_until_parked();
+                let at = format!("{mode:?}, {focus} focused");
+                assert!(cx.update(|_, cx| workspace.read(cx).study), "{at}");
+                for id in ["settings", "find", "replace", "save", "save_as", "open", "new_note", "close_tab", "next_tab", "quick_switcher", "search_folder",
+                    "toggle_sidebar", "mode_live", "mode_editor", "mode_reader", "zoom_in", "zoom_out", "zoom_reset", "fullscreen", "export_pdf", "close_window"] {
+                    let action = crate::actions::app_action(id).unwrap();
+                    assert!(cx.update(|window, cx| window.is_action_available(action.as_ref(), cx)), "{id} with {at}");
+                }
+                cx.simulate_keystrokes(&format!("{main}-,"));
+                assert!(cx.update(|_, cx| workspace.read(cx).settings_open), "Settings with {at}");
+                cx.run_until_parked();
+                cx.simulate_keystrokes("escape");
+                assert!(!cx.update(|_, cx| workspace.read(cx).settings_open), "closing Settings with {at}");
+                cx.simulate_keystrokes(&format!("{main}-f"));
+                assert!(cx.update(|_, cx| workspace.read(cx).find_open), "Find with {at}");
+                cx.simulate_keystrokes("escape");
+                cx.simulate_keystrokes(&format!("{main}-p"));
+                assert!(cx.update(|_, cx| workspace.read(cx).switcher.is_some()), "Quick switcher with {at}");
+                cx.simulate_keystrokes("escape");
+                cx.run_until_parked();
+            }
+        }
+        cx.update(|window, _| window.toggle_fullscreen());
+    }
+
     #[gpui::test]
     fn each_input_refreshes_the_bars_and_the_side_pane(cx: &mut TestAppContext) {
         let config = tempfile::tempdir().unwrap();
@@ -224,6 +271,7 @@ mod tests {
         cx.update(|window, cx| workspace.update(cx, |this, cx| this.close_tab(1, window, cx)));
         refreshed("close tab", cx);
         tab_keys(&workspace, cx);
+        full_screen_keys(&workspace, cx);
         std::env::remove_var("REZE_CONFIG_DIR");
     }
 }
