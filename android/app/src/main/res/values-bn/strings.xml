@@ -552,4 +552,11 @@
     <string name="remove_item_question">%1$s সরাবেন?</string>
     <string name="theme_name">থিমের নাম</string>
     <string name="theme_exported">থিম এক্সপোর্ট হয়েছে</string>
+    <string name="formatting_buttons">ফরম্যাটিং বোতাম</string>
+    <string name="formatting_buttons_desc">লাইভ, সোর্স ও স্প্লিটে লেখার সময় নোটের নিচে দেখানো হয়।</string>
+    <string name="show_formatting">ফরম্যাটিং বোতাম দেখান</string>
+    <string name="hide_formatting">ফরম্যাটিং বোতাম লুকান</string>
+    <string name="more_formatting">আরও ফরম্যাটিং</string>
+    <string name="fmt_paragraph">অনুচ্ছেদ</string>
+    <string name="fmt_insert">সন্নিবেশ</string>
 </resources>

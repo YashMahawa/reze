@@ -549,4 +549,11 @@
     <string name="remove_item_question">Gỡ %1$s?</string>
     <string name="theme_name">Tên chủ đề</string>
     <string name="theme_exported">Đã xuất chủ đề</string>
+    <string name="formatting_buttons">Nút định dạng</string>
+    <string name="formatting_buttons_desc">Hiển thị ở cuối ghi chú khi bạn viết ở chế độ Trực tiếp, Nguồn và Chia đôi.</string>
+    <string name="show_formatting">Hiện nút định dạng</string>
+    <string name="hide_formatting">Ẩn nút định dạng</string>
+    <string name="more_formatting">Định dạng khác</string>
+    <string name="fmt_paragraph">Đoạn văn</string>
+    <string name="fmt_insert">Chèn</string>
 </resources>

@@ -552,4 +552,11 @@
     <string name="remove_item_question">%1$s kaldırılsın mı?</string>
     <string name="theme_name">Tema adı</string>
     <string name="theme_exported">Tema dışa aktarıldı</string>
+    <string name="formatting_buttons">Biçimlendirme düğmeleri</string>
+    <string name="formatting_buttons_desc">Canlı, Kaynak ve Bölünmüş modlarda yazarken notun altında gösterilir.</string>
+    <string name="show_formatting">Biçimlendirme düğmelerini göster</string>
+    <string name="hide_formatting">Biçimlendirme düğmelerini gizle</string>
+    <string name="more_formatting">Diğer biçimlendirme</string>
+    <string name="fmt_paragraph">Paragraf</string>
+    <string name="fmt_insert">Ekle</string>
 </resources>

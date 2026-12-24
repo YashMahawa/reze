@@ -467,6 +467,40 @@ pub fn toggle_block(lines: &str, kind: Block) -> String {
     lines.split('\n').map(change).collect::<Vec<_>>().join("\n")
 }
 
+/// `toggle_block` on every line the selection touches; the selection stays on
+/// the same words. Offsets count chars.
+pub fn toggle_block_lines(text: &str, start: usize, end: usize, kind: Block) -> Edit {
+    let chars: Vec<char> = text.chars().collect();
+    let from = start.min(end).min(chars.len());
+    let mut to = start.max(end).min(chars.len());
+    // A selection ending at a line's start does not take that line.
+    if to > from && chars[to - 1] == '\n' {
+        to -= 1;
+    }
+    let first = chars[..from].iter().rposition(|c| *c == '\n').map_or(0, |at| at + 1);
+    let last = chars[to..].iter().position(|c| *c == '\n').map_or(chars.len(), |at| to + at);
+    let old: String = chars[first..last].iter().collect();
+    let new = toggle_block(&old, kind);
+    let moved = |offset: usize| {
+        let (mut before, mut after) = (0, 0);
+        for (was, is) in old.split('\n').zip(new.split('\n')) {
+            let (length, now) = (was.chars().count(), is.chars().count());
+            if offset <= before + length {
+                // Only the line's start changed: what follows kept its place.
+                let kept = was.chars().rev().zip(is.chars().rev()).take_while(|(a, b)| a == b).count();
+                let (old_head, new_head) = (length - kept, now - kept);
+                let column = offset - before;
+                return after + if column >= old_head { column - old_head + new_head } else { new_head };
+            }
+            before += length + 1;
+            after += now + 1;
+        }
+        new.chars().count()
+    };
+    let select = (first + moved(from - first), first + moved(to - first));
+    Edit { start: first, end: last, text: new, select }
+}
+
 /// A block with lines of its own around its words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fence {

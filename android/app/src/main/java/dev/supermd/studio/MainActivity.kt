@@ -1194,11 +1194,17 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
         LaunchedEffect(split, sourceEditor, editorFollowOffset) {
             if (split && editorFollowOffset >= 0) sourceEditor?.followReadingOffset(editorFollowOffset)
         }
-        val imeVisible = WindowInsets.ime.getBottom(density) > 0
         val modalOpen = settings || exporting || renaming || contentsShown || folderSearch.visible || drawer.isOpen || (!accessPickerShowing && accessRequest != null) || state.pendingCloseNote != null || state.pendingSaveConflictNote != null || state.error != null || !state.welcomed
-        val showFormattingBar = shouldShowKeyboardFormattingBar(actualMode, imeVisible, state.editorFocused, nativeSurface, state.readerOverlay, modalOpen)
+        val showPill = shouldShowFormattingPill(actualMode, nativeSurface && actualMode != "reader", state.readerOverlay, state.fullscreen)
+        // What the pill covers of the note: room past the end, the caret above it.
+        val pillCover = if (showPill) with(density) {
+            (PILL_HEIGHT + PILL_GAP).roundToPx() + (WindowInsets.navigationBars.getBottom(density) - WindowInsets.ime.getBottom(density)).coerceAtLeast(0)
+        } else 0
         val triggerFormat = rememberUpdatedState<(String) -> Unit> { action ->
-            sourceEditor?.format(action)
+            if (action == "image") {
+                imageNote = state.active.id
+                imagePicker.launch(arrayOf("image/*"))
+            } else sourceEditor?.format(action)
         }
         val canFormatNow = rememberUpdatedState {
             canTriggerHardwareFormatShortcut(actualMode, state.editorFocused, nativeSurface, state.readerOverlay, modalOpen)
@@ -1590,6 +1596,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 }
                                 if (editor.parked) return@update
                                 editor.widthPercent = state.widthPercent
+                                editor.cover = pillCover
                                 editor.liftBy(if (chromeShown) 0 else chromeHeight)
                                 editor.youtubeCards = state.youtubeCards
                                 editor.repairPastes = state.latexAutofix
@@ -1639,6 +1646,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                                 }
                                 if (editor.parked) return@update
                                 editor.liftBy(if (chromeShown) 0 else chromeHeight)
+                                editor.cover = pillCover
                                 editor.youtubeCards = state.youtubeCards
                                 editor.repairPastes = state.latexAutofix
                                 // An accent tint that keeps text, maths and code readable under a selection.
@@ -1740,7 +1748,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                     else EmptyWorkspace(chromeHeight = (chromeHeight / density.density).dp, motion = motion,
                         onNew = { placeholder?.let { revealedBlank = it.id } ?: model.newNote() }, onOpen = { open.launch(noteOpenMimeTypes()) },
                         onFolder = { scope.launch { drawer.open() } })
-                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = if (showPill) PILL_HEIGHT + PILL_GAP else 0.dp))
                     val menuRequest = editorMenu
                     val menuEditor = sourceEditor
                     val menuQuery = remember(menuRequest, state.active.content, editorCaretTick) {
@@ -1766,7 +1774,11 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             }
                         }
                     }
-                    EditorSuggestionMenu(menuRequest != null && nativeEditor, suggestions, motion, modifier = Modifier.align(Alignment.BottomCenter), onPick = { picked ->
+                    if (showPill) EditorFormattingPill(sourceEditor, state.active.content, state.formatButtons, model::formatButtons, { triggerFormat.value(it) },
+                        Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                            // Split: over the Source half, where the writing is.
+                            .fillMaxWidth(if (split) .5f else 1f))
+                    EditorSuggestionMenu(menuRequest != null && nativeEditor, suggestions, motion, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (showPill) PILL_HEIGHT + PILL_GAP else 0.dp), onPick = { picked ->
                         val editor = sourceEditor
                         val request = editorMenu
                         val editable = editor?.text
@@ -1792,7 +1804,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                     })
                     if (state.busy) PreparingOverlay(palette, motion)
                 }
-                if (showFormattingBar) KeyboardFormattingBar(onFormat = { triggerFormat.value(it) }) }
+                }
             }
         }
         // Tablets keep the folder sidebar docked beside the page (as desktop);
@@ -3038,6 +3050,8 @@ internal fun OpenNotesGlyph() {
                 FilledTonalButton(onClick=chooseNoteLocation,modifier=Modifier.fillMaxWidth()){Icon(Icons.Rounded.FolderOpen,null);Text(if(noteLocation.isBlank())stringResource(R.string.downloads) else android.net.Uri.decode(noteLocation.substringAfterLast('/')),Modifier.padding(start=8.dp),maxLines=1,overflow=TextOverflow.Ellipsis)}
             }
             if (section == "Writing & shortcuts") SettingsGroup(stringResource(R.string.writing)) {
+                SwitchRow(stringResource(R.string.formatting_buttons), state.formatButtons, onChange = model::formatButtons)
+                Text(stringResource(R.string.formatting_buttons_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 SwitchRow(stringResource(R.string.typewriter_scrolling), state.typewriterScroll, onChange = model::typewriterScroll)
                 Text(stringResource(R.string.typewriter_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 // Read by the Source editor on its next bind (Settings closing rebinds it).

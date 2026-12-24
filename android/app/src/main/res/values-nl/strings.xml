@@ -552,4 +552,11 @@
     <string name="remove_item_question">%1$s verwijderen?</string>
     <string name="theme_name">Themanaam</string>
     <string name="theme_exported">Thema geëxporteerd</string>
+    <string name="formatting_buttons">Opmaakknoppen</string>
+    <string name="formatting_buttons_desc">Zichtbaar onderaan de notitie terwijl je schrijft in Live, Bron en Gesplitst.</string>
+    <string name="show_formatting">Opmaakknoppen tonen</string>
+    <string name="hide_formatting">Opmaakknoppen verbergen</string>
+    <string name="more_formatting">Meer opmaak</string>
+    <string name="fmt_paragraph">Alinea</string>
+    <string name="fmt_insert">Invoegen</string>
 </resources>

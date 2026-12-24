@@ -92,38 +92,11 @@ pub fn wikilink(text: &str, selection: Range<usize>) -> TextEdit {
     from_chars(span.start, context, edit)
 }
 
-/// Lists, tasks and quotes on or off for the selected lines; the selection
-/// stays on the same words.
+/// Lists, tasks and quotes on or off for the selected lines.
 pub fn block_lines(text: &str, selection: Range<usize>, kind: smd_document::editing::Block) -> TextEdit {
-    let (from, mut to) = ordered(text, &selection);
-    // A selection ending at a line's start does not take that line.
-    if to > from && text[..to].ends_with('\n') {
-        to -= 1;
-    }
-    let span = line_span(text, from, to);
-    let old = &text[span.clone()];
-    let new = smd_document::editing::toggle_block(old, kind);
-    let moved = |offset: usize| {
-        let (mut before, mut after) = (0, 0);
-        for (was, is) in old.split('\n').zip(new.split('\n')) {
-            if offset <= before + was.len() {
-                // Only the line's start changed: what follows kept its place.
-                let kept = was.bytes().rev().zip(is.bytes().rev()).take_while(|(a, b)| a == b).count();
-                let (old_head, new_head) = (was.len() - kept, is.len() - kept);
-                let column = offset - before;
-                let mut column = if column >= old_head { column - old_head + new_head } else { new_head };
-                while !is.is_char_boundary(column) {
-                    column -= 1;
-                }
-                return after + column;
-            }
-            before += was.len() + 1;
-            after += is.len() + 1;
-        }
-        new.len()
-    };
-    let select = span.start + moved(from - span.start)..span.start + moved(to - span.start);
-    TextEdit { range: span, text: new, select }
+    let (from, to) = ordered(text, &selection);
+    let edit = smd_document::editing::toggle_block_lines(text, text[..from].chars().count(), text[..to].chars().count(), kind);
+    from_chars(0, text, edit)
 }
 
 /// Code block, maths block and callout on or off.

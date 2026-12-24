@@ -599,4 +599,11 @@
     <string name="remove_item_question">Remove %1$s?</string>
     <string name="theme_name">Theme name</string>
     <string name="theme_exported">Theme exported</string>
+    <string name="formatting_buttons">Formatting buttons</string>
+    <string name="formatting_buttons_desc">Shown at the bottom of the note while you write in Live, Source and Split.</string>
+    <string name="show_formatting">Show formatting buttons</string>
+    <string name="hide_formatting">Hide formatting buttons</string>
+    <string name="more_formatting">More formatting</string>
+    <string name="fmt_paragraph">Paragraph</string>
+    <string name="fmt_insert">Insert</string>
 </resources>

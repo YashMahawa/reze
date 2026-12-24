@@ -730,16 +730,17 @@ internal open class NativeSourceEditor(
         val side = pageSide(gutter)
         val start = side + lineGutter()
         val end = side
-        if (paddingTop != top || paddingStart != start || paddingEnd != end) {
+        val bottom = gutter + cover
+        if (paddingTop != top || paddingStart != start || paddingEnd != end || paddingBottom != bottom) {
             // TextView clips its text at the top padding once scrolled, so the
             // inset follows the toolbar: when the toolbar hides, the page uses
             // that space. Scrolling by the change keeps the text where it was.
             val moved = top - paddingTop
-            setPaddingRelative(start, top, end, gutter)
+            setPaddingRelative(start, top, end, bottom)
             // A scrolled TextView clips its text at the padding, which cut lines
             // in half above the edges; a shadow's radius widens that clip, and a
             // clear one draws nothing. Read draws to the edges too.
-            setShadowLayer(maxOf(top, gutter, 1).toFloat(), 0f, 0f, android.graphics.Color.TRANSPARENT)
+            setShadowLayer(maxOf(top, bottom, 1).toFloat(), 0f, 0f, android.graphics.Color.TRANSPARENT)
             if (scrollY > 0 && moved != 0) scrollTo(scrollX, (scrollY + moved).coerceAtLeast(0))
         }
         // The text is compared once per note version, not on every update.
@@ -787,6 +788,42 @@ internal open class NativeSourceEditor(
         lift = value
         lifting = true
         if (scrollY > 0) scrollTo(scrollX, (scrollY - moved).coerceAtLeast(0))
+    }
+
+    /**
+     * Height the formatting pill covers at the foot of the view: scroll room
+     * past the end, and the caret is kept above it.
+     */
+    var cover = 0
+        set(value) {
+            if (field == value) return
+            val grew = value - field
+            field = value
+            setPaddingRelative(paddingStart, paddingTop, paddingEnd, (paddingBottom + grew).coerceAtLeast(0))
+            setShadowLayer(maxOf(paddingTop, paddingBottom, 1).toFloat(), 0f, 0f, android.graphics.Color.TRANSPARENT)
+            if (grew > 0 && hasFocus()) post { bringPointIntoView(selectionEnd) }
+        }
+
+    /** The caret or selection moved. */
+    var onCaretMoved: (() -> Unit)? = null
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        // Called while TextView is still being built, before this class's fields.
+        @Suppress("UNNECESSARY_SAFE_CALL") onCaretMoved?.invoke()
+    }
+
+    /** The formats around the selection, for the pill's lit buttons. */
+    fun formatsHere(): Set<String> {
+        val source = text ?: return emptySet()
+        val start = minOf(selectionStart, selectionEnd)
+        val end = maxOf(selectionStart, selectionEnd)
+        if (start < 0 || end > source.length) return emptySet()
+        val from = source.lastIndexOf('\n', start - 1) + 1
+        val to = source.indexOf('\n', end).let { if (it < 0) source.length else it }
+        // Long selections stay unlit, and so does the inside of a code or maths block.
+        if (to - from > 4000 || from < 200_000 && inFence(source.substring(0, from))) return emptySet()
+        return MarkdownEditing.formats(source.substring(from, to), start - from, end - from)
     }
 
     /** Letter spacing in em: Live's is Read's. */
@@ -1050,8 +1087,18 @@ internal open class NativeSourceEditor(
             source.replace(lineStart, lineEnd, with)
             setSelection((lineStart + caret + with.length - line.length).coerceIn(lineStart, lineStart + with.length))
         }
-        fun prefix(marker: String) {
-            if (source.startsWith(marker, lineStart)) source.delete(lineStart, lineStart + marker.length) else source.insert(lineStart, marker)
+        fun whole(edit: TextEdit?) = apply(edit)
+        // Every selected line takes the level; the level they all have already comes off.
+        fun setHeading(level: Int) {
+            val last = if (end > start && source[end - 1] == '\n') end - 1 else end
+            val to = source.indexOf('\n', last).let { if (it < 0) source.length else it }
+            val lines = source.substring(lineStart, to).split('\n')
+            val off = level > 0 && lines.filter { it.isNotBlank() }.let { full -> full.isNotEmpty() && full.all { it.startsWith("#".repeat(level) + " ") } }
+            val next = lines.joinToString("\n") { if (it.isBlank() && lines.size > 1) it else MarkdownEditing.heading(it, if (off) 0 else level) ?: it }
+            val moved = next.length - (to - lineStart)
+            source.replace(lineStart, to, next)
+            if (start == end) (start + moved).coerceIn(lineStart, lineStart + next.length).let { setSelection(it) }
+            else setSelection(lineStart, lineStart + next.length)
         }
         // The transforms work on a window around the selection: fast in long notes.
         val windowStart = maxOf(0, source.lastIndexOf('\n', maxOf(0, start - 2000)).coerceAtLeast(0))
@@ -1069,18 +1116,23 @@ internal open class NativeSourceEditor(
             "highlight" -> toggle("==")
             "inline_code" -> toggle("`")
             "inline_math" -> toggle("$")
+            "heading1", "heading2", "heading3", "paragraph" -> setHeading(if (action == "paragraph") 0 else action.last().digitToInt())
+            "list" -> whole(MarkdownEditing.block(source.toString(), start, end, "bullet"))
+            "numbered", "task", "quote" -> whole(MarkdownEditing.block(source.toString(), start, end, action))
+            "codeblock" -> whole(MarkdownEditing.fence(source.toString(), start, end, "code"))
+            "mathblock" -> whole(MarkdownEditing.fence(source.toString(), start, end, "maths"))
+            "callout" -> whole(MarkdownEditing.fence(source.toString(), start, end, "callout"))
+            "table" -> whole(MarkdownEditing.snippet(source.toString(), start, "| Column | Column |\n| --- | --- |\n| ‸ | |"))
+            "divider" -> whole(MarkdownEditing.snippet(source.toString(), start, "---\n‸"))
             "link" -> apply(MarkdownEditing.link(window, start - windowStart, end - windowStart)?.let {
                 TextEdit(it.start + windowStart, it.end + windowStart, it.text, it.selectStart + windowStart, it.selectEnd + windowStart)
             })
             "heading" -> replaceLine(MarkdownEditing.heading(line, (line.takeWhile { it == '#' }.length % 6) + 1))
-            "task" -> replaceLine(MarkdownEditing.task(line))
-            "list" -> prefix("- ")
-            "numbered" -> prefix("1. ")
-            "quote" -> prefix("> ")
             "wikilink" -> {
-                source.replace(start, end, "[[" + source.substring(start, end) + "]]")
-                setSelection(start + 2, end + 2)
-                if (start == end) onTrigger?.invoke("wikilink", start + 2)
+                val change = MarkdownEditing.wikilink(window, start - windowStart, end - windowStart)
+                apply(change?.let { TextEdit(it.start + windowStart, it.end + windowStart, it.text, it.selectStart + windowStart, it.selectEnd + windowStart) })
+                // A new empty link: offer the notes to link to.
+                if (change?.text == "[[]]") onTrigger?.invoke("wikilink", start + 2)
             }
         }
     }

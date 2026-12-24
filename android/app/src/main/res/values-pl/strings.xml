@@ -558,4 +558,11 @@
     <string name="remove_item_question">Usunąć %1$s?</string>
     <string name="theme_name">Nazwa motywu</string>
     <string name="theme_exported">Wyeksportowano motyw</string>
+    <string name="formatting_buttons">Przyciski formatowania</string>
+    <string name="formatting_buttons_desc">Widoczne u dołu notatki podczas pisania w trybach Na żywo, Źródło i Podział.</string>
+    <string name="show_formatting">Pokaż przyciski formatowania</string>
+    <string name="hide_formatting">Ukryj przyciski formatowania</string>
+    <string name="more_formatting">Więcej formatowania</string>
+    <string name="fmt_paragraph">Akapit</string>
+    <string name="fmt_insert">Wstaw</string>
 </resources>

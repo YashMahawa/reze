@@ -29,72 +29,32 @@ class FormattingBarTest {
         assertNull(markdownFormatActionForKey(KeyEvent.KEYCODE_B, isCtrlPressed = true, isShiftPressed = false, isAltPressed = false, isMetaPressed = true))
     }
 
-    @Test fun showsKeyboardBarOnlyDuringActiveSoftKeyboardEditing() {
-        for (mode in listOf("editor", "split", "live")) {
-            assertTrue(
-                shouldShowKeyboardFormattingBar(
-                    mode = mode,
-                    imeVisible = true,
-                    editorFocused = true,
-                    readerReady = true,
-                    readerOverlay = false,
-                    modalOpen = false,
-                )
-            )
+    @Test fun showsThePillWhereverANoteIsWritten() {
+        for (mode in listOf("editor", "split", "live")) assertTrue(shouldShowFormattingPill(mode, editorReady = true, readerOverlay = false, fullscreen = false))
+        assertFalse(shouldShowFormattingPill("reader", editorReady = true, readerOverlay = false, fullscreen = false))
+        assertFalse(shouldShowFormattingPill("live", editorReady = false, readerOverlay = false, fullscreen = false))
+        assertFalse(shouldShowFormattingPill("live", editorReady = true, readerOverlay = true, fullscreen = false))
+        assertFalse(shouldShowFormattingPill("live", editorReady = true, readerOverlay = false, fullscreen = true))
+    }
+
+    @Test fun narrowPanesKeepTheMostUsedAndLoseNothing() {
+        for (width in listOf(280f, 360f, 393f, 411f, 600f, 1000f)) {
+            val (shown, rest) = fitPill(width)
+            assertEquals(PILL_BUTTONS.toSet(), (shown + rest).toSet())
+            assertTrue("bold" in shown && "italic" in shown)
+            // Buttons, "more" and hide fit the width.
+            if (width >= 320f) assertTrue((shown.size + (if (rest.isEmpty()) 1 else 2)) * PILL_SLOT_DP <= width - 24)
         }
-        // Hidden in Read mode
-        assertFalse(
-            shouldShowKeyboardFormattingBar(
-                mode = "reader",
-                imeVisible = true,
-                editorFocused = true,
-                readerReady = true,
-                readerOverlay = false,
-                modalOpen = false,
-            )
-        )
-        // Hidden when soft keyboard closes or hardware keyboard suppresses IME
-        assertFalse(
-            shouldShowKeyboardFormattingBar(
-                mode = "editor",
-                imeVisible = false,
-                editorFocused = true,
-                readerReady = true,
-                readerOverlay = false,
-                modalOpen = false,
-            )
-        )
-        // Hidden when editor is unfocused, overlay is open, or native modal is open
-        assertFalse(
-            shouldShowKeyboardFormattingBar(
-                mode = "live",
-                imeVisible = true,
-                editorFocused = false,
-                readerReady = true,
-                readerOverlay = false,
-                modalOpen = false,
-            )
-        )
-        assertFalse(
-            shouldShowKeyboardFormattingBar(
-                mode = "editor",
-                imeVisible = true,
-                editorFocused = true,
-                readerReady = true,
-                readerOverlay = true,
-                modalOpen = false,
-            )
-        )
-        assertFalse(
-            shouldShowKeyboardFormattingBar(
-                mode = "split",
-                imeVisible = true,
-                editorFocused = true,
-                readerReady = true,
-                readerOverlay = false,
-                modalOpen = true,
-            )
-        )
+        assertEquals(listOf("heading", "bold", "italic", "list", "task"), fitPill(360f).first)
+        assertTrue(fitPill(800f).second.isEmpty())
+    }
+
+    @Test fun knowsTheInsideOfCodeAndMaths() {
+        assertTrue(inFence("a\n```\n"))
+        assertTrue(inFence("> ```kotlin\n> x\n"))
+        assertTrue(inFence("$$\n"))
+        assertFalse(inFence("```\n$$\n```\n"))
+        assertFalse(inFence("plain\n"))
     }
 
     @Test fun hardwareShortcutsWorkWithoutSoftKeyboardWhenEditorIsFocused() {

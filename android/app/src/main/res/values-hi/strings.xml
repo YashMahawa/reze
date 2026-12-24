@@ -552,4 +552,11 @@
     <string name="remove_item_question">%1$s हटाएँ?</string>
     <string name="theme_name">थीम का नाम</string>
     <string name="theme_exported">थीम निर्यात हो गई</string>
+    <string name="formatting_buttons">फ़ॉर्मैटिंग बटन</string>
+    <string name="formatting_buttons_desc">लाइव, सोर्स और स्प्लिट में लिखते समय नोट के नीचे दिखते हैं।</string>
+    <string name="show_formatting">फ़ॉर्मैटिंग बटन दिखाएँ</string>
+    <string name="hide_formatting">फ़ॉर्मैटिंग बटन छिपाएँ</string>
+    <string name="more_formatting">और फ़ॉर्मैटिंग</string>
+    <string name="fmt_paragraph">अनुच्छेद</string>
+    <string name="fmt_insert">डालें</string>
 </resources>

@@ -207,6 +207,41 @@ pub fn edit_json(request: &str) -> String {
             let body = text("text");
             edit_value(&body, edit::make_link(&body, to_chars(&body, number("start")), to_chars(&body, number("end"))))
         }
+        // The formatting pill's toggles, the desktop's own.
+        "wikilink" => {
+            let body = text("text");
+            edit_value(&body, edit::toggle_wikilink(&body, to_chars(&body, number("start")), to_chars(&body, number("end"))))
+        }
+        "block" => {
+            let body = text("text");
+            let kind = match request["kind"].as_str() {
+                Some("numbered") => edit::Block::Numbered,
+                Some("task") => edit::Block::Task,
+                Some("quote") => edit::Block::Quote,
+                _ => edit::Block::Bullet,
+            };
+            edit_value(&body, edit::toggle_block_lines(&body, to_chars(&body, number("start")), to_chars(&body, number("end")), kind))
+        }
+        "fence" => {
+            let body = text("text");
+            let fence = match request["kind"].as_str() {
+                Some("maths") => edit::Fence::Maths,
+                Some("callout") => edit::Fence::Callout,
+                _ => edit::Fence::Code,
+            };
+            edit_value(&body, edit::toggle_fence(&body, to_chars(&body, number("start")), to_chars(&body, number("end")), fence))
+        }
+        "snippet" => {
+            let body = text("text");
+            edit_value(&body, edit::insert_snippet(&body, to_chars(&body, number("caret")), &text("snippet")))
+        }
+        "formats" => {
+            let body = text("text");
+            let f = edit::formats_at(&body, to_chars(&body, number("start")), to_chars(&body, number("end")));
+            json!({ "bold": f.bold, "italic": f.italic, "strike": f.strike, "highlight": f.highlight,
+                    "inline_code": f.code, "inline_math": f.math, "link": f.link, "wikilink": f.note,
+                    "heading": f.heading, "list": f.bullet, "numbered": f.numbered, "task": f.task, "quote": f.quote })
+        }
         "heading" => json!(edit::set_heading(&text("line"), number("level"))),
         "task" => json!(edit::toggle_task(&text("line"))),
         "pair" => {

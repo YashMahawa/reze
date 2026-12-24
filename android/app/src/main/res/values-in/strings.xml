@@ -549,4 +549,11 @@
     <string name="remove_item_question">Hapus %1$s?</string>
     <string name="theme_name">Nama tema</string>
     <string name="theme_exported">Tema diekspor</string>
+    <string name="formatting_buttons">Tombol pemformatan</string>
+    <string name="formatting_buttons_desc">Ditampilkan di bagian bawah catatan saat Anda menulis di mode Langsung, Sumber, dan Terbagi.</string>
+    <string name="show_formatting">Tampilkan tombol pemformatan</string>
+    <string name="hide_formatting">Sembunyikan tombol pemformatan</string>
+    <string name="more_formatting">Format lainnya</string>
+    <string name="fmt_paragraph">Paragraf</string>
+    <string name="fmt_insert">Sisipkan</string>
 </resources>

@@ -555,4 +555,11 @@
     <string name="remove_item_question">¿Quitar %1$s?</string>
     <string name="theme_name">Nombre del tema</string>
     <string name="theme_exported">Tema exportado</string>
+    <string name="formatting_buttons">Botones de formato</string>
+    <string name="formatting_buttons_desc">Se muestran al pie de la nota al escribir en los modos En vivo, Código fuente y Dividido.</string>
+    <string name="show_formatting">Mostrar botones de formato</string>
+    <string name="hide_formatting">Ocultar botones de formato</string>
+    <string name="more_formatting">Más formato</string>
+    <string name="fmt_paragraph">Párrafo</string>
+    <string name="fmt_insert">Insertar</string>
 </resources>

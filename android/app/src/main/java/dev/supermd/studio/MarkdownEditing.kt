@@ -61,6 +61,25 @@ internal object MarkdownEditing {
 
     fun link(text: String, start: Int, end: Int): TextEdit? = edit(call(request("link", "text" to text, "start" to start, "end" to end)))
 
+    fun wikilink(text: String, start: Int, end: Int): TextEdit? = edit(call(request("wikilink", "text" to text, "start" to start, "end" to end)))
+
+    /** Lists, tasks and quotes on or off for the selected lines. */
+    fun block(text: String, start: Int, end: Int, kind: String): TextEdit? = edit(call(request("block", "text" to text, "start" to start, "end" to end, "kind" to kind)))
+
+    /** Code block, maths block and callout on or off. */
+    fun fence(text: String, start: Int, end: Int, kind: String): TextEdit? = edit(call(request("fence", "text" to text, "start" to start, "end" to end, "kind" to kind)))
+
+    /** A block put in at the caret's line; `‸` marks where the caret lands. */
+    fun snippet(text: String, caret: Int, snippet: String): TextEdit? = edit(call(request("snippet", "text" to text, "caret" to caret, "snippet" to snippet)))
+
+    /** The formats around the selection within [lines]: button ids, and "heading1"…"heading3". */
+    fun formats(lines: String, start: Int, end: Int): Set<String> {
+        val found = call(request("formats", "text" to lines, "start" to start, "end" to end)) as? JSONObject ?: return emptySet()
+        val lit = found.keys().asSequence().filter { found.opt(it) == true }.toMutableSet()
+        found.optInt("heading").takeIf { it > 0 }?.let { lit += "heading"; lit += "heading$it" }
+        return lit
+    }
+
     fun heading(line: String, level: Int): String? = call(request("heading", "line" to line, "level" to level)) as? String
 
     fun task(line: String): String? = call(request("task", "line" to line)) as? String

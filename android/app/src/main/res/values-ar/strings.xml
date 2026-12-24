@@ -564,4 +564,11 @@
     <string name="remove_item_question">هل تريد إزالة %1$s؟</string>
     <string name="theme_name">اسم السمة</string>
     <string name="theme_exported">تم تصدير السمة</string>
+    <string name="formatting_buttons">أزرار التنسيق</string>
+    <string name="formatting_buttons_desc">تظهر أسفل الملاحظة أثناء الكتابة في أوضاع المباشر والمصدر والمقسوم.</string>
+    <string name="show_formatting">إظهار أزرار التنسيق</string>
+    <string name="hide_formatting">إخفاء أزرار التنسيق</string>
+    <string name="more_formatting">مزيد من التنسيق</string>
+    <string name="fmt_paragraph">فقرة</string>
+    <string name="fmt_insert">إدراج</string>
 </resources>

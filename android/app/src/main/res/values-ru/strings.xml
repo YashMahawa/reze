@@ -558,4 +558,11 @@
     <string name="remove_item_question">Удалить «%1$s»?</string>
     <string name="theme_name">Название темы</string>
     <string name="theme_exported">Тема экспортирована</string>
+    <string name="formatting_buttons">Кнопки форматирования</string>
+    <string name="formatting_buttons_desc">Показываются внизу заметки, когда вы пишете в режимах «Вживую», «Исходник» и «Разделённый».</string>
+    <string name="show_formatting">Показать кнопки форматирования</string>
+    <string name="hide_formatting">Скрыть кнопки форматирования</string>
+    <string name="more_formatting">Другое форматирование</string>
+    <string name="fmt_paragraph">Абзац</string>
+    <string name="fmt_insert">Вставить</string>
 </resources>

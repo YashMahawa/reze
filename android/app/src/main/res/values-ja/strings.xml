@@ -549,4 +549,11 @@
     <string name="remove_item_question">%1$s を削除しますか？</string>
     <string name="theme_name">テーマ名</string>
     <string name="theme_exported">テーマを書き出しました</string>
+    <string name="formatting_buttons">書式ボタン</string>
+    <string name="formatting_buttons_desc">ライブ、ソース、分割で書いている間、ノートの下部に表示します。</string>
+    <string name="show_formatting">書式ボタンを表示</string>
+    <string name="hide_formatting">書式ボタンを隠す</string>
+    <string name="more_formatting">その他の書式</string>
+    <string name="fmt_paragraph">段落</string>
+    <string name="fmt_insert">挿入</string>
 </resources>

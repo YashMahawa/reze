@@ -549,4 +549,11 @@
     <string name="remove_item_question">要移除 %1$s 吗？</string>
     <string name="theme_name">主题名称</string>
     <string name="theme_exported">主题已导出</string>
+    <string name="formatting_buttons">格式按钮</string>
+    <string name="formatting_buttons_desc">在实时、源码和分屏模式下写作时显示在笔记底部。</string>
+    <string name="show_formatting">显示格式按钮</string>
+    <string name="hide_formatting">隐藏格式按钮</string>
+    <string name="more_formatting">更多格式</string>
+    <string name="fmt_paragraph">段落</string>
+    <string name="fmt_insert">插入</string>
 </resources>
