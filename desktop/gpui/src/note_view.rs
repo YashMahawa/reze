@@ -3439,7 +3439,10 @@ impl NoteView {
             if lines.is_finite() && lines != 0.0 {
                 let factor = (lines.clamp(-9.0, 9.0) * 0.06).exp();
                 // A mouse notch glides; a touchpad follows the fingers.
-                if matches!(event.delta, ScrollDelta::Lines(_)) {
+                // Windows reports a precision touchpad (and its pinch) as
+                // fractions of a line: those follow the fingers too, or
+                // every small step would lay the whole note out again.
+                if matches!(event.delta, ScrollDelta::Lines(lines) if lines.y.abs() >= 1.0) {
                     let goal = snap_zoom(self.zoom, crate::zoom::clamp(self.zoom_target() * factor));
                     self.zoom_focus(kind, event.position);
                     self.glide_zoom(goal, cx);
