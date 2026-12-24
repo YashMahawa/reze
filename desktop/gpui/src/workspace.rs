@@ -77,6 +77,10 @@ pub struct Workspace {
     places: std::collections::HashMap<gpui::EntityId, (PathBuf, PathBuf)>,
     located: Option<gpui::EntityId>,
     filter: Entity<TextField>,
+    /// Settings › Keyboard shortcuts: its search, and whether the page was
+    /// up last frame (it opens empty, with the keyboard in it).
+    pub shortcut_search: Entity<TextField>,
+    pub shortcuts_shown: bool,
     find: Entity<TextField>,
     replace: Entity<TextField>,
     find_open: bool,
@@ -225,6 +229,7 @@ impl Workspace {
         });
         let palette = Palette::resolve(&crate::theme::load(), is_dark(window.appearance()));
         let filter = cx.new(|cx| TextField::new(crate::i18n::tr("Filter this folder"), cx));
+        let shortcut_search = cx.new(|cx| TextField::new(crate::i18n::tr("Search shortcuts"), cx));
         let find = cx.new(|cx| TextField::new(crate::i18n::tr("Find in note"), cx));
         let replace = cx.new(|cx| TextField::new(crate::i18n::tr("Replace with"), cx));
         let zoom_slider = cx.new(|_| gpui_material_components::SliderState::new().min(crate::zoom::MIN).max(crate::zoom::MAX).step(0.05).default_value(1.0f32));
@@ -250,6 +255,16 @@ impl Workspace {
                 }
             }),
             cx.subscribe_in(&filter, window, Self::filter_event),
+            cx.subscribe_in(&shortcut_search, window, |_: &mut Self, field, event: &FieldEvent, window, cx| {
+                if let FieldEvent::Escape = event {
+                    if field.read(cx).text.is_empty() {
+                        window.dispatch_action(Box::new(crate::actions::Escape), cx);
+                    } else {
+                        field.update(cx, |field, cx| field.show_text("", cx));
+                    }
+                }
+                cx.notify();
+            }),
             cx.subscribe_in(&find, window, Self::find_event),
             cx.subscribe_in(&replace, window, Self::replace_event),
         ];
@@ -286,6 +301,8 @@ impl Workspace {
             places: Default::default(),
             located: None,
             filter,
+            shortcut_search,
+            shortcuts_shown: false,
             find,
             replace,
             find_open: false,
@@ -419,7 +436,7 @@ impl Workspace {
 
     fn style_fields(&mut self, cx: &mut Context<Self>) {
         let p = self.palette.clone();
-        for field in [&self.filter, &self.find, &self.replace] {
+        for field in [&self.filter, &self.shortcut_search, &self.find, &self.replace] {
             field.update(cx, |field, cx| {
                 field.set_colors(p.text, p.muted, p.primary);
                 cx.notify();
@@ -1900,6 +1917,12 @@ impl Render for Workspace {
         if let Some(view) = self.current() {
             view.update(cx, |view, _| view.find_cover = covered);
         }
+        let shortcuts = self.settings_open && self.settings_page == crate::settings_panel::SHORTCUTS;
+        if shortcuts && !self.shortcuts_shown {
+            self.shortcut_search.update(cx, |field, cx| field.show_text("", cx));
+            window.focus(&self.shortcut_search.read(cx).focus_handle(cx), cx);
+        }
+        self.shortcuts_shown = shortcuts;
         let settings = self.settings_open.then(|| crate::settings_panel::render(self, window, cx));
         let switcher = self.switcher.as_ref().map(|(view, _)| view.clone());
         let folder_search = self.folder_search.as_ref().map(|(view, _)| view.clone());

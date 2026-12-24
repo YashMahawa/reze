@@ -18,6 +18,7 @@ use crate::palette::Palette;
 use crate::switch_row::SwitchRow;
 use crate::workspace::Workspace;
 
+pub const SHORTCUTS: usize = 9;
 pub const ABOUT: usize = 11;
 
 /// The pages as listed, by their number in `PAGES`.
@@ -92,7 +93,7 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         6 => updates(&p, workspace, cx),
         7 => storage(&p, workspace, cx),
         8 => agents(&p, workspace, cx),
-        9 => shortcuts(&p, workspace, cx),
+        SHORTCUTS => shortcuts(&p, workspace, cx),
         10 => battery(&p, workspace, window, cx),
         11 => about(&p),
         _ => section(&p, crate::i18n::tr("This page is being rebuilt for the GPUI app. Its choices are kept in the shared settings file, so the GTK app's values still apply."), Vec::new()),
@@ -1206,14 +1207,48 @@ fn saver_slider(workspace: &mut Workspace, screen: f32, window: &mut Window, cx:
         .into_any_element()
 }
 
+/// Whether a shortcut answers a search: every word of it is in the action's
+/// name or among its keys ("ctrl s", "Ctrl+S", "save").
+fn shortcut_matches(query: &str, names: &[&str], combos: &[String]) -> bool {
+    let text = names.iter().map(|name| name.to_lowercase()).chain(combos.iter().map(|combo| combo.to_lowercase())).collect::<Vec<_>>().join("\n");
+    query.to_lowercase().split_whitespace().all(|word| text.contains(word))
+}
+
+#[test]
+fn shortcuts_are_found_by_name_or_key() {
+    let keys = ["Ctrl+Shift+S".to_owned()];
+    for query in ["", "save", "SAVE as", "ctrl+shift", "shift s", " as  ctrl "] { assert!(shortcut_matches(query, &["Save as"], &keys), "{query}"); }
+    for query in ["open", "save alt"] { assert!(!shortcut_matches(query, &["Save as"], &keys), "{query}"); }
+}
+
 /// GTK's Keyboard shortcuts page: select a row, press the combination;
 /// Backspace disables it, Esc cancels, and Reset restores the defaults.
 fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let recording = workspace.recording.as_ref().map(|(id, _)| *id);
     let note = workspace.shortcut_note.clone();
-    let total = reze_services::shortcuts::SHORTCUTS.len();
+    let query = workspace.shortcut_search.read(cx).text.clone();
+    let found: Vec<_> = reze_services::shortcuts::SHORTCUTS.iter().enumerate()
+        .filter(|(_, shortcut)| recording == Some(shortcut.id) || shortcut_matches(&query, &[crate::i18n::tr(shortcut.label), shortcut.label], &crate::actions::shown(shortcut.id)))
+        .collect();
+    let total = found.len();
+    let search = div()
+        .flex_none()
+        .ui_row()
+        .items_center()
+        .gap(px(10.0))
+        .h(px(44.0))
+        .px(px(14.0))
+        .rounded_full()
+        .bg(p.surface_low)
+        .relative()
+        .child(crate::chrome::icon("MagnifyingGlass", 22.0).flex_none().text_color(p.muted))
+        .child(workspace.shortcut_search.clone())
+        .child(crate::focus_ring::field(&workspace.shortcut_search, 22.0, cx));
     let mut list = div().w_full().flex().flex_col().rounded(px(18.0)).overflow_hidden().bg(p.surface_low).p(px(8.0));
-    for (index, shortcut) in reze_services::shortcuts::SHORTCUTS.iter().enumerate() {
+    if found.is_empty() {
+        list = list.child(div().px(px(14.0)).py(px(16.0)).text_color(p.muted).child(crate::i18n::tr("No matches")));
+    }
+    for (row, (index, shortcut)) in found.into_iter().enumerate() {
         let id = shortcut.id;
         let on = recording == Some(id);
         let message = note.as_ref().filter(|(row, _)| *row == id).map(|(_, text)| text.clone());
@@ -1256,7 +1291,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
                 .key_focus(p.primary)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.record_shortcut(id, cx))),
         );
-        if index + 1 < total {
+        if row + 1 < total {
             list = list.child(div().mx(px(14.0)).h(px(1.0)).flex_none().bg(Palette::alpha(p.outline, 0.26)));
         }
     }
@@ -1271,7 +1306,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
             this.apply_shortcuts(reze_services::shortcuts::Bindings::default(), window, cx);
         }),
     );
-    let cards = vec![list.into_any_element(), div().pt(px(8.0)).ui_row().child(reset).into_any_element()];
+    let cards = vec![search.into_any_element(), list.into_any_element(), div().pt(px(8.0)).ui_row().child(reset).into_any_element()];
     section(
         p,
         if cfg!(target_os = "macos") {
