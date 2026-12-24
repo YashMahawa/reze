@@ -1035,7 +1035,8 @@ mod tests {
         let before = landed();
         submit(vec![Job::Formula(key.clone())]);
         let start = std::time::Instant::now();
-        while matches!(lookup_formula(&key), Got::Missing) && start.elapsed().as_secs() < 30 {
+        // It is counted a moment after it can be looked up.
+        while (matches!(lookup_formula(&key), Got::Missing) || landed() == before) && start.elapsed().as_secs() < 30 {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(matches!(lookup_formula(&key), Got::Ready(_)));
