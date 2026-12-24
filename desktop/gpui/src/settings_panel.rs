@@ -1201,7 +1201,6 @@ fn saver_slider(workspace: &mut Workspace, screen: f32, window: &mut Window, cx:
 /// GTK's Keyboard shortcuts page: select a row, press the combination;
 /// Backspace disables it, Esc cancels, and Reset restores the defaults.
 fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
-    let bindings = crate::keymap::current();
     let recording = workspace.recording.as_ref().map(|(id, _)| *id);
     let note = workspace.shortcut_note.clone();
     let total = reze_services::shortcuts::SHORTCUTS.len();
@@ -1218,15 +1217,11 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
                     .child(crate::i18n::tr("Press a shortcut · Esc to cancel")),
             );
         } else {
-            let combos = bindings.combos(id);
+            let combos = crate::actions::shown(id);
             if combos.is_empty() {
                 keys = keys.child(div().text_color(p.muted).child(crate::i18n::tr("Disabled")));
             }
-            for combo in combos {
-                let mut label = combo.label();
-                if cfg!(target_os = "macos") {
-                    label = label.replace("Ctrl+", "⌘").replace("Alt+", "⌥").replace("Shift+", "⇧");
-                }
+            for label in combos {
                 keys = keys.child(
                     div().flex_none().whitespace_nowrap()
                         .px(px(10.0)).py(px(6.0)).rounded(px(9.0))
@@ -1239,7 +1234,7 @@ fn shortcuts(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) ->
             div()
                 .id(("shortcut", index))
                 .named(gpui::Role::Button, crate::i18n::tr(shortcut.label))
-                .aria_value(bindings.combos(id).iter().map(|combo| combo.label()).collect::<Vec<_>>().join(", "))
+                .aria_value(crate::actions::shown(id).join(", "))
                 .flex().flex_col().flex_none()
                 .px(px(14.0)).py(px(8.0))
                 .rounded(px(12.0))

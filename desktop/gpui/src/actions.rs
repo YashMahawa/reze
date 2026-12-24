@@ -117,46 +117,99 @@ pub fn key<A: gpui::Action>(cx: &App, keys: &str, action: A, context: Option<&st
     KeyBinding::load(&keys, Box::new(action), predicate, false, None, cx).expect("a valid key binding")
 }
 
-/// The keys a Mac expects, besides the shared table's: Chrome's for tabs, Option-Command-F to replace, Command-G to search on.
-fn mac_keys(cx: &App) -> Vec<KeyBinding> {
-    vec![
-        key(cx, "ctrl-tab", NextTab, None),
-        key(cx, "ctrl-shift-tab", PreviousTab, None),
-        key(cx, "cmd-}", NextTab, None),
-        key(cx, "cmd-{", PreviousTab, None),
-        key(cx, "cmd-alt-right", NextTab, None),
-        key(cx, "cmd-alt-left", PreviousTab, None),
-        key(cx, "cmd-alt-f", Replace, None),
-        key(cx, "cmd-g", FindNext, None),
-        key(cx, "cmd-shift-g", FindPrevious, None),
-        key(cx, "ctrl-cmd-f", Fullscreen, None),
-        key(cx, "cmd-h", HideApp, None),
-        key(cx, "cmd-m", MinimizeWindow, None),
-    ]
+/// The keys a Mac expects beside, or instead of, the shared table's, with
+/// how they read: Chrome's and Safari's for tabs, the usual ones for find.
+/// A command the person has rebound keeps only their keys.
+const MAC_KEYS: &[(&str, &str, &str)] = &[
+    ("next_tab", "ctrl-tab", "⌃Tab"),
+    ("next_tab", "cmd-}", "⇧⌘]"),
+    ("next_tab", "cmd-alt-right", "⌥⌘→"),
+    ("previous_tab", "ctrl-shift-tab", "⌃⇧Tab"),
+    ("previous_tab", "cmd-{", "⇧⌘["),
+    ("previous_tab", "cmd-alt-left", "⌥⌘←"),
+    ("replace", "cmd-alt-f", "⌥⌘F"),
+    ("find_next", "cmd-g", "⌘G"),
+    ("find_previous", "cmd-shift-g", "⇧⌘G"),
+    ("find-word", "cmd-alt-w", "⌥⌘W"),
+    ("find-regex", "cmd-alt-r", "⌥⌘R"),
+    ("fullscreen", "ctrl-cmd-f", "⌃⌘F"),
+];
+
+/// Shared defaults that never reach the app on a Mac, or would take a letter
+/// away: Hide, the app switcher, Show Desktop, and Option-W/R, which type ∑ ®.
+const MAC_TAKEN: &[&str] = &["cmd-h", "cmd-tab", "cmd-shift-tab", "f11", "alt-w", "alt-r"];
+
+fn untouched(table: &reze_services::shortcuts::Bindings, id: &str) -> bool {
+    table.combos(id) == reze_services::shortcuts::Bindings::default().combos(id)
+}
+
+fn mac_form(combo: &reze_services::shortcuts::Combo) -> String {
+    keystroke(combo).replace("secondary", "cmd")
+}
+
+fn mac_label(combo: &reze_services::shortcuts::Combo) -> String {
+    let mut text = String::new();
+    if combo.alt {
+        text.push('⌥');
+    }
+    if combo.shift {
+        text.push('⇧');
+    }
+    if combo.ctrl {
+        text.push('⌘');
+    }
+    text.push_str(&combo.key);
+    text
+}
+
+fn mac_shown(table: &reze_services::shortcuts::Bindings, id: &str) -> Vec<String> {
+    let extra = MAC_KEYS.iter().filter(|(of, ..)| *of == id && untouched(table, id)).map(|(.., label)| (*label).to_owned());
+    let kept = table.combos(id).into_iter().filter(|combo| !MAC_TAKEN.contains(&mac_form(combo).as_str()));
+    extra.chain(kept.map(|combo| mac_label(&combo))).collect()
+}
+
+/// Every key that runs a shared-table command here, as it is written.
+pub fn shown(id: &str) -> Vec<String> {
+    let table = crate::keymap::current();
+    if cfg!(target_os = "macos") {
+        mac_shown(&table, id)
+    } else {
+        table.combos(id).into_iter().map(|combo| combo.label()).collect()
+    }
+}
+
+/// The keys no shared command has.
+fn mac_only(cx: &App) -> Vec<KeyBinding> {
+    vec![key(cx, "cmd-h", HideApp, None), key(cx, "cmd-m", MinimizeWindow, None)]
 }
 
 pub fn bind(cx: &mut App) {
     let table = crate::keymap::current();
+    let mac = cfg!(target_os = "macos");
+    // The Mac's own keys first: a menu shows the first key bound.
+    if mac {
+        let extra = MAC_KEYS.iter().filter(|(id, ..)| untouched(&table, id));
+        let extra: Vec<KeyBinding> = extra.filter_map(|(id, keys, _)| KeyBinding::load(keys, app_action(id)?, None, false, None, cx).ok()).collect();
+        cx.bind_keys(extra);
+    }
     let mut keys = Vec::new();
     for shortcut in reze_services::shortcuts::SHORTCUTS {
         for combo in table.combos(shortcut.id) {
-            if let Some(action) = app_action(shortcut.id) {
-                let keys_text = keystroke(&combo).replace("secondary", if cfg!(target_os = "macos") { "cmd" } else { "ctrl" });
-                // ⌘H, ⌘Tab and ⇧⌘Tab belong to macOS; see `mac_keys`.
-                if cfg!(target_os = "macos") && matches!(keys_text.as_str(), "cmd-h" | "cmd-tab" | "cmd-shift-tab") {
+            let twin = crate::keymap::keypad_twin(&combo);
+            for combo in std::iter::once(combo).chain(twin) {
+                let text = keystroke(&combo).replace("secondary", if mac { "cmd" } else { "ctrl" });
+                if mac && MAC_TAKEN.contains(&text.as_str()) {
                     continue;
                 }
-                keys.push(KeyBinding::load(&keys_text, action, None, false, None, cx).ok());
-                if let (Some(twin), Some(action)) = (crate::keymap::keypad_twin(&combo), app_action(shortcut.id)) {
-                    let keys_text = keystroke(&twin).replace("secondary", if cfg!(target_os = "macos") { "cmd" } else { "ctrl" });
-                    keys.push(KeyBinding::load(&keys_text, action, None, false, None, cx).ok());
+                if let Some(action) = app_action(shortcut.id) {
+                    keys.push(KeyBinding::load(&text, action, None, false, None, cx).ok());
                 }
             }
         }
     }
     cx.bind_keys(keys.into_iter().flatten());
-    if cfg!(target_os = "macos") {
-        cx.bind_keys(mac_keys(cx));
+    if mac {
+        cx.bind_keys(mac_only(cx));
         cx.on_action(|_: &HideApp, cx| cx.hide());
         cx.on_action(|_: &MinimizeWindow, cx| {
             if let Some(window) = cx.active_window() {
@@ -209,7 +262,6 @@ pub fn bind(cx: &mut App) {
         key(cx, "secondary-shift-v", PastePlain, editor),
         key(cx, "secondary-shift-1", Heading1, editor),
         key(cx, "secondary-shift-2", Heading2, editor),
-        key(cx, "secondary-shift-3", Heading3, editor),
         key(cx, "secondary-shift-0", Paragraph, editor),
         key(cx, "secondary-enter", ToggleTask, editor),
         // GTK's popover keys for the right-click menu.
@@ -241,6 +293,11 @@ pub fn bind(cx: &mut App) {
             key(cx, "cmd-shift-down", SelectDocEnd, editor),
             key(cx, "alt-backspace", DeleteWordLeft, editor),
             key(cx, "alt-delete", DeleteWordRight, editor),
+            // ⇧⌘3 takes a screenshot, so headings have ⌃⌘ keys too.
+            key(cx, "ctrl-cmd-1", Heading1, editor),
+            key(cx, "ctrl-cmd-2", Heading2, editor),
+            key(cx, "ctrl-cmd-3", Heading3, editor),
+            key(cx, "ctrl-cmd-0", Paragraph, editor),
             key(cx, "cmd-q", Quit, None),
             key(cx, "cmd-shift-o", OpenFolder, None),
         ]);
@@ -256,42 +313,26 @@ pub fn bind(cx: &mut App) {
             key(cx, "ctrl-shift-end", SelectDocEnd, editor),
             key(cx, "ctrl-backspace", DeleteWordLeft, editor),
             key(cx, "ctrl-delete", DeleteWordRight, editor),
+            key(cx, "ctrl-shift-3", Heading3, editor),
             key(cx, "ctrl-q", Quit, None),
             key(cx, "ctrl-shift-o", OpenFolder, None),
         ]);
     }
 }
 
-/// The first keys bound to a shared-table command, as a menu shows them:
-/// "⇧⌘T" on macOS, "Ctrl+Shift+T" elsewhere. Empty when none.
+/// The first key of a shared-table command, as a menu shows it: "⇧⌘T" on
+/// macOS, "Ctrl+Shift+T" elsewhere. Empty when none.
 pub fn keys(id: &str) -> String {
-    let table = crate::keymap::current();
-    let Some(combo) = table.combos(id).into_iter().next() else { return String::new() };
-    if cfg!(target_os = "macos") {
-        // The shared defaults macOS takes for itself, shown as bound here.
-        let mac = match (id, combo.label().as_str()) {
-            ("replace", "Ctrl+H") => Some("⌥⌘F"),
-            ("next_tab", "Ctrl+Tab") => Some("⌃Tab"),
-            ("previous_tab", "Ctrl+Shift+Tab") => Some("⌃⇧Tab"),
-            ("fullscreen", "F11") => Some("⌃⌘F"),
-            _ => None,
-        };
-        if let Some(mac) = mac {
-            return mac.into();
-        }
-        let mut text = String::new();
-        if combo.alt {
-            text.push('⌥');
-        }
-        if combo.shift {
-            text.push('⇧');
-        }
-        if combo.ctrl {
-            text.push('⌘');
-        }
-        text.push_str(&combo.key);
-        text
-    } else {
-        combo.label()
-    }
+    shown(id).into_iter().next().unwrap_or_default()
+}
+
+#[test]
+fn mac_shortcuts_avoid_the_systems_and_read_as_bound() {
+    use reze_services::shortcuts::Bindings;
+    let defaults = Bindings::default();
+    assert_eq!(mac_shown(&defaults, "next_tab"), ["⌃Tab", "⇧⌘]", "⌥⌘→", "⌘PgDown"]);
+    assert_eq!(mac_shown(&defaults, "replace"), ["⌥⌘F"]);
+    assert_eq!(mac_shown(&defaults, "find-word"), ["⌥⌘W"]);
+    assert_eq!(mac_shown(&defaults, "fullscreen"), ["⌃⌘F"]);
+    assert_eq!(mac_shown(&Bindings::parse("next_tab=Ctrl+J\n"), "next_tab"), ["⌘J"]);
 }

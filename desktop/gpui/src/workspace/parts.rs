@@ -126,6 +126,41 @@ mod tests {
         })
     }
 
+    /// The tab keys as typed, with the note's editor or reader focused.
+    fn tab_keys(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+        cx.update(|window, cx| {
+            crate::actions::bind(cx);
+            workspace.update(cx, |this, cx| {
+                this.new_note(window, cx);
+                this.new_note(window, cx);
+                this.activate(0, window, cx);
+            });
+        });
+        let (next, previous): (&[&str], &[&str]) = if cfg!(target_os = "macos") {
+            (&["ctrl-tab", "cmd-}", "cmd-alt-right", "cmd-pagedown"], &["ctrl-shift-tab", "cmd-{", "cmd-alt-left", "cmd-pageup"])
+        } else {
+            (&["ctrl-tab", "ctrl-pagedown"], &["ctrl-shift-tab", "ctrl-pageup"])
+        };
+        let number = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+        for mode in [Mode::Source, Mode::Read] {
+            cx.update(|window, cx| workspace.update(cx, |this, cx| {
+                this.activate(0, window, cx);
+                this.set_mode(mode, window, cx);
+            }));
+            let mut press = |keys: &str, expected: usize| {
+                cx.run_until_parked();
+                cx.simulate_keystrokes(keys);
+                assert_eq!(cx.update(|_, cx| workspace.read(cx).active), expected, "{keys}");
+            };
+            for (next, previous) in next.iter().zip(previous) {
+                press(next, 1);
+                press(previous, 0);
+            }
+            press(&format!("{number}-3"), 2);
+            press(&format!("{number}-1"), 0);
+        }
+    }
+
     #[gpui::test]
     fn each_input_refreshes_the_bars_and_the_side_pane(cx: &mut TestAppContext) {
         let config = tempfile::tempdir().unwrap();
@@ -182,6 +217,7 @@ mod tests {
         refreshed("heading", cx);
         cx.update(|window, cx| workspace.update(cx, |this, cx| this.close_tab(1, window, cx)));
         refreshed("close tab", cx);
+        tab_keys(&workspace, cx);
         std::env::remove_var("REZE_CONFIG_DIR");
     }
 }

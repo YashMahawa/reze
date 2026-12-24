@@ -239,7 +239,11 @@ fn toggle(
         .cursor_pointer()
         .when(on, |d| d.bg(Palette::alpha(p.primary, 0.22)).text_color(p.text))
         .when(!on, |d| d.hover(move |style| style.bg(hover)))
-        .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(SharedString::from(crate::i18n::tr(tip)))).into())
+        .tooltip(move |_, cx| {
+            // The wording is GTK's; this computer's key goes in its place.
+            let tip = crate::i18n::tr(tip).replace("Ctrl+Alt+T", &crate::actions::keys("typewriter_scroll"));
+            cx.new(|_| crate::tooltip::Tooltip(SharedString::from(tip))).into()
+        })
         .on_click(click)
         .child(crate::i18n::tr(label))
 }
