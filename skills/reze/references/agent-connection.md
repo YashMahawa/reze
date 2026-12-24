@@ -170,6 +170,8 @@ insert, and GIFs also report `frames`/`animated`.
 `document_assets(action="replace", asset_id, asset_path, expected_revision,
 path)` replaces an existing image without changing its reference.
 
+GIFs keep every frame through attach, extract and replace. `document_assets` with `action="preview"` returns a picture of one asset (a GIF as a sheet of its frames; CLI: `preview NOTE ASSET OUT.png --revision SHA`). `document_animate` makes a GIF from SVG frames and attaches it; see "GIFs" in visual-authoring.md. In a Markdown note, `replace` overwrites the linked file, so every note linking to it shows the new picture.
+
 Cloud MCP: `asset_action(deviceId, tabId, assetAction="list",
 expectedRevision=REV)` lists embedded media. With `assetAction="source"` and
 `assetName`, SVG is returned as bounded exact UTF-8 text; raster originals are
@@ -179,8 +181,8 @@ base64 `body`, and current revision. Inline assets are limited to 1 MiB;
 larger originals can still be inspected as rendered diagram PNGs. The relay
 does not fetch URLs or read the agent's filesystem.
 
-Attaching to a live tab requires a saved portable `.reze`; on disk, Markdown
-notes use the `assets/` folder beside them. Attachment does not insert a
+Attaching to a live tab requires a saved note; Markdown notes use the
+`assets/` folder beside them. Attachment does not insert a
 Markdown image automatically: put the returned `markdown` (or
 `![descriptive alt](assets/returned-name.ext)`) on its own line at the
 intended paragraph with a revision-checked patch. Never inline images as

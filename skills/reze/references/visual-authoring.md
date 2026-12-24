@@ -176,7 +176,45 @@ Use `reze-steps` when one thing passes through three or more states and the read
 
 ## GIFs
 
-Use one only when the movement itself is the lesson. Prefer step cards when each state deserves a look. Keep it to 2–8 seconds, up to about 800 px wide and under 3 MB, with a pause on the last frame and no flashing. Say before it what to watch and after it what it showed. A PDF prints one still frame.
+Animate only when the movement itself is the lesson (a search narrowing, a packet travelling, a shape turning) or when a note or cover wants one quiet illustrative scene. Prefer step cards when each state deserves as long as the reader likes. Say before the animation what to watch and after it what it showed.
+
+### Making one
+
+Reze draws it from SVG frames; no Python, ffmpeg or browser is needed. Write a specification and call `document_animate` (MCP), or:
+
+```sh
+reze agent --root DIR animate note.md move.json --revision SHA --name move --preview look.png
+reze agent --root DIR render-gif move.json move.gif --preview look.png    # just the file
+```
+
+```json
+{"width": 1280, "background": "#fbf6ef", "frames": [
+  {"svg": "<svg …>start</svg>", "delay_ms": 1800, "tween": 8},
+  {"svg": "<svg …>end</svg>", "delay_ms": 2400, "tween": 6}
+]}
+```
+
+- `frames`: draw **key poses only**. `tween: n` adds n in-between frames gliding to the next pose (the last one glides back to the first). `ease` is `in-out` (default), `linear`, `in` or `out`; `tween_delay_ms` is 40; `delay_ms` is how long the pose is held. `svg_path` reads a frame from a file. `hidden: true` makes a frame a target that is not shown itself.
+- Two poses can glide only if they are the **same markup differing only in numbers and `#rrggbb` colours**. So keep every element in every pose and hide it with `opacity="0"`; never add, remove or reorder elements, and never change words. To change a caption, put all captions in every frame and move their opacity.
+- `width` is in pixels (default twice the SVG's, at most 1280). `loop: false` plays once. Attaching returns the `markdown` to insert with `document_patch`. To redo one, call again with `replace: true` (`--replace`).
+- Limits: 240 shown frames, 60 s, 8 MB, and frames × width × height × 4 bytes within 128 MB (the width is lowered for you when you do not set it).
+
+### Making a good one
+
+1. **Hold the key frames** (1.5–3 s when there is something to read) and move quickly between them (0.3–0.5 s, eased). The first frame must make sense alone: it is what a PDF prints.
+2. **One thing moves at a time**, or one idea. Everything else holds perfectly still.
+3. **Label directly and large**: at least 15 px in a 640 px wide drawing, inside the frame, never crossing another label. Fade a caption out before the next fades in (add a pose between them with neither), so words never overlap.
+4. **Colours**: give the drawing its own opaque background so it reads in light and dark themes; flat fills, a few colours, one accent for what matters. No gradients, shadows or photographs: they band and bloat a GIF.
+5. **Loops**: scenery that cycles should be seamless. Shift a wave by exactly one wavelength over the loop (`ease: "linear"`, ending on a `hidden` pose), and make bobbing things follow a sine sampled at 8 poses.
+6. **Small**: 2–10 s, usually under 1 MB.
+7. **Look at the sheet it returns** (or `--preview`): check every pose, then fix and replace.
+
+### Worked examples
+
+- `assets/gif-explain.json`: binary search in three looks. Fixed boxes, markers that slide, discarded values fading, one caption at a time through a caption-free pose, the finding held longest.
+- `assets/gif-scene.json`: a lighthouse at dusk that loops without a seam. Concentric flat rings for the sky, four wave layers each moving a whole wavelength, stars, beam and boat on sines, eight linear poses and a hidden ninth that closes the loop.
+
+Render either to study it: `reze agent --root . render-gif gif-scene.json scene.gif`.
 
 ## Look at it, then fix it
 

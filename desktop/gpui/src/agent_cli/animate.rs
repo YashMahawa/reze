@@ -585,7 +585,7 @@ mod tests {
         assert_eq!(between(r#"<path d="M10-4"/>"#, r#"<path d="M10-0"/>"#, 1.0).unwrap(), r#"<path d="M10 0"/>"#);
         assert_eq!(between("<text>1</text>", "<text>4</text>", 0.5).unwrap(), "<text>3</text>");
         assert_eq!(between("<a/>", "<b/>", 0.5), None);
-        assert_eq!(between(r#"<use href="#abc"/>"#, r#"<use href="#abc"/>"#, 0.5).unwrap(), r#"<use href="#abc"/>"#);
+        assert_eq!(between(r##"<use href="#abc"/>"##, r##"<use href="#abc"/>"##, 0.5).unwrap(), r##"<use href="#abc"/>"##);
     }
 
     #[test]

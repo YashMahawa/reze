@@ -15,7 +15,7 @@ These files do not load by themselves. Open the ones that apply before you start
 |---|---|
 | Write or rework any note | [writing-notes.md](references/writing-notes.md) |
 | Notes someone must learn from, tutorials, worked solutions, revision | also [study-notes.md](references/study-notes.md) |
-| A diagram, chart, step cards, GIF or picture | [visual-authoring.md](references/visual-authoring.md), and look at `assets/diagram-example.png` in this folder |
+| A diagram, chart, step cards, picture, or an animated GIF you make yourself | [visual-authoring.md](references/visual-authoring.md), and look at `assets/diagram-example.png` in this folder |
 | A theme, background pattern or background picture | [themes.md](references/themes.md) |
 | A note open in the app, the current page, attachments, links, export | the matching section of [agent-connection.md](references/agent-connection.md) |
 
