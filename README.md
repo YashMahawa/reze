@@ -19,7 +19,7 @@
   <a href="LICENSE">MIT License</a>
 </p>
 
-https://github.com/user-attachments/assets/3254ebc1-b4d3-417b-90f6-56736e85a1d1
+https://github.com/user-attachments/assets/3b160a16-32eb-4ab8-9af0-1fc70040aa84
 
 <img src="docs/assets/readme/read-light.webp" width="100%" alt="Reze in its light theme: a Diffraction grating note with a callout, an equation, a diagram, a table and Python code, beside the folder of notes">
 
