@@ -396,7 +396,13 @@ impl Toolbox {
         if self.live.is_none() {
             return Ok(json!({"sessions": [], "count": 0, "available": false, "reason": UNAVAILABLE_REASON}));
         }
-        let listed = self.tabs()?;
+        let mut listed = self.live()?.list_tabs();
+        let mut hidden = 0;
+        if let Some(tabs) = listed["tabs"].as_array_mut() {
+            let open = tabs.len();
+            tabs.retain(|tab| self.in_scope(tab));
+            hidden = open - tabs.len();
+        }
         let tabs = listed["tabs"].as_array().cloned().unwrap_or_default();
         let sessions: Vec<Value> = tabs.iter().filter_map(|tab| {
             let id: String = tab["id"].as_str()?.chars().take(300).collect();
@@ -416,6 +422,11 @@ impl Toolbox {
         let available = listed["available"].as_bool().unwrap_or(!sessions.is_empty());
         let mut result = json!({"sessions": sessions.iter().take(32).collect::<Vec<_>>(), "count": sessions.len(),
             "truncated": sessions.len() > 32, "available": available});
+        // Say why a tab the person can see is not here.
+        if hidden > 0 {
+            result["hiddenOutsideRoots"] = hidden.into();
+            result["hint"] = "Some open notes are outside this server's --root folders; add their folder with another --root".into();
+        }
         if !available {
             result["reason"] = listed["reason"].as_str().unwrap_or(UNAVAILABLE_REASON).into();
         }
