@@ -1654,14 +1654,14 @@ impl NoteView {
     }
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
-        let offset = self.clamp(offset);
+        let offset = crate::long::step_over(&self.text, self.caret().min(self.text.len()), self.clamp(offset));
         self.selection = offset..offset;
         self.reversed = false;
         self.after_move(cx);
     }
 
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
-        let offset = self.clamp(offset);
+        let offset = crate::long::step_over(&self.text, self.caret().min(self.text.len()), self.clamp(offset));
         if self.reversed {
             self.selection.start = offset;
         } else {
@@ -1880,6 +1880,8 @@ impl NoteView {
     }
 
     pub fn apply_draft(&mut self, draft: String, cx: &mut Context<Self>) {
+        // Older versions put an Untitled note's pictures into its text.
+        let draft = if self.path.is_none() { self.unembedded(draft) } else { draft };
         if draft == self.text {
             return;
         }
@@ -2002,6 +2004,18 @@ impl NoteView {
         self.edit(link, &markdown, None, "image", cx);
     }
 
+    /// The folder the note's links start from: its own, or the drafts' while
+    /// it is Untitled.
+    pub fn links_from(&self) -> Option<PathBuf> {
+        links_from(self.path.as_deref())
+    }
+
+    /// `text`, its large embedded pictures kept with the note as files: a
+    /// picture inside the text is one line of megabytes.
+    fn unembedded(&mut self, text: String) -> String {
+        crate::draft_assets::unembed(&text, |bytes, extension| self.store_bytes(bytes, extension, "pasted").ok()).unwrap_or(text)
+    }
+
     /// A picture copied into the note: held in a portable note, else in
     /// `assets/` beside it. Returns the link target.
     fn store_picture(&mut self, file: &Path, extension: &str, stem: &str) -> anyhow::Result<String> {
@@ -2043,11 +2057,10 @@ impl NoteView {
             }
             return Ok(key);
         }
-        let Some(parent) = self.path.as_deref().and_then(Path::parent) else {
-            // A recoverable draft has no stable base directory yet. Keep
-            // validated bytes with the draft through undo, restart and Save As.
-            return draft_picture(extension, &bytes);
-        };
+        // Checked as an export would: a picture the note can't show is refused.
+        reze_portable::asset_data(&format!("assets/draft.{extension}"), &bytes)?;
+        // An Untitled note's are kept with the drafts until its first save.
+        let parent = self.links_from().ok_or_else(|| anyhow::anyhow!("no settings folder"))?;
         let folder = parent.join("assets");
         let name = unique(&|name: &str| folder.join(name).exists());
         std::fs::create_dir_all(&folder)?;
@@ -2175,8 +2188,11 @@ impl NoteView {
     pub fn save_as(&mut self, path: PathBuf, cx: &mut Context<Self>) -> anyhow::Result<()> {
         self.settle(cx);
         crate::writer::drain();
-        let from = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
-        let (mut container, text) = crate::note::save_as(&path, from.as_deref(), self.container.as_deref(), &self.text)?;
+        let from = self.links_from();
+        let (mut container, mut text) = crate::note::save_as(&path, from.as_deref(), self.container.as_deref(), &self.text)?;
+        if let (None, Container::Markdown { .. }, Some(base), Some(folder)) = (&self.path, &container, &from, path.parent()) {
+            text = crate::draft_assets::settle(base, folder, &text)?;
+        }
         // Write it (as the AppKit app's save_as then save): until now Save As
         // only marked the note saved, and nothing reached the new file.
         crate::note::save_atomic(&path, &mut container, &text)?;
@@ -2739,7 +2755,7 @@ impl NoteView {
         };
         let mut rebuilt = false;
         if pane.built.as_ref() != Some(&key) {
-            let mut cx = BuildContext::new(&self.palette, size, scale, read::folder_of(path.as_deref()));
+            let mut cx = BuildContext::new(&self.palette, size, scale, links_from(path.as_deref()));
             if let Some(Container::Portable { note: reze_portable::Note::Portable { document, .. } }) = container {
                 cx.assets = Some(&document.assets);
             }
@@ -2849,7 +2865,7 @@ impl NoteView {
             pane.preview = None;
             let started = Instant::now();
             if let Some(deck_room) = deck_room.filter(|_| pane.page.items.iter().any(|item| matches!(item.kind, crate::page::ItemKind::StepNav(_)))) {
-                let mut sizing = BuildContext::new(&self.palette, size, scale, read::folder_of(path.as_deref()));
+                let mut sizing = BuildContext::new(&self.palette, size, scale, links_from(path.as_deref()));
                 sizing.note = path.clone();
                 sizing.workspace = self.workspace_root.clone();
                 sizing.zoom = self.zoom;
@@ -4226,7 +4242,11 @@ impl NoteView {
                 );
                 match insert {
                     Some(card) if crate::paste::is_card(&card) => self.paste_card(card, cx),
-                    Some(insert) => self.replace_selection(&insert, "paste", cx),
+                    Some(insert) => {
+                        let code = reze_document::editing::in_code(&self.text[..self.selection.start]);
+                        let insert = if code { insert } else { self.unembedded(insert) };
+                        self.replace_selection(&insert, "paste", cx)
+                    }
                     None => {}
                 }
             }
@@ -6328,10 +6348,6 @@ fn a_release_frees_the_panes_nobody_sees() {
     assert_eq!(panes_to_release(false, Mode::Split), (false, false), "Split shows both");
 }
 
-fn draft_picture(extension: &str, bytes: &[u8]) -> anyhow::Result<String> {
-    reze_portable::asset_data(&format!("assets/draft.{extension}"), bytes)
-}
-
 #[test]
 fn an_agents_title_names_the_file_save_as_offers() {
     assert_eq!(file_name_for("Week 2: Heaps", "md"), "Week 2- Heaps.md");
@@ -6339,13 +6355,8 @@ fn an_agents_title_names_the_file_save_as_offers() {
     assert_eq!(file_name_for("...", "md"), "Untitled.md");
 }
 
-#[test]
-fn untitled_picture_survives_markdown_without_a_base_folder() {
-    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="16"/>"#;
-    let uri = draft_picture("svg", svg).unwrap();
-    assert!(uri.starts_with("data:image/svg+xml;base64,"));
-    assert!(reze_portable::image_bytes(&uri).is_ok());
-    assert!(draft_picture("png", b"bad").is_err());
+fn links_from(path: Option<&Path>) -> Option<PathBuf> {
+    if path.is_some() { read::folder_of(path) } else { crate::draft_assets::base() }
 }
 
 fn after_pack(old: &str, new: &str, selection: Range<usize>) -> Range<usize> {
@@ -6367,7 +6378,7 @@ fn after_pack(old: &str, new: &str, selection: Range<usize>) -> Range<usize> {
 #[test]
 fn portable_save_as_keeps_a_selection_after_an_inline_image() {
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="16"/>"#;
-    let old = format!("![orbit]({})\n\nMoon 🌙", draft_picture("svg", svg).unwrap());
+    let old = format!("![orbit]({})\n\nMoon 🌙", reze_portable::asset_data("assets/draft.svg", svg).unwrap());
     let path = tempfile::tempdir().unwrap();
     let (_, new) = crate::note::save_as(&path.path().join("deck.reze"), None, None, &old).unwrap();
     assert!(new.len() < old.len());

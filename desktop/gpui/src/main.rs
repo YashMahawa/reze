@@ -45,6 +45,7 @@ mod incremental;
 #[cfg(not(target_os = "macos"))]
 mod instance;
 mod live;
+mod long;
 mod material;
 mod media;
 mod memory;
@@ -110,6 +111,7 @@ mod youtube;
 mod note;
 #[allow(dead_code)]
 mod session;
+mod draft_assets;
 #[allow(dead_code)]
 mod drafts;
 #[allow(dead_code)]
@@ -330,7 +332,12 @@ fn main() {
         cx.on_action(|_: &actions::NewWindow, cx| open_window(Vec::new(), None, Default::default(), cx));
         // GTK restores the session even when launched with files. Open
         // those last, so the requested note takes focus over the saved tab.
-        let mut windows = if settings::startup() == "new" { Vec::new() } else { session::read() };
+        let kept = session::read();
+        if let Some(base) = draft_assets::base() {
+            let drafts: Vec<String> = kept.iter().flat_map(|window| &window.tabs).filter_map(|tab| tab.draft.clone()).collect();
+            cx.background_executor().spawn(async move { draft_assets::tidy(&base, &drafts) }).detach();
+        }
+        let mut windows = if settings::startup() == "new" { Vec::new() } else { kept };
         let last = windows.pop().unwrap_or_default();
         for window in windows {
             open_window(Vec::new(), None, window, cx);

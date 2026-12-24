@@ -1402,14 +1402,14 @@ impl Workspace {
             crate::export::Source {
                 text: view.text.clone(),
                 held,
-                folder: view.path.as_deref().and_then(Path::parent).map(Path::to_path_buf),
+                folder: view.links_from(),
                 workspace: view.workspace_root.clone(),
                 stem: view.path.as_deref().and_then(Path::file_stem).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("Note").into()),
             }
         };
         let own = view.read(cx).path.clone();
         let extension = format.extension();
-        let directory = source.folder.clone().or_else(dirs_home).unwrap_or_else(|| PathBuf::from("."));
+        let directory = own.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(dirs_home).unwrap_or_else(|| PathBuf::from("."));
         let same_kind = own.as_deref().and_then(Path::extension).is_some_and(|e| e.eq_ignore_ascii_case(extension));
         let name = format!("{}{}.{extension}", source.stem, if same_kind { crate::i18n::tr(" (export)") } else { "" });
         let chosen = cx.prompt_for_new_path(&directory, Some(&name));

@@ -504,14 +504,28 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
         cuts.retain(|at| text.is_char_boundary(*at));
         cuts.sort_unstable();
         cuts.dedup();
+        let properties = line_spans.iter().any(|s| s.style == LiveStyle::Properties);
+        // The spans over each piece, in the parser's order: taken up as
+        // they start and dropped as they end, for a line can hold a
+        // hundred thousand of them.
+        let mut starting: Vec<usize> = (0..line_spans.len()).collect();
+        starting.sort_by_key(|&span| line_spans[span].bytes.start);
+        let mut starting = starting.into_iter().peekable();
+        let mut open: Vec<usize> = Vec::new();
         let mut index = 0;
         while index + 1 < cuts.len() {
             let (from, to) = (cuts[index], cuts[index + 1]);
+            open.retain(|&span| line_spans[span].bytes.end > from);
+            while let Some(span) = starting.next_if(|&span| line_spans[span].bytes.start <= from) {
+                if line_spans[span].bytes.end > from {
+                    open.insert(open.partition_point(|&other| other < span), span);
+                }
+            }
             index += 1;
             if from >= to {
                 continue;
             }
-            if let Some(element) = inline.iter().find(|e| e.range.start == from) {
+            if let Some(element) = inline.get(inline.partition_point(|e| e.range.start < from)).filter(|e| e.range.start == from) {
                 if let Some(mut piece) = inline_piece(&element.element, element.range.clone(), &base, cx) {
                     // A picture or formula inside a link carries it too.
                     if let Piece::Box { link, .. } = &mut piece {
@@ -525,7 +539,7 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                 }
             }
             let segment = &text[from..to];
-            let active_styles: Vec<LiveStyle> = line_spans.iter().filter(|s| s.bytes.start <= from && s.bytes.end >= to).map(|s| s.style).collect();
+            let active_styles: Vec<LiveStyle> = open.iter().map(|&span| line_spans[span]).filter(|s| s.bytes.end >= to).map(|s| s.style).collect();
             let marker = active_styles.contains(&LiveStyle::Marker);
             // Task boxes: `[ ]` drawn as a box in Live.
             if flavor == Flavor::Live && !is_active {
@@ -539,7 +553,6 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                     }
                 }
             }
-            let properties = line_spans.iter().any(|s| s.style == LiveStyle::Properties);
             if marker && flavor == Flavor::Live && !is_active && !in_code && !properties {
                 // Read gives each outer marker of "- - item" its own row.
                 // Keep the rows in one source item so editing reveals the

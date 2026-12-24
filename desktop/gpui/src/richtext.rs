@@ -338,8 +338,9 @@ fn mirror_brackets(text: &str) -> String {
 /// after it: label rows share the widest, as a grid's column.
 pub fn label_width(paragraph: &Paragraph, window: &mut Window) -> f32 {
     let Some(Piece::Text { text, look, .. }) = paragraph.pieces.first() else { return 0.0 };
+    let text = if text.len() > 512 { SharedString::from(text[..text.floor_char_boundary(512)].to_owned()) } else { text.clone() };
     let run = look.run(text.len());
-    let shaped = window.text_system().shape_line(text.clone(), px(look.size), &[run], None);
+    let shaped = window.text_system().shape_line(text, px(look.size), &[run], None);
     f32::from(shaped.width) + 0.45 * look.size
 }
 
@@ -347,6 +348,8 @@ pub fn label_width(paragraph: &Paragraph, window: &mut Window) -> f32 {
 pub const UNWRAPPED: f32 = 1.0e6;
 
 pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Window) -> Layout {
+    let short = crate::long::shortened(paragraph);
+    let paragraph = short.as_ref().unwrap_or(paragraph);
     let text_system = window.text_system().clone();
     // Text that reads both ways: the paragraph in reading order, each
     // piece's place in it and every byte's bidi level.
@@ -683,12 +686,24 @@ fn split_long(width: f32, source: Range<usize>, kind: FragmentKind, link: Option
     let mut from = 0usize;
     let mut room = first.max(8.0);
     let mut used_x = 0.0f32;
+    // Glyphs in the order of their bytes are passed once: looking each
+    // letter up from the start takes a long word's length squared.
+    let glyphs = glyphs(&shaped);
+    let ordered = glyphs.is_sorted_by_key(|glyph| glyph.1);
+    let end_x = f32::from(shaped.width());
+    let mut next = 0usize;
     while from < text.len() {
         // The last character boundary that still fits.
         let mut cut = from;
         for (offset, ch) in text[from..].char_indices() {
             let end = from + offset + ch.len_utf8();
-            if f32::from(shaped.x_for_index(end)) - used_x > room && cut > from {
+            let x = if ordered {
+                while glyphs.get(next).is_some_and(|glyph| glyph.1 < end) { next += 1; }
+                glyphs.get(next).map_or(end_x, |glyph| glyph.0)
+            } else {
+                f32::from(shaped.x_for_index(end))
+            };
+            if x - used_x > room && cut > from {
                 break;
             }
             cut = end;

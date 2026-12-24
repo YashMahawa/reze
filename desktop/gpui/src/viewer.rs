@@ -879,7 +879,9 @@ fn encode_png(buffer: &image::RgbaImage) -> Option<Vec<u8>> {
 pub fn picture_png(view: &Viewable, image: Option<&Arc<RenderImage>>, natural: (f32, f32), paper: gpui::Hsla) -> Option<Vec<u8>> {
     if let Some(svg) = &view.svg {
         let natural = if natural.0 > 0.0 { natural } else { (svg.natural.0 as f32, svg.natural.1 as f32) };
-        let (w, h) = (f64::from(natural.0) * 2.0, f64::from(natural.1) * 2.0);
+        // Twice its size, but no more than a large screen shows.
+        let scale = (4096.0 / f64::from(natural.0.max(natural.1)).max(1.0)).min(2.0);
+        let (w, h) = (f64::from(natural.0) * scale, f64::from(natural.1) * scale);
         let png = crate::render_cache::svg_png(&svg.text, (w, h), 1.0)?;
         let mut drawn = image::load_from_memory(&png.png).ok()?.into_rgba8();
         on_paper(&mut drawn, Palette::bytes(paper));

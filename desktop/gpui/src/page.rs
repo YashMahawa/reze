@@ -1255,7 +1255,7 @@ fn estimate_paragraph(paragraph: &Paragraph, width: f32) -> f32 {
         match piece {
             richtext::Piece::Text { text, look, .. } => {
                 size = size.max(look.size);
-                words += text.chars().count() as f32 * look.size * 0.5;
+                words += (if text.len() > 1024 { crate::long::shown_len(text) } else { text.chars().count() }) as f32 * look.size * 0.5;
             }
             richtext::Piece::Box { width, height, .. } => {
                 words += width;
