@@ -371,7 +371,7 @@ class DraftSafetyConflictTest {
         val backgroundId = model.state.value.active.id
         model.edit(backgroundId, "v2\n")
 
-        model.newNote(format = "smd")
+        model.newNote(format = "reze")
         waitUntil { model.state.value.active.id != backgroundId && model.state.value.active.name == "Untitled.reze" }
         val draftId = model.state.value.active.id
         var draftAssetDir: String? = model.state.value.active.assetDirectory

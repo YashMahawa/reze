@@ -607,7 +607,7 @@ class CompactChromeAndSheetsTest {
         // Portable SMD format: Choose destination & export CTA
         composeRule.onNode(hasText("Portable Reze") and hasClickAction()).performScrollTo().performClick()
         composeRule.onNode(hasText("Choose destination & export") and hasClickAction()).assertIsDisplayed().performClick()
-        assertEquals("smd", exportedFormat)
+        assertEquals("reze", exportedFormat)
 
         // Share flow: Prepare & share CTA across formats
         composeRule.runOnIdle { sharing = true }

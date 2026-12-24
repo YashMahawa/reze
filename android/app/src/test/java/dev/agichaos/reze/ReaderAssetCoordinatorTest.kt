@@ -77,7 +77,7 @@ class ReaderAssetCoordinatorTest {
     @Test fun portableLocalAssetFastPathResolvesAndRefingerprintsChangedFiles() {
         val model = newModel()
         var created: Note? = null
-        model.newNote(titleHint = "Portable", format = "smd") { created = it }
+        model.newNote(titleHint = "Portable", format = "reze") { created = it }
         idleUntil { created != null && model.state.value.activeId == created!!.id }
         val note = model.state.value.tabs.single { it.id == created!!.id }
         val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)

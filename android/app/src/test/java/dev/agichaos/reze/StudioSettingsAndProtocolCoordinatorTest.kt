@@ -128,7 +128,7 @@ class StudioSettingsAndProtocolCoordinatorTest {
         assertEquals(6, model.headings.value.single().level)
         assertEquals(0, model.headings.value.single().offset)
 
-        model.newNote(format = "smd")
+        model.newNote(format = "reze")
         await { model.state.value.active.name == "Untitled.reze" }
         val smdId = model.state.value.active.id
         model.edit(smdId, "# Seed")

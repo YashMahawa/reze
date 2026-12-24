@@ -242,12 +242,12 @@ class StudioUiTest {
             compose.waitUntil(5_000) { model.state.value.tabs.find { it.id==id }?.name==noteName }
             compose.runOnIdle { model.edit(id,content);model.shareReady={intents.add(it)} }
             compose.waitUntil(5_000) { model.state.value.tabs.find { it.id==id }?.content==content }
-            val formats=listOf("md","smd","pdf","md")
+            val formats=listOf("md","reze","pdf","md")
             for(format in formats) {
                 compose.runOnIdle { assertTrue("Could not prepare $format share",model.prepareShare(format)) }
                 when(format) {
                     "md" -> kotlinx.coroutines.runBlocking { model.shareMarkdown(model.state.value.active.id, content, org.json.JSONObject(), false) }
-                    "smd" -> kotlinx.coroutines.runBlocking { model.writePortable(id,content,org.json.JSONObject(),save=false,originalContent=content) }
+                    "reze" -> kotlinx.coroutines.runBlocking { model.writePortable(id,content,org.json.JSONObject(),save=false,originalContent=content) }
                     "pdf" -> kotlinx.coroutines.runBlocking { model.export(content,model.state.value.pdf,org.json.JSONObject()) }
                 }
                 val intent=intents.last()
@@ -259,7 +259,7 @@ class StudioUiTest {
                 val bytes=compose.activity.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
                 when(format) {
                     "md" -> assertEquals(content,String(bytes,Charsets.UTF_8))
-                    "smd" -> {
+                    "reze" -> {
                         assertTrue("Portable SMD must use the gzip wire header", bytes.size >= 2 &&
                             bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte())
                         assertEquals(content, MediaStorage(compose.activity).portableMarkdown(

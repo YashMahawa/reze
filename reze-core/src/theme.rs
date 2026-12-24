@@ -204,6 +204,10 @@ pub fn response(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn older_theme_files_still_read() {
+        assert!(parse(r#"{"format":"supermd-theme","version":1,"name":"Ink"}"#).is_ok());
+    }
     fn sample() -> serde_json::Value { serde_json::json!({"format":"reze-theme","version":1,"name":"Copper grid","accent":"amber","variants":{"dark":{"colors":{"surface":"#19140e","text":"#efe2d1"},"background":{"pattern":"grid","color":"#aabbcc","opacity":0.06}}},"metrics":{"controlRadius":16,"paragraphSpacing":1.4}}) }
     #[test] fn valid_theme_roundtrips_and_defaults_are_explicit() { let theme=parse(&sample().to_string()).unwrap(); assert_eq!(theme.variants["dark"].background.as_ref().unwrap().spacing,24.); assert_eq!(parse(&serde_json::to_string(&theme).unwrap()).unwrap().name,"Copper grid"); }
     #[test] fn component_roles_and_metrics_roundtrip_and_are_bounded() {

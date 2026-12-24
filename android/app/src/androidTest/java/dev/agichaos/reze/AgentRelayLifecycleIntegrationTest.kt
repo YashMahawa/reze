@@ -45,7 +45,7 @@ class AgentRelayLifecycleIntegrationTest {
                 owner.requestAgentExport(JSONObject().put("requestId", jobId).put("expectedRevision", "a".repeat(64)))
                 owner.updateAgentExportJob(jobId, "preparing")
             }
-            runBlocking { ownerRef.get()!!.completeAgentExport(jobId, Uri.fromFile(export), "fallback.smd", "smd") }
+            runBlocking { ownerRef.get()!!.completeAgentExport(jobId, Uri.fromFile(export), "fallback.reze", "reze") }
             scenario.onActivity { owner ->
                 val status = owner.agentExportJob(jobId)!!
                 assertEquals("completed", status.getString("phase"))
@@ -210,12 +210,12 @@ class AgentRelayLifecycleIntegrationTest {
 
             val portableCreated = call(scenario, handler, "document_action", JSONObject().put("documentAction", "create")
                 .put("content", "# Portable format\n").put("options", JSONObject().put("title", "Background portable")
-                    .put("filename", "ignored.md").put("format", "smd").put("background", true)))
+                    .put("filename", "ignored.md").put("format", "reze").put("background", true)))
             assertNull(portableCreated.second)
             val portableNote = model!!.state.value.tabs.first { it.name == "Background portable.smd" }
             assetDirectories += portableNote.assetDirectory!!
             assertTrue((portableCreated.first as JSONObject).getBoolean("active").not())
-            assertEquals("smd", (portableCreated.first as JSONObject).getString("format"))
+            assertEquals("reze", (portableCreated.first as JSONObject).getString("format"))
             assertTrue(portableNote.portable)
             assertEquals(initial.id, model!!.state.value.activeId)
             val portableClose = call(scenario, handler, "document_action", JSONObject().put("documentAction", "close")
@@ -264,7 +264,7 @@ class AgentRelayLifecycleIntegrationTest {
 
             val savedAs = call(scenario, handler, "document_action", JSONObject().put("documentAction", "save")
                 .put("tabId", note.id).put("expectedRevision", sha256(note.content))
-                .put("options", JSONObject().put("saveAs", true).put("filename", "Agent portable.smd").put("format", "smd")))
+                .put("options", JSONObject().put("saveAs", true).put("filename", "Agent portable.smd").put("format", "reze")))
             assertNull(savedAs.second)
             val saveResult = savedAs.first as JSONObject
             assertTrue(saveResult.getBoolean("savedAs"))

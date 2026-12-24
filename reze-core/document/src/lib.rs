@@ -1586,12 +1586,12 @@ mod fence_language_tests {
     use super::fence_language;
 
     #[test]
-    fn reze_names_read_as_the_original_ones() {
-        assert_eq!(fence_language("reze-steps"), "reze-steps");
-        assert_eq!(fence_language("Reze-Tree"), "reze-tree");
-        assert_eq!(fence_language("reze-steps"), "reze-steps");
+    fn older_smd_names_read_as_todays() {
+        assert_eq!(fence_language("smd-steps"), "reze-steps");
+        assert_eq!(fence_language("Smd-Tree"), "reze-tree");
+        assert_eq!(fence_language("Reze-Chart"), "reze-chart");
         assert_eq!(fence_language("Python"), "Python");
-        assert_eq!(fence_language("rez"), "rez");
+        assert_eq!(fence_language("smd"), "smd");
     }
 }
 

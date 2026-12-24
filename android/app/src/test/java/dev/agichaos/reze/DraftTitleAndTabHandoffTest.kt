@@ -102,7 +102,7 @@ class DraftTitleAndTabHandoffTest {
             assertEquals("Different Heading", model.headings.value.single().title)
 
             // Portable Untitled.smd draft derives a .smd title.
-            model.newNote(format = "smd")
+            model.newNote(format = "reze")
             waitUntil { model.state.value.active.name == "Untitled.reze" }
             val portableId = model.state.value.active.id
             model.edit(portableId, "# Portable Draft")

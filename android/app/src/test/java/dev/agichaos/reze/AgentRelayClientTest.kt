@@ -142,10 +142,10 @@ class AgentRelayClientTest {
     @Test fun validatesCloudDocumentLifecycleOptionsAndStrictWriteRevisions() {
         val create = JSONObject().put("requestId", "create_1").put("action", "document_action")
             .put("documentAction", "create").put("content", "hello")
-            .put("options", JSONObject().put("title", "Draft").put("format", "smd").put("background", true))
+            .put("options", JSONObject().put("title", "Draft").put("format", "reze").put("background", true))
         client.validateRequest(create)
         assertEquals("Draft", create.getString("titleHint"))
-        assertEquals("smd", create.getString("format"))
+        assertEquals("reze", create.getString("format"))
         client.validateRequest(JSONObject().put("requestId", "activate_1").put("action", "document_action")
             .put("documentAction", "activate").put("tabId", "tab:device:workspace:1"))
         client.validateRequest(JSONObject().put("requestId", "save_1").put("action", "document_action")

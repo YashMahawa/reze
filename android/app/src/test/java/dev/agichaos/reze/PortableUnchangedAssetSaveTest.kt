@@ -494,7 +494,7 @@ class PortableUnchangedAssetSaveTest {
         studioPrefs.edit().putString("newNoteLocation", treeUri.toString()).apply()
         try {
             val (exportedSmdUri, _) = awaitSuspend {
-                model.writeAgentExport(initialMd, openedAssets, "smd", "ExportedCompat.smd", "{}")
+                model.writeAgentExport(initialMd, openedAssets, "reze", "ExportedCompat.reze", "{}")
             }
             val reopenedExport = app.contentResolver.openInputStream(exportedSmdUri)!!.use(seedMedia::openFmd)
             try {

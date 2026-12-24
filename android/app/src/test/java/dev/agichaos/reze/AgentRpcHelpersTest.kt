@@ -60,9 +60,9 @@ class AgentRpcHelpersTest {
         assertEquals("md", createdMd.getString("format"))
         assertTrue(createdMd.isNull("uri"))
 
-        val createdSmd = buildAgentTabJson(savedSmd, "tab:dev:main:portable-1", smdRev, active = false, format = "smd")
+        val createdSmd = buildAgentTabJson(savedSmd, "tab:dev:main:portable-1", smdRev, active = false, format = "reze")
         assertEquals(setOf("tabId", "name", "path", "uri", "active", "format", "revision"), keysOf(createdSmd))
-        assertEquals("smd", createdSmd.getString("format"))
+        assertEquals("reze", createdSmd.getString("format"))
 
         // 3. document_action -> activate
         val activated = buildAgentTabJson(savedSmd, "tab:dev:main:portable-1", smdRev, active = true)
@@ -106,17 +106,22 @@ class AgentRpcHelpersTest {
 
         assertEquals(
             AgentSavePrecheckFailure("Android Save As preserves this note's md format; converting formats is not supported", revisionConflict = false),
-            validateAgentSavePrecheck(unsavedMd, requestedFormat = "smd", expectedRevision = mdRev, saveAs = true),
+            validateAgentSavePrecheck(unsavedMd, requestedFormat = "reze", expectedRevision = mdRev, saveAs = true),
         )
         assertEquals(
-            AgentSavePrecheckFailure("Android save preserves this note's smd format; converting formats is not supported", revisionConflict = false),
+            AgentSavePrecheckFailure("Android save preserves this note's reze format; converting formats is not supported", revisionConflict = false),
             validateAgentSavePrecheck(savedSmd, requestedFormat = "md", expectedRevision = smdRev, saveAs = false),
         )
+
+        // Save As under a .reze name is the one conversion: it makes a portable copy.
+        assertNull(validateAgentSavePrecheck(unsavedMd, requestedFormat = "reze", expectedRevision = mdRev, saveAs = true, filename = "Copy.reze"))
+        assertTrue(isPortableFilename("Copy.REZE "))
+        assertFalse(isPortableFilename("Copy.md"))
 
         val conflict = validateAgentSavePrecheck(unsavedMd, requestedFormat = "md", expectedRevision = "0".repeat(64), saveAs = false)
         assertEquals(AgentSavePrecheckFailure("Revision conflict: the note changed; read it again before saving", revisionConflict = true), conflict)
 
         assertNull(validateAgentSavePrecheck(unsavedMd, requestedFormat = null, expectedRevision = mdRev.uppercase(), saveAs = false))
-        assertNull(validateAgentSavePrecheck(savedSmd, requestedFormat = "smd", expectedRevision = smdRev.lowercase(), saveAs = true))
+        assertNull(validateAgentSavePrecheck(savedSmd, requestedFormat = "reze", expectedRevision = smdRev.lowercase(), saveAs = true))
     }
 }

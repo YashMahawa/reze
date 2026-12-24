@@ -44,14 +44,4 @@ class SvgCleanAndFormatTest {
         }
     }
 
-    @Test fun agentsMaySayReze() {
-        assertEquals("smd", agentWireFormat("reze"))
-        assertEquals("smd", agentWireFormat("REZE"))
-        assertEquals("smd", agentWireFormat("smd"))
-        assertEquals("pdf", agentWireFormat("pdf"))
-        val request = JSONObject().put("format", "reze").put("options", JSONObject().put("format", "reze"))
-        normalizePortableFormat(request); normalizePortableFormat(request.getJSONObject("options"))
-        assertEquals("smd", request.getString("format"))
-        assertEquals("smd", request.getJSONObject("options").getString("format"))
-    }
 }
