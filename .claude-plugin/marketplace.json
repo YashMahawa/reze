@@ -1,0 +1,30 @@
+{
+  "name": "reze",
+  "description": "The Reze skill for writing and illustrating Markdown notes.",
+  "owner": {
+    "name": "Yash Mahawar",
+    "url": "https://github.com/YashMahawa"
+  },
+  "plugins": [
+    {
+      "name": "reze",
+      "description": "Write clear, well laid out Markdown notes with clean diagrams, charts and step cards, work with notes open in Reze, and make Reze themes.",
+      "version": "1.0.0",
+      "source": "./skills",
+      "strict": false,
+      "skills": [
+        "./reze"
+      ],
+      "homepage": "https://github.com/YashMahawa/reze",
+      "repository": "https://github.com/YashMahawa/reze",
+      "license": "MIT",
+      "keywords": [
+        "markdown",
+        "notes",
+        "diagrams",
+        "study",
+        "reze"
+      ]
+    }
+  ]
+}

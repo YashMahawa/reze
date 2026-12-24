@@ -3186,8 +3186,8 @@ internal fun OpenNotesGlyph() {
                 else pairingExport("SuperMD-pairing.json", file.toByteArray(Charsets.UTF_8))
             }) { Text(stringResource(R.string.export_pairing)) }
             OutlinedButton(onClick = {
-                runCatching { activity.assets.open("bundled/super-md-skill.zip").use { it.readBytes() } }
-                    .onSuccess { bytes -> skillExport("super-md-skill.zip", bytes) }
+                runCatching { activity.assets.open("bundled/reze-skill.zip").use { it.readBytes() } }
+                    .onSuccess { bytes -> skillExport("reze-skill.zip", bytes) }
                     .onFailure { message = activity.getString(R.string.could_not_load_skill, it.message.orEmpty()) }
             }) { Text(stringResource(R.string.export_skill)) }
         }
@@ -3199,7 +3199,7 @@ internal fun OpenNotesGlyph() {
                     message = activity.getString(R.string.mcp_copied)
                 }) { Text(stringResource(R.string.copy_mcp_url)) }
                 TextButton(onClick = {
-                    val skill = runCatching { activity.assets.open("bundled/super-md-agent-SKILL.md").bufferedReader().use { it.readText() } }.getOrNull()
+                    val skill = runCatching { activity.assets.open("bundled/reze-agent-SKILL.md").bufferedReader().use { it.readText() } }.getOrNull()
                     guideExport("SuperMD-Live-Agent-setup.md", AgentSetupGuide.instructions(config, skill).toByteArray(Charsets.UTF_8))
                 }) { Text(stringResource(R.string.save_setup)) }
             }

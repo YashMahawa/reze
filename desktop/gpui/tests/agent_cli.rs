@@ -261,13 +261,13 @@ fn integrations_and_skill_stay_in_their_home() {
     assert_eq!(cursor["mcpServers"]["super-md"]["args"][1], "mcp");
     let codex = std::fs::read_to_string(home.path(".codex/config.toml")).unwrap();
     assert!(codex.contains("# mine") && codex.contains("[mcp_servers.super-md]"), "{codex}");
-    assert!(home.path(".codex/skills/super-md/SKILL.md").is_file());
-    std::fs::write(home.path(".codex/skills/super-md/references/local-preferences.md"), "mine").unwrap();
+    assert!(home.path(".codex/skills/reze/SKILL.md").is_file());
+    std::fs::write(home.path(".codex/skills/reze/references/local-preferences.md"), "mine").unwrap();
 
     let (code, value) = home.run(&["agent", "integrations", "uninstall"]);
     assert_eq!(code, 0, "{value}");
-    assert!(!home.path(".codex/skills/super-md").exists());
-    assert_eq!(std::fs::read_to_string(home.path(".codex/skills/super-md-local-preferences.md")).unwrap(), "mine");
+    assert!(!home.path(".codex/skills/reze").exists());
+    assert_eq!(std::fs::read_to_string(home.path(".codex/skills/reze-local-preferences.md")).unwrap(), "mine");
     assert_eq!(std::fs::read_to_string(home.path(".codex/config.toml")).unwrap().trim(), "# mine\nmodel = \"x\"");
     assert!(!std::fs::read_to_string(home.path(".cursor/mcp.json")).unwrap().contains("super-md"));
 

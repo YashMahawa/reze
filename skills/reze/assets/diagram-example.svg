@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 40 960 360" width="960" height="360" font-family="Manrope, Noto Sans, sans-serif" font-size="26" text-anchor="middle">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker>
+    <marker id="arrow-key" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#b45309"/></marker>
+  </defs>
+  <g fill="none" stroke="#475569" stroke-width="4">
+    <path d="M220 110 H360" marker-end="url(#arrow)"/>
+    <path d="M480 160 V260" marker-end="url(#arrow)"/>
+    <path d="M580 330 H720" marker-end="url(#arrow)"/>
+    <path d="M580 110 H720" stroke="#b45309" marker-end="url(#arrow-key)"/>
+  </g>
+  <g fill="#f1f5f9" stroke="#475569" stroke-width="3">
+    <rect x="20" y="60" width="200" height="100" rx="14"/>
+    <rect x="380" y="280" width="200" height="100" rx="14"/>
+    <rect x="740" y="280" width="200" height="100" rx="14"/>
+    <rect x="740" y="60" width="200" height="100" rx="14"/>
+  </g>
+  <rect x="380" y="60" width="200" height="100" rx="14" fill="#fde68a" stroke="#b45309" stroke-width="4"/>
+  <g fill="#1f2937">
+    <text x="120" y="119">Request</text>
+    <text x="480" y="119">Cache</text>
+    <text x="840" y="119">Reply</text>
+    <text x="480" y="339">Database</text>
+    <text x="840" y="339">Slow reply</text>
+  </g>
+  <g fill="#334155" font-size="22">
+    <text x="658" y="94">found</text>
+    <text x="498" y="226" text-anchor="start">not found</text>
+  </g>
+</svg>

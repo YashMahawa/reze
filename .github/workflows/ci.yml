@@ -55,7 +55,7 @@ jobs:
               - smd-core/**
               - public/**
               - docs/THEMING.md
-              - docs/skills/**
+              - skills/**
               - examples/**
               - packaging/keys/**
               - packaging/linux/files/**
@@ -63,7 +63,7 @@ jobs:
               - *ci
               - android/**
               - smd-core/**
-              - docs/skills/**
+              - skills/**
               - public/themes/**
               - public/licenses/**
               - scripts/build-android.sh

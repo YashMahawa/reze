@@ -169,7 +169,7 @@ impl AgentsPage {
 
     fn export_skill(&mut self, cx: &mut Context<Self>) {
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| ".".into());
-        let chosen = cx.prompt_for_new_path(&home, Some("super-md-skill.zip"));
+        let chosen = cx.prompt_for_new_path(&home, Some("reze-skill.zip"));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(mut path))) = chosen.await else { return };
             if path.extension().is_none_or(|ext| !ext.eq_ignore_ascii_case("zip")) {

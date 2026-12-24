@@ -84,7 +84,7 @@ pub(crate) fn local_config(client: Client, launcher: &Path, sessions: &Path) -> 
 }
 
 /// Write the portable skill (SKILL.md, references and image assets) as
-/// a zip whose single top folder is `super-md/`, the layout Claude's skill
+/// a zip whose single top folder is `reze/`, the layout Claude's skill
 /// upload and Codex's `~/.codex/skills` both expect.
 pub(crate) fn write_skill_zip(path: &Path) -> std::io::Result<()> {
     let temp = path.with_file_name(format!(
@@ -99,7 +99,7 @@ pub(crate) fn write_skill_zip(path: &Path) -> std::io::Result<()> {
             .last_modified_time(zip::DateTime::default())
             .unix_permissions(0o644);
         for (name, bytes) in skill::SKILL_FILES {
-            zip.start_file(format!("super-md/{name}"), options).map_err(std::io::Error::other)?;
+            zip.start_file(format!("reze/{name}"), options).map_err(std::io::Error::other)?;
             zip.write_all(bytes)?;
         }
         zip.finish().map_err(std::io::Error::other)?.sync_all()

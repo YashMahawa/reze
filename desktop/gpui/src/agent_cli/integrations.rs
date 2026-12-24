@@ -53,7 +53,7 @@ fn detected(client: Client) -> bool {
 
 /// Where the client reads skills from; Claude Desktop takes an uploaded zip.
 fn skill_dir(client: Client) -> Option<PathBuf> {
-    (client != Client::ClaudeDesktop).then(|| clients::client_home(client).join("skills").join("super-md"))
+    (client != Client::ClaudeDesktop).then(|| clients::skill_folder(&clients::client_home(client).join("skills")))
 }
 
 fn launcher_name(path: &Path) -> bool {
@@ -329,10 +329,10 @@ fn uninstall(keys: Vec<String>) -> Result<Value> {
             }
             // Only Reze's own folder is ever removed.
             let folder = entry["skillDir"].as_str().map(PathBuf::from)
-                .filter(|f| f.is_absolute() && f.file_name().is_some_and(|n| n == "super-md"));
+                .filter(|f| f.is_absolute() && clients::own_skill(f));
             if let Some(folder) = folder.filter(|f| f.is_dir() && !f.is_symlink()) {
                 if let Some(kept) = preferences(&folder) {
-                    let keep = folder.with_file_name("super-md-local-preferences.md");
+                    let keep = folder.with_file_name("reze-local-preferences.md");
                     // Renamed into place: a link already there is replaced.
                     let mut file = tempfile::NamedTempFile::new_in(folder.parent().expect("absolute"))?;
                     file.write_all(&kept)?;
@@ -370,7 +370,7 @@ fn sync_skills() -> Result<Value> {
         if entry["skillHash"] == wanted.as_str() && folder.is_dir() {
             continue;
         }
-        let ours = folder.is_absolute() && folder.file_name().is_some_and(|name| name == "super-md");
+        let ours = folder.is_absolute() && clients::own_skill(&folder);
         if !ours || !folder.parent().is_some_and(Path::is_dir) {
             results.push(json!({"client": key, "skipped": "agent folder removed"}));
             continue;
@@ -459,7 +459,7 @@ pub fn install_skill(words: &[String]) -> Result<Value> {
                 _ => return Err(Error::kind("ValueError", format!("Unsupported --agent target '{key}'; choose one of: agents, claude, claude-code, codex, cursor, gemini"))),
             };
             selected = Some(if key == "claude-code" { "claude".to_owned() } else { key });
-            base.join("skills").join("super-md")
+            clients::skill_folder(&base.join("skills"))
         }
     };
     if destination.is_symlink() {

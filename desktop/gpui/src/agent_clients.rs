@@ -216,6 +216,31 @@ pub(crate) fn backup_once(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The skill's folder among an agent's `skills`: `reze`, or the
+/// `super-md` one an older Reze installed, updated where it is so that the
+/// agent never sees the skill twice.
+pub(crate) fn skill_folder(skills: &Path) -> PathBuf {
+    let (new, old) = (skills.join("reze"), skills.join("super-md"));
+    if !new.exists() && old.join("SKILL.md").is_file() { old } else { new }
+}
+
+/// Whether a recorded folder is one Reze names itself.
+pub(crate) fn own_skill(folder: &Path) -> bool {
+    folder.file_name().is_some_and(|name| name == "reze" || name == "super-md")
+}
+
+#[test]
+fn an_older_skill_folder_is_updated_in_place() {
+    let skills = tempfile::tempdir().unwrap();
+    assert_eq!(skill_folder(skills.path()), skills.path().join("reze"));
+    fs::create_dir(skills.path().join("super-md")).unwrap();
+    fs::write(skills.path().join("super-md/SKILL.md"), "old").unwrap();
+    assert_eq!(skill_folder(skills.path()), skills.path().join("super-md"));
+    fs::create_dir(skills.path().join("reze")).unwrap();
+    assert_eq!(skill_folder(skills.path()), skills.path().join("reze"));
+    assert!(own_skill(Path::new("/x/skills/super-md")) && !own_skill(Path::new("/x/skills")));
+}
+
 /// Install the skill for `client`; the folder when one was made. A folder
 /// already there is left alone.
 fn install_skill(client: Client, parent: &Path) -> anyhow::Result<Option<PathBuf>> {
@@ -227,7 +252,7 @@ fn install_skill(client: Client, parent: &Path) -> anyhow::Result<Option<PathBuf
     } else {
         parent.to_owned()
     };
-    let destination = root.join("skills").join("super-md");
+    let destination = skill_folder(&root.join("skills"));
     if destination.try_exists()? {
         return Ok(None);
     }
@@ -352,7 +377,7 @@ fn sync_skills(path: &Path) {
             continue;
         };
         // Only Reze's own folder is ever replaced.
-        let ours = folder.is_absolute() && folder.file_name().is_some_and(|name| name == "super-md");
+        let ours = folder.is_absolute() && own_skill(&folder);
         let current = entry["skillHash"].as_str() == Some(wanted.as_str()) && folder.is_dir();
         if !ours || current || !folder.parent().is_some_and(Path::is_dir) {
             continue;

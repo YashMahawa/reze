@@ -1,6 +1,6 @@
 # Reze CLI and MCP interface
 
-For an agent-ready workflow, use [the Reze skill](skills/super-md/SKILL.md).
+For an agent-ready workflow, use [the Reze skill](../skills/reze/SKILL.md).
 Settings → AI agents → **Save setup instructions** includes this skill with the
 connection details for that installation, on desktop and Android. Keep that
 export private because a configured cloud connector URL grants access.
@@ -150,7 +150,7 @@ reze agent install-skill --agent claude             # codex, cursor, gemini, age
 reze agent runtime-status
 ```
 
-`install` adds the `super-md` skill and MCP server entry to Claude Code, Claude
+`install` adds the `reze` skill and the `super-md` MCP server entry to Claude Code, Claude
 Desktop, Codex, Antigravity, Gemini CLI or Cursor. A settings file that does not
 parse is left alone, an entry Reze did not write is kept, each edited file gets
 a one-time `.before-super-md` backup, and `uninstall` removes only what was

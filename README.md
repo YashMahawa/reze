@@ -322,6 +322,17 @@ serves the open notes, `reze agent mcp --quick-tunnel` publishes them,
 `reze engine` reads, packs and exports them without the app. See
 [the agent interface](docs/AGENT-INTERFACE.md).
 
+Give your agent the skill, with or without the app, so that it writes better
+notes, cleaner diagrams and step cards, and good themes:
+
+```sh
+npx skills add https://github.com/YashMahawa/reze
+```
+
+It is also a Claude Code plugin (`/plugin marketplace add YashMahawa/reze`, then
+`/plugin install reze@reze`), and `reze agent install-skill` installs it from the
+app. See [the skill](skills/README.md).
+
 ## Build and contribute
 
 Every Reze app is native; there is no web engine. The repository holds the

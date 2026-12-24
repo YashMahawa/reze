@@ -1,8 +1,8 @@
 /// Embed the portable agent skill (every file, images included) so the
 /// app can export it as a .zip and refresh installed copies.
 fn embed_skill(output: &std::path::Path) {
-    let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../docs/skills/super-md");
-    let root = root.canonicalize().expect("the skill folder docs/skills/super-md is missing");
+    let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../skills/reze");
+    let root = root.canonicalize().expect("the skill folder skills/reze is missing");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut files = Vec::new();
     let mut stack = vec![root.clone()];

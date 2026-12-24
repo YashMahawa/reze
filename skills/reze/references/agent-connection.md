@@ -1,3 +1,5 @@
+# Agent connection
+
 
 Use the connection provided by **Settings → AI agents**. The local stdio MCP
 server and the cloud relay expose different tool names: inspect the connected

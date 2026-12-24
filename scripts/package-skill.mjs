@@ -2,14 +2,14 @@ import {readdirSync, readFileSync, writeFileSync, mkdirSync, cpSync} from 'node:
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
-const source=path.join(root,'docs/skills/super-md');
+const source=path.join(root,'skills/reze');
 const destination=path.join(root,'dist');mkdirSync(destination,{recursive:true});
-cpSync(source,path.join(destination,'super-md-skill'),{
+cpSync(source,path.join(destination,'reze-skill'),{
  recursive:true,
  filter:(item)=>{const base=path.basename(item);return base!=='local-preferences.md'&&!base.startsWith('.');}
 });
 const entries=[];
-function walk(dir,prefix='super-md'){
+function walk(dir,prefix='reze'){
  for(const entry of readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){
   if(entry.name==='local-preferences.md'||entry.name.startsWith('.'))continue;
   const name=prefix+'/'+entry.name,absolute=path.join(dir,entry.name);
@@ -30,4 +30,4 @@ for(const {name,body} of entries){
  central.push(record,filename);offset+=local.length+filename.length+body.length;
 }
 const directory=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(entries.length,8);end.writeUInt16LE(entries.length,10);end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);
-writeFileSync(path.join(destination,'super-md-skill.zip'),Buffer.concat([...blocks,directory,end]));
+writeFileSync(path.join(destination,'reze-skill.zip'),Buffer.concat([...blocks,directory,end]));

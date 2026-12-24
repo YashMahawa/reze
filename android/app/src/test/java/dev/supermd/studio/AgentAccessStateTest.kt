@@ -50,10 +50,10 @@ class AgentAccessStateTest {
 
     @Test fun setupGuideEmbedsCompleteAuthoringSkillWithoutBrokenRelativeLinksAndSkillZipIsClean() {
         val repoRoot = java.io.File(System.getProperty("user.dir") ?: ".").let { dir ->
-            generateSequence(dir.canonicalFile) { it.parentFile }.first { java.io.File(it, "docs/skills/super-md/SKILL.md").isFile }
+            generateSequence(dir.canonicalFile) { it.parentFile }.first { java.io.File(it, "skills/reze/SKILL.md").isFile }
         }
-        val bundledSkillFile = java.io.File(repoRoot, "dist/super-md-agent-SKILL.md")
-        assertTrue("dist/super-md-agent-SKILL.md must exist", bundledSkillFile.isFile)
+        val bundledSkillFile = java.io.File(repoRoot, "dist/reze-agent-SKILL.md")
+        assertTrue("dist/reze-agent-SKILL.md must exist", bundledSkillFile.isFile)
         val pairingKey = "synthPairingKey_" + "A".repeat(28)
         val connectorKey = "synthConnectorKey_" + "B".repeat(26)
         val deviceKey = "synthDeviceKey_" + "C".repeat(29)
@@ -71,11 +71,15 @@ class AgentAccessStateTest {
         assertEquals("https://relay.synthetic.example/mcp/$groupId/$connectorKey", config.mcpUrl)
         val guide = AgentSetupGuide.instructions(config, bundledSkillFile.readText(Charsets.UTF_8))
         for (expected in listOf(
+            "writing-notes.md",
             "study-notes.md",
             "visual-authoring.md",
+            "themes.md",
             "agent-connection.md",
-            "# Exam-ready study notes",
-            "# Diagram and interaction guide",
+            "# Writing notes",
+            "# Study notes",
+            "# Diagrams, charts and step cards",
+            "# Themes",
             "# Agent connection",
             "# Connection for this installation",
             "not included in saved setup guides",
@@ -112,16 +116,18 @@ class AgentAccessStateTest {
             assertTrue("Broken anchor in Android guide: $target", headings.contains(target.drop(1)))
         }
 
-        val skillZipFile = java.io.File(repoRoot, "dist/super-md-skill.zip")
-        assertTrue("dist/super-md-skill.zip must exist", skillZipFile.isFile)
+        val skillZipFile = java.io.File(repoRoot, "dist/reze-skill.zip")
+        assertTrue("dist/reze-skill.zip must exist", skillZipFile.isFile)
         java.util.zip.ZipFile(skillZipFile).use { zip ->
             val names = zip.entries().asSequence().map { it.name }.toSet()
             for (required in listOf(
-                "super-md/SKILL.md",
-                "super-md/references/study-notes.md",
-                "super-md/references/visual-authoring.md",
-                "super-md/references/agent-connection.md",
-                "super-md/assets/study-visual-example.svg",
+                "reze/SKILL.md",
+                "reze/references/writing-notes.md",
+                "reze/references/study-notes.md",
+                "reze/references/visual-authoring.md",
+                "reze/references/themes.md",
+                "reze/references/agent-connection.md",
+                "reze/assets/diagram-example.svg",
             )) {
                 assertTrue("Skill archive missing $required", names.contains(required))
             }
