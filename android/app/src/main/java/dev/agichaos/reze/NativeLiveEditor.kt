@@ -167,7 +167,7 @@ internal class NativeLiveEditor(
         // A small change (an edit made in another mode, a ticked task) is taken
         // over in place; the rest keeps its layout and styles.
         if (!fresh && pending == null && parsed != null && patchText(content, if (parked) PATCH_LIMIT else 400)) {
-            editPending = true; applyGeneration++
+            textMoved = true; editPending = true; applyGeneration++
             schedule(0)
             return
         }
@@ -203,7 +203,21 @@ internal class NativeLiveEditor(
     /** The pictures on screen are drawn (the rest of the window may still be). */
     private var picturesShown = false
 
-    override fun onTextEdited() { indexDirty = true; editPending = true; applyGeneration++; schedule(90) }
+    /** The text changed since the page was last recorded whole (see [recordAgain]). */
+    private var textMoved = false
+
+    /**
+     * Android records the text a block of lines at a time and moves the blocks
+     * an edit pushed. After an edit took or moved a picture, a block could keep
+     * the old recording and paint the picture over the text now there. Setting
+     * the shadow, unchanged, is the public way to have every block recorded again.
+     */
+    private fun recordAgain() {
+        textMoved = false
+        if (!sourceMode) setShadowLayer(shadowRadius, shadowDx, shadowDy, shadowColor)
+    }
+
+    override fun onTextEdited() { textMoved = true; indexDirty = true; editPending = true; applyGeneration++; schedule(90) }
 
     /** An edit has not been parsed yet (see [onSelectionChanged]). */
     private var editPending = false
@@ -233,6 +247,7 @@ internal class NativeLiveEditor(
             parsed = layout
             editPending = false
             restyle(force = true)
+            if (textMoved) recordAgain()
             if (!sourceMode) startPictures()
         }
     }
@@ -1186,6 +1201,7 @@ internal class NativeLiveEditor(
             changes.forEach { if (!it.adding) target.removeSpan(it.span) }
             adds.forEach { target.setSpan(it.span, it.start, it.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
         }
+        if (changes.any { it.span is Tall }) recordAgain()
     }
 
     private fun batchedSpans(target: android.text.Spannable, ranges: List<IntRange>, apply: () -> Unit) {
