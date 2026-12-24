@@ -153,44 +153,46 @@
    "id": "windows",
    "name": "Windows",
    "date": "2026-12-24",
-   "commit": "a1bb3b4d",
-   "reze": "0.9.0-beta.1",
+   "commit": "4e6ae936",
+   "reze": "1.0.0",
    "obsidian": "1.16.2",
    "notes": {
     "small": {
-     "window_s": [0.1, 0.32],
-     "ready_s": [1.09, 1.26],
-     "memory_mb": [24, 138.3],
-     "idle_cpu_pct": [0.1, 1.35],
-     "idle_wakeups_s": [9.1, 133.3]
+     "window_s": [0.22, 0.37],
+     "ready_s": [1.1, 1.28],
+     "memory_mb": [16.9, 142.3],
+     "gpu_mb": [23.7, 34.8],
+     "idle_cpu_pct": [0.16, 1.35],
+     "idle_wakeups_s": [9.5, 74.3]
     },
     "medium": {
-     "window_s": [0.08, 0.37],
-     "ready_s": [1.08, 1.27],
-     "memory_mb": [29.5, 185.5],
-     "idle_cpu_pct": [0, 1.5],
-     "idle_wakeups_s": [9.8, 131.8],
-     "scroll_cpu_pct": [51.9, 9.1]
+     "window_s": [0.21, 0.37],
+     "ready_s": [1.1, 1.28],
+     "memory_mb": [23.7, 192.6],
+     "gpu_mb": [23.7, 34.8],
+     "idle_cpu_pct": [0.1, 1.55],
+     "idle_wakeups_s": [9.7, 51.2],
+     "scroll_cpu_pct": [10.9, 41.5]
     },
     "large": {
-     "window_s": [0.09, 0.33],
-     "ready_s": [1.07, 1.27],
-     "memory_mb": [60.8, 264.3],
-     "idle_cpu_pct": [0.16, 2.12],
-     "idle_wakeups_s": [9.1, 174.2],
-     "scroll_cpu_pct": [55.2, 10.6]
+     "window_s": [0.22, 0.37],
+     "ready_s": [1.14, 2.42],
+     "memory_mb": [52.2, 281.2],
+     "gpu_mb": [23.7, 15.8],
+     "idle_cpu_pct": [0.1, 1.61],
+     "idle_wakeups_s": [9.7, 102.9],
+     "scroll_cpu_pct": [11.7, 43.8]
     }
    },
    "run": "Median of 5 runs in a virtual machine",
-   "machine": "Windows 11 ARM64 virtual machine on an Apple M6, 6 cores, 6 GB, no GPU, 800×600",
-   "memory": "private working set over every process of the app",
+   "machine": "Windows 11 ARM64 virtual machine on an Apple M6, 6 cores, 6 GB, virtual GPU, 1920×1080 at 60 Hz",
+   "memory": "private working set over every process of the app; graphics memory from Windows' GPU counters, shown apart",
    "caveats": [
-    "Reze uses about five times the CPU of Obsidian while scrolling here: with no GPU, every frame is drawn by the processor.",
-    "This is an ARM64 build of Reze made for the test. Released Windows builds are x64 and have not been measured.",
-    "A virtual machine with software rendering: not a measure of smoothness or of a real PC."
+    "A virtual machine with a virtual graphics card: not a real PC, and not a measure of smoothness.",
+    "This is an ARM64 build of Reze 1.0.0 made for the test. Released Windows builds are x64 and have not been measured.",
+    "One wheel step does not move the same distance in both apps, so CPU while scrolling is a guide only."
    ],
-   "raw": "https://github.com/YashMahawa/reze/blob/main/benchmarks/results/2026-12-24-windows-arm64.json",
-   "pending": "Not measured yet with a graphics card. The figures will appear here."
+   "raw": "https://github.com/YashMahawa/reze/blob/main/benchmarks/results/2026-12-24-windows-arm64.json"
   }
  ]
 }

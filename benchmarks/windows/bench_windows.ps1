@@ -30,6 +30,7 @@ using System.Runtime.InteropServices;
 public static class Bench {
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
     [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int data, IntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     delegate bool EnumProc(IntPtr h, IntPtr p);
@@ -83,6 +84,9 @@ public static class Bench {
 [void][Bench]::SetProcessDpiAwarenessContext([IntPtr](-4))
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $W = $screen.Width; $H = $screen.Height
+$dpi = [Bench]::GetDpiForSystem()
+# Reze opens maximized when 1440x920 (logical) does not fit; Obsidian is then asked to as well.
+$maximize = ($W * 96 / $dpi -lt 1500) -or ($H * 96 / $dpi -lt 1010)
 $cores = [Environment]::ProcessorCount
 $utf8 = New-Object System.Text.UTF8Encoding $false
 function WriteText($path, $text) { [IO.File]::WriteAllText($path, $text, $utf8) }
@@ -128,7 +132,7 @@ function Prepare($app, $note) {
     $ts = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     WriteText "$data\obsidian.json" (@{ vaults = @{ $id = @{ path = $vault; ts = $ts; open = $true } }; updateDisabled = $true } | ConvertTo-Json -Depth 5)
     $x = [int](($W - 1440) / 2); $y = [int](($H - 920) / 2)
-    WriteText "$data\$id.json" (@{ x = $x; y = $y; width = 1440; height = 920; isMaximized = ($W -lt 1536 -or $H -lt 920); devTools = $false; zoom = 0 } | ConvertTo-Json)
+    WriteText "$data\$id.json" (@{ x = $x; y = $y; width = 1440; height = 920; isMaximized = $maximize; devTools = $false; zoom = 0 } | ConvertTo-Json)
     $leaf = @{ id = 'l'; type = 'leaf'; state = @{ type = 'markdown'; state = @{ file = $note; mode = 'preview'; source = $false } } }
     $workspace = @{ main = @{ id = 'm'; type = 'split'; direction = 'vertical'; children = @(@{ id = 't'; type = 'tabs'; children = @($leaf) }) }; active = 'l'; lastOpenFiles = @($note) }
     WriteText "$vault\.obsidian\workspace.json" ($workspace | ConvertTo-Json -Depth 12)
@@ -154,6 +158,26 @@ function Memory($procs) {
         if ($ids.ContainsKey([uint32]$c.IDProcess)) { $private += $c.WorkingSetPrivate; $ws += $c.WorkingSet; $commit += $c.PrivateBytes }
     }
     @{ private_ws_mb = [math]::Round($private / 1MB, 1); ws_mb = [math]::Round($ws / 1MB, 1); commit_mb = [math]::Round($commit / 1MB, 1) }
+}
+# Graphics memory of the app's processes (Windows' own GPU counters), MB.
+function GpuMemory($procs) {
+    $dedicated = 0L; $shared = 0L; $luids = @{}
+    foreach ($c in Get-CimInstance Win32_PerfRawData_GPUPerformanceCounters_GPUProcessMemory -ErrorAction SilentlyContinue) {
+        if ($c.Name -match '^pid_(\d+)_luid_(0x\w+_0x\w+)' -and $procs.Id -contains [int]$Matches[1]) {
+            $dedicated += $c.DedicatedUsage; $shared += $c.SharedUsage
+            if ($c.DedicatedUsage + $c.SharedUsage -gt 0) { $luids[$Matches[2]] = $true }
+        }
+    }
+    @{ gpu_mb = [math]::Round(($dedicated + $shared) / 1MB, 1); dedicated_mb = [math]::Round($dedicated / 1MB, 1)
+       shared_mb = [math]::Round($shared / 1MB, 1); adapters = @($luids.Keys) }
+}
+# Seconds of GPU engine time used so far by the app's processes.
+function GpuSeconds($procs) {
+    $sum = 0L
+    foreach ($c in Get-CimInstance Win32_PerfRawData_GPUPerformanceCounters_GPUEngine -ErrorAction SilentlyContinue) {
+        if ($c.Name -match '^pid_(\d+)_' -and $procs.Id -contains [int]$Matches[1]) { $sum += $c.RunningTime }
+    }
+    $sum / 1e7
 }
 function BusyPct { [math]::Round((Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime, 1) }
 function WaitQuiet {
@@ -199,6 +223,7 @@ function RunOnce($app, $note, $shot) {
     $c1 = Cpu $procs; $s1 = Switches $procs; $t1 = $clock.Elapsed.TotalSeconds
     if (-not (AppProcs $app)) { throw "$app exited while idle" }
     $mem = Memory $procs
+    $gpu = GpuMemory $procs
     if ($shot) {
         $bmp = New-Object System.Drawing.Bitmap $W, $H
         [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
@@ -208,6 +233,7 @@ function RunOnce($app, $note, $shot) {
     Start-Sleep -Milliseconds 500
     $before = [Bench]::Capture($W, $H)
     $procs = AppProcs $app
+    $g2 = GpuSeconds $procs
     $c2 = Cpu $procs; $sw = [Diagnostics.Stopwatch]::StartNew()
     $sent = 0
     while ($sw.Elapsed.TotalSeconds -lt 10) {
@@ -217,9 +243,11 @@ function RunOnce($app, $note, $shot) {
         if ($wait -gt 0) { Start-Sleep -Milliseconds $wait }
     }
     $c3 = Cpu $procs; $span = $sw.Elapsed.TotalSeconds
+    $g3 = GpuSeconds $procs; $gpuSpan = $sw.Elapsed.TotalSeconds
     $moved = [Bench]::Changed($before, [Bench]::Capture($W, $H))
     if ($moved -lt 0.05 -and (Get-Item (Join-Path $Notes $note)).Length -gt 20000) { throw "$app did not scroll ($moved)" }
     $after = Memory $procs
+    $gpuAfter = GpuMemory $procs
     $count = @($procs).Count
     $names = @($procs | ForEach-Object ProcessName)
     StopApp $app
@@ -232,6 +260,8 @@ function RunOnce($app, $note, $shot) {
         idle_wakeups_s = [math]::Round(($s1 - $s0) / ($t1 - $t0), 1)
         private_ws_mb = $mem.private_ws_mb; ws_mb = $mem.ws_mb; commit_mb = $mem.commit_mb
         scroll_cpu_pct = [math]::Round(100 * ($c3 - $c2) / $span, 1); scroll_notches = $sent
+        gpu_mb = $gpu.gpu_mb; gpu_dedicated_mb = $gpu.dedicated_mb; gpu_shared_mb = $gpu.shared_mb; gpu_adapters = $gpu.adapters
+        gpu_after_scroll_mb = $gpuAfter.gpu_mb; scroll_gpu_pct = [math]::Round(100 * ($g3 - $g2) / $gpuSpan, 1)
         scroll_changed_frac = [math]::Round($moved, 3); private_ws_after_scroll_mb = $after.private_ws_mb
         process_count = $count; processes = $names; window = @($window[1], $window[2], $window[3], $window[4])
     }
@@ -251,7 +281,9 @@ $result = [ordered]@{
         os = "$($os.Caption) $($os.Version)"; arch = $env:PROCESSOR_ARCHITECTURE; cores = $cores
         ram_gb = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1); screen = "${W}x$H"
         video = @(Get-CimInstance Win32_VideoController | ForEach-Object Name)
-        note = 'Virtual machine on an Apple silicon Mac mini, no GPU: software rendering'
+        dpi = $dpi
+        refresh_hz = @(Get-CimInstance Win32_VideoController | ForEach-Object CurrentRefreshRate)
+        note = 'Virtual machine on an Apple silicon Mac mini; GPU passed through by UTM (virtio, viogpu3d)'
     }
     versions = [ordered]@{
         reze = (Get-Item $Reze).VersionInfo.ProductVersion

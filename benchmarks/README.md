@@ -129,63 +129,68 @@ and note, alternating. Raw: `results/2026-12-24-macos.json`.
 
 ## Windows, 24 December (virtual machine, ARM64)
 
-Windows 11 Pro 26100 in QEMU on the Mac mini: 6 cores, 6 GB, **no GPU
-(software rendering) and an 800x600 screen**, both apps maximized. Figures from
-a VM say nothing about frame pacing and should not be compared with a real PC.
+Windows 11 Pro 26100 on the Mac mini in UTM: 6 cores, 6 GB, a virtual GPU
+passed through to the host (`viogpu3d`, "Red Hat VirtIO GPU 3D controller"),
+1920x1080 at 125 % scaling, 60 Hz, both apps maximized. Figures from a VM should
+not be compared with a real PC.
 
-- Reze commit `a1bb3b4d`, `cargo build --locked --release` for ARM64 inside the
-  VM. **Releases of Reze for Windows are x64 only**; that build (which would run
-  emulated here) has not been measured.
-- Obsidian 1.16.2 from the official installer (its ARM64 build is what it
-  installs on ARM; the binary's architecture was not checked).
+- Reze 1.0.0, commit `4e6ae936`, `cargo build --locked --release` for ARM64.
+  It was built in the same disk image booted without a GPU and with 12 GB,
+  because fat LTO ran out of memory at 6 GB. **Releases of Reze for Windows are
+  x64 only**; that build has not been measured.
+- Obsidian 1.16.2 from the official installer.
 - One warm-up, five runs per app and note, alternating. Raw:
   `results/2026-12-24-windows-arm64.json`.
-- Memory is private working set summed over the app's processes. There is no
-  GPU memory to report.
+- Memory is private working set summed over the app's processes. GPU memory is
+  Windows' "GPU Process Memory" counters (dedicated plus shared), listed apart.
+- This replaces an earlier run of the same day without a GPU at 800x600 (in the
+  git history), where Reze's scrolling CPU was far higher than here.
 
 #### Small note
 
 | Measurement | Reze | Obsidian | Difference |
 |---|---:|---:|---:|
-| Window shown | 0.1 s | 0.32 s | -69 % |
-| Note fully drawn | 1.09 s | 1.26 s | -14 % |
-| Memory (private working set) | 24 MB | 138.3 MB | -83 % |
-| Committed memory | 41.4 MB | 237.4 MB | -83 % |
-| Idle CPU | 0.1 % | 1.35 % | -93 % |
-| Idle wakeups | 9.1 /s | 133.3 /s | -93 % |
+| Window shown | 0.22 s | 0.37 s | -40 % |
+| Note fully drawn | 1.1 s | 1.28 s | -14 % |
+| Memory (private working set) | 16.9 MB | 142.3 MB | -88 % |
+| GPU memory | 23.7 MB | 34.8 MB | -32 % |
+| Committed memory | 42.8 MB | 261.7 MB | -84 % |
+| Idle CPU | 0.16 % | 1.35 % | -88 % |
+| Idle wakeups | 9.5 /s | 74.3 /s | -87 % |
 
 #### Medium note
 
 | Measurement | Reze | Obsidian | Difference |
 |---|---:|---:|---:|
-| Window shown | 0.08 s | 0.37 s | -78 % |
-| Note fully drawn | 1.08 s | 1.27 s | -15 % |
-| Memory (private working set) | 29.5 MB | 185.5 MB | -84 % |
-| Committed memory | 42.9 MB | 286.6 MB | -85 % |
-| Idle CPU | 0 % | 1.5 % | -100 % |
-| Idle wakeups | 9.8 /s | 131.8 /s | -93 % |
-| CPU while scrolling | 51.9 % | 9.1 % | +470 % |
-| Memory after scrolling | 44.6 MB | 202.1 MB | -78 % |
+| Window shown | 0.21 s | 0.37 s | -43 % |
+| Note fully drawn | 1.1 s | 1.28 s | -14 % |
+| Memory (private working set) | 23.7 MB | 192.6 MB | -88 % |
+| GPU memory | 23.7 MB | 34.8 MB | -32 % |
+| GPU busy while scrolling | 1 % | 1.6 % | -38 % |
+| Committed memory | 49.7 MB | 314.5 MB | -84 % |
+| Idle CPU | 0.1 % | 1.55 % | -94 % |
+| Idle wakeups | 9.7 /s | 51.2 /s | -81 % |
+| CPU while scrolling | 10.9 % | 41.5 % | -74 % |
+| Memory after scrolling | 34.8 MB | 209.5 MB | -83 % |
 
 #### Large note
 
 | Measurement | Reze | Obsidian | Difference |
 |---|---:|---:|---:|
-| Window shown | 0.09 s | 0.33 s | -73 % |
-| Note fully drawn | 1.07 s | 1.27 s | -16 % |
-| Memory (private working set) | 60.8 MB | 264.3 MB | -77 % |
-| Committed memory | 75.3 MB | 366 MB | -79 % |
-| Idle CPU | 0.16 % | 2.12 % | -92 % |
-| Idle wakeups | 9.1 /s | 174.2 /s | -95 % |
-| CPU while scrolling | 55.2 % | 10.6 % | +421 % |
-| Memory after scrolling | 81.2 MB | 283 MB | -71 % |
+| Window shown | 0.22 s | 0.37 s | -40 % |
+| Note fully drawn | 1.14 s | 2.42 s | -53 % |
+| Memory (private working set) | 52.2 MB | 281.2 MB | -81 % |
+| GPU memory | 23.7 MB | 15.8 MB | +50 % |
+| GPU busy while scrolling | 0.9 % | 1.7 % | -47 % |
+| Committed memory | 79.4 MB | 403.5 MB | -80 % |
+| Idle CPU | 0.1 % | 1.61 % | -94 % |
+| Idle wakeups | 9.7 /s | 102.9 /s | -91 % |
+| CPU while scrolling | 11.7 % | 43.8 % | -73 % |
+| Memory after scrolling | 64.5 MB | 305.8 MB | -79 % |
 
-**Where Reze is worse on Windows: scrolling CPU**, five times Obsidian's on the
-medium and large notes (52 and 55 % of a core against 9 and 11 %). Without a
-GPU every Reze frame is drawn by the processor. Reze also moved further per
-wheel step (see `scroll_changed_frac`), so the two do not scroll the same
-distance. Reze used 32 % of a core while the wheel turned over the small note,
-which has nothing to scroll.
+**Where Reze is worse here:** on the large note Reze used more graphics memory
+(23.7 MB against 15.8 MB). The two apps do not scroll the same distance per
+wheel step (see `scroll_changed_frac` in the raw file).
 
 ## Earlier run: the GTK app (7 and 8 December)
 
