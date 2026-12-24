@@ -48,7 +48,7 @@ fn definitions() -> Vec<(&'static str, &'static str, &'static [&'static str], Va
         ("document_search", "Find paginated source matches with optional word, case, regex and diagram filters.", &["path", "query"],
             json!({"path": path(), "query": text(), "limit": number(), "context": number(), "offset": number(),
                 "case_sensitive": flag(), "whole_word": flag(), "regex": flag(), "exclude_diagrams": flag()})),
-        ("document_action", "Create/open/save/export notes, read context/diagrams, review fixes, list links, or poll. format: md or reze for create_document/save_document; pdf, reze, md or mdzip for export; a tab export writes a new file beside its note (or output_path) and is finished on return (\"reze\" is the portable note with its images; \"smd\" is its old name). action=\"links\" (path, offset, limit): the note's [[wikilinks]] and relative note links, each with the workspace note it resolves to, or null.", &["action"],
+        ("document_action", "Create/open/save/export notes, read context/diagrams, review fixes, list links, or poll. format: md or reze for create_document/save_document; pdf, reze, md or mdzip for export; save_document writes the note's own file, or with save_as, another filename or format a new copy the tab moves to (nothing is overwritten); a tab export writes a new file beside its note (or output_path) and is finished on return (\"reze\" is the portable note with its images; \"smd\" is its old name). action=\"links\" (path, offset, limit): the note's [[wikilinks]] and relative note links, each with the workspace note it resolves to, or null.", &["action"],
             json!({"action": {"type": "string", "enum": ["links", "create", "create_document", "save_document", "open_document",
                     "activate_document", "close_document", "export", "export_document", "job_status", "list_diagrams",
                     "outline", "get_diagram", "get_context", "latex_review", "latex_apply", "list_devices"]},
@@ -193,7 +193,7 @@ pub fn redact_host_paths(value: &mut Value, depth: usize) {
     match value {
         Value::Object(map) => {
             for (key, item) in map {
-                let named = matches!(key.as_str(), "path" | "filePath" | "file_path" | "outputPath" | "output_path" | "savedPath" | "saved_path");
+                let named = matches!(key.as_str(), "path" | "filePath" | "file_path" | "outputPath" | "output_path" | "savedPath" | "saved_path" | "oldPath" | "newPath");
                 match item.as_str().filter(|text| named && !text.is_empty() && looks_like_host_path(text)) {
                     Some(text) => {
                         let name = text.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("").to_owned();

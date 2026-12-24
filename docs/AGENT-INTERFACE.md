@@ -150,11 +150,12 @@ reze agent install-skill --agent claude             # codex, cursor, gemini, age
 reze agent runtime-status
 ```
 
-`install` adds the `reze` skill and the `super-md` MCP server entry to Claude Code, Claude
+`install` adds the `reze` skill and the `reze` MCP server entry to Claude Code, Claude
 Desktop, Codex, Antigravity, Gemini CLI or Cursor. A settings file that does not
 parse is left alone, an entry Reze did not write is kept, each edited file gets
-a one-time `.before-super-md` backup, and `uninstall` removes only what was
-added (your `local-preferences.md` is kept beside the removed skill).
+a one-time `.before-reze` backup, and `uninstall` removes only what was
+added. Installing again renames a `super-md` entry from before the rename to
+`reze`, and uninstall handles both (your `local-preferences.md` is kept beside the removed skill).
 On Linux, `reze remove-user-install` moves a per-user install in `~/.local`
 aside so that the system package is the one that runs.
 
@@ -196,36 +197,42 @@ the same selector as `options.section`; it exports that section through the
 regular PDF/Markdown/Reze pipeline while guarding against the full document
 revision. Omitting `section` exports the whole document as before.
 
-The server exposes at most ten focused tools: `list_sessions`,
-`view_current`, `document_inspect`, `document_read`, `document_search`,
-`document_action`, `document_patch`, `document_assets`,
-`document_attach_asset`, and `document_view`. `view_current` is the primary
+The server exposes eleven tools: `list_sessions`, `view_current`,
+`document_inspect`, `document_read`, `document_search`, `document_action`,
+`document_patch`, `document_assets`, `document_attach_asset`,
+`document_animate`, and `document_view`. `view_current` is the primary
 entry point for questions about the open page or highlighted text: it resolves
 the unambiguous active live tab when `path`/`tabId` is omitted, reads bounded
 `readingContext` (mode-aware visible text, active heading, reading offset,
-selection across Reader/Source/Split/Live `<textarea>`, active `StepCards` and
-`.step-viewer` slide state, and cached `pythonCells` outputs), and includes a
-revision-matched JPEG (`quality="standard"`) or PNG (`quality="high"`) viewport
-image unless `includeImage=false`. `document_action` handles filesystem create/export, live tab
-create/open/save/activate/close/export, reading context, LaTeX review/apply,
-device listing, diagram-source listing/chunks, and asynchronous job status. Formats are `md`, `reze`
-(the portable note with its images), `pdf` and, for live tabs, `mdzip`; `smd` is
-still accepted as the old name for `reze`. Disk exports require a new `output_path`
-inside an allowed root. Live-tab exports let the app choose a safe unique
-destination and accept the desktop PDF options; poll the returned `jobId` with
-`action="job_status"`. Live `create_document` opens a new unsaved tab; its
-`filename` is a naming hint and it never writes to disk. `background=true` on
-create or open preserves the current tab. `save_document` requires the current
-tab revision and stays at its existing path unless `save_as=true` or a filename
-is supplied. Save-as creates a new unique target and returns `pathChanged`,
-`oldPath`, and `newPath`. `open_document` can activate an open tab or ask the
-desktop to open a file under its approved note roots; a new file returns a
-`jobId` while loading, then job status contains its tab metadata. Use
-`activate_document` to select a tab, and `close_document` with the current
-revision to close it; dirty tabs require `discard_changes=true`, and closed-note
-recovery may return `closing` while it finishes. In that case, refresh the
-tab/session list until the target is gone before depending on the new active
-tab; do not repeat the close request. LaTeX fixes are proposed first, then selected indices are applied
+selection, active step-card slide state and cached Python outputs), and includes
+a revision-matched JPEG (`quality="standard"`) or PNG (`quality="high"`)
+viewport image unless `includeImage=false`. `document_action` handles filesystem
+create/export, live tab create/open/save/activate/close/export, reading context,
+LaTeX review/apply, device listing and diagram-source listing/chunks. Formats
+are `md`, `reze` (the portable note with its images), `pdf` and `mdzip` (live
+tabs; on disk the CLI calls it `obsidian`); `smd` is still accepted as the old
+name for `reze`.
+
+Exports finish within the call and return the written file: there are no job
+IDs, and `job_status` (and CLI `job`/`download`) only says so. Disk exports
+require a new `output_path` inside an allowed root and name it relative to that
+root. Live-tab exports write a new, uniquely named file beside the note (or at
+`output_path`) and return its full path. No export or extraction ever
+overwrites a file; such a refusal has the error type `FileExists`.
+
+Live `create_document` opens a new unsaved tab titled `title` (else the
+`filename` stem); it never writes to disk, and Save As offers that name.
+`background=true` on create or open preserves the current tab. **Autosave is on
+by default**: a live edit to a note that has a file reaches that file within
+seconds, without `save_document`. `save_document` requires the current tab
+revision and writes the note to its own file. With `save_as=true`, another
+`filename` or another `format`, it writes a new file beside the note instead,
+numbered if that name is taken, moves the tab to it and returns `pathChanged`,
+`oldPath` and `newPath`. A note that has no file yet cannot be saved this way.
+`open_document` can activate an open tab or ask the desktop to open a note from
+its open folder or recent notes, and returns the tab. Use `activate_document` to
+select a tab, and `close_document` with the current revision to close it; a tab
+with unsaved changes requires `discard_changes=true`. LaTeX fixes are proposed first, then selected indices are applied
 against the review revision as one desktop edit. `get_context` reports the
 current mode-aware selection, visible source range, active `StepCards` slide,
 cached `pythonCells` (`stdout`, `stderr`, `ok`, `figureIds`), and revision-bound
@@ -249,12 +256,10 @@ replacement path, and current revision. Create calls are create-only. Patch and 
 `expected_revision`; after a revision conflict, inspect again and rebuild the
 edit from current text.
 
-What the desktop app serves to live tabs in this edition: listing tabs, reading,
-outline, search and revision-checked patches, the reading context and
-selection, rendered viewport images, LaTeX review and apply (apply not on
-Windows), activating a tab and saving it. Diagram listings and images, live-tab
-exports and jobs, creating or closing tabs and live-tab asset actions answer
-"not available in this edition"; use the file tools for those.
+The desktop app serves all of these on live tabs, including diagram listings and
+images, exports, asset actions, and creating and closing tabs. Actions on a
+tab's pictures and exports need a saved note (a `.reze` tab also needs its
+changes saved). LaTeX apply is not available on Windows.
 
 For an HTTP endpoint on the same machine, generate a random token in a protected
 file, then bind only to loopback:
@@ -268,7 +273,7 @@ reze agent mcp --root /path/to/notes --transport streamable-http \
 
 The endpoint is `http://127.0.0.1:8765/mcp` and every HTTP request needs that
 token (at least 32 characters) as a bearer token, read from `--token-file` or
-`SUPERMD_MCP_TOKEN`. A token file that others can read, or that is a symbolic
+`REZE_MCP_TOKEN`. A token file that others can read, or that is a symbolic
 link, is refused. Host and Origin headers are checked against DNS rebinding and
 request bodies are capped at 2 MB. `--quick-tunnel` publishes the server through
 a free Cloudflare quick tunnel and prints the links.
@@ -319,7 +324,9 @@ page the active tab's outline with
 the maximum outline page is 80 headings and results include `nextOffset`,
 `sectionStart`, `sectionEnd`, and `documentLength`.
 
-Export the whole note or one heading section as Markdown, a portable Reze note, or PDF
+Through the cloud relay, export is a job (local MCP and CLI exports finish
+immediately). Export the whole note or one heading section as Markdown, a
+portable Reze note, or PDF
 with `document_action(documentAction:"export", tabId,
 expectedRevision:REV, options:{format:"smd", section:"7.4"})` (the cloud relay still names the portable format `smd`; local tools take `reze`). Omit `section`
 for a whole-document export. Use the latest revision from the current view or
@@ -340,10 +347,8 @@ HTTPS `download.url`; it streams in 512 KiB chunks, supports at most two active
 downloads per workspace (eight across the relay), and is capped at 128 MiB. The
 private URL expires after ten minutes and works only while the paired Reze
 device remains connected and registered; revoking the device ends it. The relay stores no export contents; it reads bounded chunks from
-the device as needed. Do not place base64 export bytes in model text. The
-native CLI can instead create and SHA-256-verify a new local file with
-`reze agent live --sessions-dir "$SESSIONS" download JOB_ID OUTPUT`; it
-refuses to overwrite an existing destination. Choose the portable Reze format when embedded images
+the device as needed. Do not place base64 export bytes in model text.
+Choose the portable Reze format when embedded images
 must travel with the export. Markdown keeps ordinary asset references. PDF
 preparation resolves defined reference-style images through the same asset
 pipeline as inline images.
@@ -372,12 +377,11 @@ selects an existing tab, and `close TAB --revision REV` closes a clean tab.
 `read TAB --heading SELECTOR` accepts a 0-based outline index, exact title,
 slug, or numbered heading prefix and pages the selected section using the
 returned `next_offset`.
-Pass `--discard-changes` to close a dirty tab while retaining its closed-note
-recovery snapshot. `save TAB --revision REV` preserves the existing path;
-`--save-as` or `--filename NAME` requests a new unique target. Poll the returned
-job ID with `job JOB_ID`, including for a newly opened file.
-Use `download JOB_ID OUTPUT` to retrieve a completed PDF, Markdown, or Reze
-export in verified byte chunks without overwriting an existing destination.
+Pass `--discard-changes` to close a tab with unsaved changes.
+`save TAB --revision REV` writes the note to its own file; `--save-as`,
+`--filename NAME` or `--format md|reze` writes a new, never overwritten copy
+beside it and moves the tab there. `export TAB FORMAT --revision REV` finishes
+immediately and returns the new file's path.
 
 Turning access off disconnects the device. **Revoke access** also asks the relay
 to unregister its device key and removes local credentials. If offline, the
@@ -395,7 +399,7 @@ self-host the same service using [agent-relay](../agent-relay/README.md).
 desktop computer. For a remote agent, run this server on the machine that has
 the notes mounted, or use a private network tunnel to that machine. Put TLS and
 an authentication proxy in front of any network-exposed endpoint. Use a long
-random bearer token from `SUPERMD_MCP_TOKEN` or `--token-file`, and pass exact
+random bearer token from `REZE_MCP_TOKEN` or `--token-file`, and pass exact
 `--allow-host` values for the HTTP Host header. For browser clients, add exact
 `--allow-origin` values. A non-loopback bind is refused at startup without an
 explicit Host allowlist. Do not expose an unauthenticated endpoint or mount the

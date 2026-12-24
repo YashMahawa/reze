@@ -674,7 +674,7 @@
  "code": "程式碼",
  "the {agent} configuration": "{agent} 的設定",
  "{action}: {keys}. Activate to change.": "{action}：{keys}。啟用即可變更。",
- "{agent} already has a different super-md server; it was left as it is.": "{agent} 已有另一個 super-md 伺服器，已保持不變。",
+ "{agent} already has a different reze server; it was left as it is.": "{agent} 已有另一個 reze 伺服器，已保持不變。",
  "{count} LaTeX issues found": "發現 {count} 個 LaTeX 問題",
  "{count} commands": "{count} 個命令",
  "{count} files": "{count} 個檔案",

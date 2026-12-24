@@ -136,9 +136,15 @@ fn request(payload: &Value) -> Result<Value, String> {
     match action {
         "create_document" => {
             let text = payload["content"].as_str().ok_or("content must be text")?;
+            let given = |key: &str| payload[key].as_str().filter(|value| !value.is_empty());
+            let name = given("title")
+                .or_else(|| given("filename").and_then(|name| Path::new(name).file_stem()?.to_str()))
+                .map(|title| (title.to_owned(), if payload["format"] == "smd" { "reze" } else { "md" }));
             front(|workspace, window, cx| {
-                let view = workspace.agent_new(text, background, window, cx);
-                Ok(opened(cx.entity().entity_id().as_u64(), view.entity_id().as_u64(), &view.read(cx).text, None))
+                let view = workspace.agent_new(text, name, background, window, cx);
+                let mut result = opened(cx.entity().entity_id().as_u64(), view.entity_id().as_u64(), &view.read(cx).text, None);
+                result["title"] = view.read(cx).title().into();
+                Ok(result)
             })
         }
         "open_document" if tab_id.is_empty() => {
@@ -277,7 +283,7 @@ impl agent_bridge::Tab for Tab {
             let path = view.path.clone();
             let portable = path.as_ref().and_then(|path| path.extension()).is_some_and(|extension| extension.eq_ignore_ascii_case("reze"));
             Note {
-                title: path.as_ref().and_then(|path| path.file_stem()).map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("Untitled").to_owned()),
+                title: path.as_ref().and_then(|path| path.file_stem()).map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| view.agent_name.as_ref().map_or_else(|| crate::i18n::tr("Untitled").to_owned(), |(title, _)| title.clone())),
                 path,
                 source: view.text.clone(),
                 format: if portable { "reze" } else { "markdown" },
@@ -287,6 +293,17 @@ impl agent_bridge::Tab for Tab {
             }
         })
         .unwrap_or(Note { title: String::new(), path: None, source: String::new(), format: "markdown", dirty: false, mode: "read", active: false })
+    }
+
+    fn save_as(&self, path: &Path) -> Result<String, String> {
+        with_app(|cx| {
+            self.view.update(cx, |view, cx| {
+                view.save_as(path.to_path_buf(), cx)
+                    .map_err(|error| crate::i18n::trf("Could not save note. {error}", &[("error", &error.to_string())]))?;
+                Ok(view.text.clone())
+            })
+        })
+        .unwrap_or_else(|| Err(OFF_SCREEN.to_owned()))
     }
 
     fn replace(&self, source: &str, next: &str) -> Result<bool, String> {

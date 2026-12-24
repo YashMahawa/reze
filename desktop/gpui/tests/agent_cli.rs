@@ -27,7 +27,7 @@ impl Home {
             .env("XDG_DATA_HOME", home.join("data")).env("XDG_CONFIG_HOME", home.join("config"))
             .env("APPDATA", home.join("roaming")).env("LOCALAPPDATA", home.join("local"))
             .env("REZE_CONFIG_DIR", home.join("reze-config"));
-        for key in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "CURSOR_HOME", "APPIMAGE", "SUPERMD_MCP_TOKEN"] {
+        for key in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "CURSOR_HOME", "APPIMAGE", "SUPERMD_MCP_TOKEN", "REZE_MCP_TOKEN"] {
             command.env_remove(key);
         }
         command
@@ -70,7 +70,7 @@ fn notes_are_read_and_patched_by_revision() {
     let text = "---\ntitle: Waves\n---\n# Waves\n\nLight é is a wave.\n\n## Speed\n\nSee [[Other]].\n";
     let created = home.ok(&["create", "a.md", "--content", text]);
     assert_eq!(created["characters"], text.chars().count());
-    home.refused(&["create", "a.md", "--content", "again"], "RevisionConflict");
+    home.refused(&["create", "a.md", "--content", "again"], "FileExists");
 
     let seen = home.ok(&["inspect", "a.md"]);
     assert_eq!(seen["heading_count"], 2);
@@ -130,14 +130,17 @@ fn pictures_and_exports() {
     let revision = home.ok(&["patch", "a.reze", "--revision", &revision, "--operations-json", &edit])["revision"].as_str().unwrap().to_owned();
     home.ok(&["extract", "a.reze", "assets/dot.png", "out.png", "--revision", &revision]);
     assert_eq!(std::fs::read(home.path("notes/out.png")).unwrap(), PNG);
-    home.refused(&["extract", "a.reze", "assets/dot.png", "out.png", "--revision", &revision], "RevisionConflict");
+    home.refused(&["extract", "a.reze", "assets/dot.png", "out.png", "--revision", &revision], "FileExists");
     let same = home.ok(&["replace-asset", "a.reze", "assets/dot.png", "dot.png", "--revision", &revision]);
     assert_eq!(same["changed"], false);
 
     let pdf = home.ok(&["export", "a.reze", "pdf", "a.pdf", "--options-json", r#"{"pageSize":"a5"}"#]);
     assert_eq!(pdf["options"]["pageSize"], "a5");
     assert!(std::fs::read(home.path("notes/a.pdf")).unwrap().starts_with(b"%PDF-"));
-    home.refused(&["export", "a.reze", "pdf", "a.pdf"], "RevisionConflict");
+    home.refused(&["export", "a.reze", "pdf", "a.pdf"], "FileExists");
+    // Disk exports name their output as the other disk tools do: in the root.
+    assert_eq!(pdf["path"], "a.pdf");
+    assert_eq!(home.ok(&["export", "a.reze", "md", "a.md"])["path"], "a.md");
     home.refused(&["export", "a.reze", "pdf", "b.pdf", "--options-json", r#"{"margin":1}"#], "AgentDocumentError");
     home.refused(&["export", "a.reze", "pdf", "../b.pdf"], "AgentDocumentError");
     assert_eq!(home.ok(&["export", "a.reze", "obsidian", "a.zip"])["assets"], 1);
@@ -244,6 +247,14 @@ fn live_tabs_over_the_bridge() {
     assert!(home.path("notes/assets/dot.png").is_file());
     let (_, assets) = live(&["assets", &tab]);
     assert_eq!(assets["result"]["total"], 0, "{assets}");
+    let show = json!([{"type":"replace","old":"Finished.","new":"![dot](assets/dot.png)"}]).to_string();
+    let (_, shown) = live(&["patch", &tab, "--revision", &now, "--operations-json", &show]);
+    let now = shown["result"]["revision"].as_str().unwrap_or_else(|| panic!("{shown}")).to_owned();
+    let out = home.path("out.png");
+    let extract = ["extract", &tab, "assets/dot.png", out.to_str().unwrap(), "--revision", &now];
+    assert_eq!(live(&extract).0, 0);
+    let (code, again) = live(&extract);
+    assert_eq!((code, &again["error"]["type"]), (2, &json!("FileExists")), "{again}");
 
     // With roots, a tab outside them is neither listed nor reachable.
     std::fs::create_dir(home.path("elsewhere")).unwrap();
@@ -272,9 +283,9 @@ fn integrations_and_skill_stay_in_their_home() {
     }
     let cursor: Value = serde_json::from_str(&std::fs::read_to_string(home.path(".cursor/mcp.json")).unwrap()).unwrap();
     assert_eq!(cursor["mcpServers"]["other"]["command"], "o");
-    assert_eq!(cursor["mcpServers"]["super-md"]["args"][1], "mcp");
+    assert_eq!(cursor["mcpServers"]["reze"]["args"][1], "mcp");
     let codex = std::fs::read_to_string(home.path(".codex/config.toml")).unwrap();
-    assert!(codex.contains("# mine") && codex.contains("[mcp_servers.super-md]"), "{codex}");
+    assert!(codex.contains("# mine") && codex.contains("[mcp_servers.reze]"), "{codex}");
     assert!(home.path(".codex/skills/reze/SKILL.md").is_file());
     std::fs::write(home.path(".codex/skills/reze/references/local-preferences.md"), "mine").unwrap();
 
@@ -283,7 +294,7 @@ fn integrations_and_skill_stay_in_their_home() {
     assert!(!home.path(".codex/skills/reze").exists());
     assert_eq!(std::fs::read_to_string(home.path(".codex/skills/reze-local-preferences.md")).unwrap(), "mine");
     assert_eq!(std::fs::read_to_string(home.path(".codex/config.toml")).unwrap().trim(), "# mine\nmodel = \"x\"");
-    assert!(!std::fs::read_to_string(home.path(".cursor/mcp.json")).unwrap().contains("super-md"));
+    assert!(!std::fs::read_to_string(home.path(".cursor/mcp.json")).unwrap().contains("\"reze\""));
 
     let (_, refused) = home.run(&["agent", "integrations", "install", "--client", "cursor", "--launcher", "/bin/sh"]);
     assert_eq!(refused["ok"], false, "{refused}");
@@ -414,4 +425,30 @@ fn agents_make_animations_and_look_at_them() {
         assert_eq!(std::fs::read(extracted).unwrap(), std::fs::read(home.path(&format!("notes/{note}.other.gif"))).unwrap());
     }
     home.ok(&["export", "a.md", "pdf", "a.pdf"]);
+}
+
+#[test]
+fn integrations_rename_their_old_entry() {
+    let home = Home::new();
+    let launcher = env!("CARGO_BIN_EXE_reze");
+    std::fs::create_dir_all(home.path(".cursor")).unwrap();
+    std::fs::create_dir_all(home.path(".codex")).unwrap();
+    std::fs::write(home.path(".cursor/mcp.json"), r#"{"mcpServers":{"super-md":{"command":"/old","args":["agent","mcp"]}}}"#).unwrap();
+    std::fs::write(home.path(".codex/config.toml"), "model = \"x\"\n\n# >>> super-md (managed by Super MD; `super-md agent integrations uninstall` removes it)\n[mcp_servers.super-md]\ncommand = \"/old\"\nargs = [\"agent\", \"mcp\"]\n# <<< super-md\n").unwrap();
+    let install = ["agent", "integrations", "install", "--client", "cursor", "--client", "codex", "--no-skill", "--launcher", launcher];
+    let read = |name: &str| std::fs::read_to_string(home.path(name)).unwrap();
+    let (code, value) = home.run(&install);
+    assert_eq!(code, 0, "{value}");
+    for file in [".cursor/mcp.json", ".codex/config.toml"] {
+        let text = read(file);
+        // The sessions folder keeps its old path; only the server is renamed.
+        let old = ["\"super-md\"", "mcp_servers.super-md", "> super-md"];
+        assert!(text.contains("reze") && !old.iter().any(|name| text.contains(name)), "{text}");
+        assert_eq!(text.matches("\"agent\"").count(), 1, "replaced, not duplicated: {text}");
+    }
+    let (_, again) = home.run(&install);
+    assert!(again["result"].as_array().unwrap().iter().all(|row| row["mcp"] == "unchanged"), "{again}");
+    assert_eq!(home.run(&["agent", "integrations", "uninstall"]).0, 0);
+    assert!(!read(".cursor/mcp.json").contains("command"));
+    assert_eq!(read(".codex/config.toml").trim(), "model = \"x\"");
 }

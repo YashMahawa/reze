@@ -97,15 +97,15 @@ fn check_local_images(note: &Path, markdown: &str, embedded: &std::collections::
     Ok(())
 }
 
-fn published(target: &Path, data: &[u8], limit: usize) -> Result<serde_json::Map<String, Value>> {
+fn published(store: &Store, target: &Path, data: &[u8], limit: usize) -> Result<serde_json::Map<String, Value>> {
     if data.is_empty() || data.len() > limit {
         return Err(bad(format!("Generated output must be between 1 byte and {} MB", limit / 1_000_000)));
     }
     store::create_once(target, data).map_err(|error| match error.kind {
-        "RevisionConflict" => Error::conflict("Export never overwrites an existing file"),
+        "FileExists" => Error::exists("Export never overwrites an existing file"),
         _ => error,
     })?;
-    Ok(super::source::object(json!({"path": target.display().to_string(), "bytes": data.len(),
+    Ok(super::source::object(json!({"path": store.display(target), "bytes": data.len(),
         "sha256": store::digest(data), "saved": true})))
 }
 
@@ -120,7 +120,7 @@ fn pair(store: &Store, source: &str, output: &str, extensions: &[&str], what: &s
         return Err(bad(format!("{what} output must use the .{} extension", extensions.join(" or ."))));
     }
     if target.exists() {
-        return Err(Error::conflict("Export never overwrites an existing file"));
+        return Err(Error::exists("Export never overwrites an existing file"));
     }
     Ok((source, target))
 }
@@ -152,7 +152,7 @@ pub fn portable_entry(store: &Store, source: PathBuf, entry: Entry, target: Path
         smd_portable::PortableDocument::new(entry.text, entry.assets)
     };
     let data = document.encode_compressed().map_err(|error| bad(error.to_string()))?;
-    let mut result = published(&target, &data, smd_portable::MAX_FILE)?;
+    let mut result = published(store, &target, &data, smd_portable::MAX_FILE)?;
     result.insert("source".into(), store.display(&source).into());
     result.insert("format".into(), "reze".into());
     result.insert("assets".into(), document.assets.len().into());
@@ -170,7 +170,7 @@ pub fn markdown(store: &Store, source: &str, output: &str) -> Result<Value> {
         return Err(bad("Markdown export output must not use a portable extension; use format reze"));
     }
     if target.exists() {
-        return Err(Error::conflict("Export never overwrites an existing file"));
+        return Err(Error::exists("Export never overwrites an existing file"));
     }
     let entry = store::load(&source)?;
     markdown_entry(store, source, entry, target)
@@ -198,7 +198,7 @@ pub fn markdown_entry(store: &Store, source: PathBuf, entry: Entry, target: Path
             fs::create_dir_all(parent)?;
             if path.exists() {
                 if fs::read(&path)? != payload {
-                    return Err(Error::conflict(format!("An image with different contents already exists at {name}")));
+                    return Err(Error::exists(format!("An image with different contents already exists at {name}")));
                 }
             } else {
                 store::create_once(&path, &payload)?;
@@ -254,7 +254,7 @@ pub fn obsidian_entry(store: &Store, source: PathBuf, entry: Entry, target: Path
     vault.add_note(if stem.is_empty() { "Note" } else { stem }, &entry.text, &resolve).map_err(|e| bad(format!("{e:#}")))?;
     let data = vault.zip().map_err(|e| bad(format!("{e:#}")))?;
     let assets = vault.files.keys().filter(|name| name.starts_with("assets/")).count();
-    let mut result = published(&target, &data, smd_portable::MAX_FILE)?;
+    let mut result = published(store, &target, &data, smd_portable::MAX_FILE)?;
     result.insert("source".into(), store.display(&source).into());
     result.insert("format".into(), "obsidian-zip".into());
     result.insert("assets".into(), assets.into());
@@ -329,7 +329,7 @@ pub fn pdf_entry(store: &Store, source: PathBuf, entry: Entry, target: PathBuf, 
     if !data.starts_with(b"%PDF-") {
         return Err(bad("Native PDF export produced an invalid PDF"));
     }
-    let mut result = published(&target, &data, MAX_PDF)?;
+    let mut result = published(store, &target, &data, MAX_PDF)?;
     result.insert("source".into(), store.display(&source).into());
     result.insert("format".into(), "pdf".into());
     result.insert("options".into(), normalized);

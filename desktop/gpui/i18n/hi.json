@@ -674,7 +674,7 @@
  "code": "कोड",
  "the {agent} configuration": "{agent} का कॉन्फ़िगरेशन",
  "{action}: {keys}. Activate to change.": "{action}: {keys}। बदलने के लिए सक्रिय करें।",
- "{agent} already has a different super-md server; it was left as it is.": "{agent} में पहले से दूसरा super-md सर्वर है; उसे वैसे ही छोड़ दिया गया।",
+ "{agent} already has a different reze server; it was left as it is.": "{agent} में पहले से दूसरा reze सर्वर है; उसे वैसे ही छोड़ दिया गया।",
  "{count} LaTeX issues found": "{count} LaTeX समस्याएँ मिलीं",
  "{count} commands": "{count} कमांड",
  "{count} files": "{count} फ़ाइलें",

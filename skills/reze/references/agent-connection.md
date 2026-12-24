@@ -98,6 +98,9 @@ For the live CLI (see CLI below), use `reze agent live --sessions-dir PRIVATE_DI
 
 ## Export a whole note or section
 
+This section is the **cloud relay** workflow. Local MCP and CLI exports finish
+immediately (see below).
+
 For a full document or one selected heading section, export Markdown, a portable
 Reze note, or PDF with the cloud `document_action(documentAction="export", deviceId,
 tabId, expectedRevision=REV, options:{format:"smd", section:"7.4"})`; the cloud
@@ -119,8 +122,7 @@ for files up to 3 MiB. Larger exports stream from the returned private HTTPS
 file limit is 128 MiB. The URL expires after ten minutes and requires the paired
 device to remain connected. The relay holds no export contents and requests
 bounded chunks from the device on demand. Do not turn binary/base64 export data
-into model text. The native CLI's `download JOB_ID OUTPUT` creates a new file
-and verifies the complete SHA-256; it will not overwrite an existing path.
+into model text.
 Choose the portable Reze format to carry embedded images; Markdown retains ordinary asset
 references. PDF preparation resolves reference-style images as well as inline
 images.
@@ -150,8 +152,10 @@ bridge flushes the current editor draft before a mutation, so saving or patching
 another tab does not require changing focus. Use
 `document_action(action="activate_document", path=TARGET)` only when the user
 needs that tab selected. Create and open actions accept `background:true` to
-preserve the current tab. A newly opened file returns a job ID while it loads;
-poll `job_status` for its tab metadata. Cloud operations select the specified
+preserve the current tab. Opening a file returns its tab. Autosave is on by
+default, so a live edit to a saved note reaches its file within seconds.
+`save_document` with `save_as`, another `filename` or `format` writes a new copy
+(never overwriting) and moves the tab to it. Cloud operations select the specified
 tab on the chosen device. Do not change focus just to search or patch notes.
 
 ## Embedded assets and new notes
@@ -213,9 +217,10 @@ creation does not write to disk. Save it before attaching embedded images. Prese
 an existing note's format and assets unless the user asks for conversion.
 
 Local export uses `document_action(action="export_document", path,
-expected_revision, format, options)` with format `pdf`, `reze`, `md` or `mdzip`; cloud whole-note or section export uses
-the workflow above. Poll the returned job ID with `job_status`; starting a job
-is not export completion. PDF options include page size, margins, font
+expected_revision, format, options)` with format `pdf`, `reze`, `md` or
+`mdzip`; it finishes within the call and returns the new file's path, with no
+job to poll. Cloud whole-note or section export uses the workflow above, and
+only there do you poll `job_status`. PDF options include page size, margins, font
 family/size, line/paragraph spacing, page numbers and theme. For LaTeX repair,
 review proposed fixes before applying selected repair indices against their
 review revision; retain valid intentional math.
@@ -225,9 +230,8 @@ review revision; retain valid intentional math.
 `reze agent …` is built into the app's program (on macOS
 `Reze.app/Contents/Resources/bin/reze`). Copy the actual `SESSIONS` directory
 from the app's setup configuration; live access must be enabled and the app
-open. This edition's app does not serve diagram listings or images, live
-exports and jobs, live create/close, or live asset actions: those commands say
-"not available in this edition". Use the closed-file commands instead.
+open. Live `create`, `close`, `save`, `export`, diagrams and asset commands all
+work; `export` returns the written file at once, so there is no job to poll.
 
 ```sh
 reze agent live --sessions-dir "$SESSIONS" list
@@ -245,7 +249,7 @@ reze agent live --sessions-dir "$SESSIONS" patch "$TAB" --revision "$REV" --oper
 
 Use `activate "$TAB"` before a local mutation/capture on an inactive tab, then
 read its current revision. Live CLI also has `replace-asset`, `create`,
-`save`, `export`, `job`, `latex-review`, and `latex-apply` (`reze agent help`). Output is one bounded JSON record (`ok`, `result` or `error`), not
+`save`, `export`, `latex-review`, and `latex-apply` (`reze agent help`). Output is one bounded JSON record (`ok`, `result` or `error`), not
 binary text. Image commands write create-only files with matching extensions;
 inspect those files with the agent's image viewer. Never overwrite an output
 file to suppress a conflict. Paths containing spaces need shell quoting.

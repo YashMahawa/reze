@@ -674,7 +674,7 @@
  "code": "kode",
  "the {agent} configuration": "konfigurasi {agent}",
  "{action}: {keys}. Activate to change.": "{action}: {keys}. Aktifkan untuk mengubah.",
- "{agent} already has a different super-md server; it was left as it is.": "{agent} sudah memiliki server super-md lain; server itu dibiarkan apa adanya.",
+ "{agent} already has a different reze server; it was left as it is.": "{agent} sudah memiliki server reze lain; server itu dibiarkan apa adanya.",
  "{count} LaTeX issues found": "{count} masalah LaTeX ditemukan",
  "{count} commands": "{count} perintah",
  "{count} files": "{count} berkas",

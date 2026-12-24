@@ -674,7 +674,7 @@
  "code": "kod",
  "the {agent} configuration": "{agent} yapılandırmasını",
  "{action}: {keys}. Activate to change.": "{action}: {keys}. Değiştirmek için etkinleştirin.",
- "{agent} already has a different super-md server; it was left as it is.": "{agent} zaten farklı bir super-md sunucusuna sahip; olduğu gibi bırakıldı.",
+ "{agent} already has a different reze server; it was left as it is.": "{agent} zaten farklı bir reze sunucusuna sahip; olduğu gibi bırakıldı.",
  "{count} LaTeX issues found": "{count} LaTeX sorunu bulundu",
  "{count} commands": "{count} komut",
  "{count} files": "{count} dosya",

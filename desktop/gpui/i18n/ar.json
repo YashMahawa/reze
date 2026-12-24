@@ -674,7 +674,7 @@
  "code": "شيفرة",
  "the {agent} configuration": "إعدادات {agent}",
  "{action}: {keys}. Activate to change.": "{action}: {keys}. فعّل للتغيير.",
- "{agent} already has a different super-md server; it was left as it is.": "لدى {agent} خادم super-md آخر بالفعل؛ تُرك كما هو.",
+ "{agent} already has a different reze server; it was left as it is.": "لدى {agent} خادم reze آخر بالفعل؛ تُرك كما هو.",
  "{count} LaTeX issues found": "تم العثور على {count} من مشكلات LaTeX",
  "{count} commands": "{count} من الأوامر",
  "{count} files": "الملفات: {count}",

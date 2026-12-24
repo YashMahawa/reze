@@ -674,7 +674,7 @@
  "code": "код",
  "the {agent} configuration": "конфігурацію для {agent}",
  "{action}: {keys}. Activate to change.": "{action}: {keys}. Активуйте, щоб змінити.",
- "{agent} already has a different super-md server; it was left as it is.": "{agent} уже має інший сервер super-md; його залишено без змін.",
+ "{agent} already has a different reze server; it was left as it is.": "{agent} уже має інший сервер reze; його залишено без змін.",
  "{count} LaTeX issues found": "Знайдено проблем LaTeX: {count}",
  "{count} commands": "Команд: {count}",
  "{count} files": "Файлів: {count}",

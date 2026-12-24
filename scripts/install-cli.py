@@ -64,11 +64,11 @@ def install_linux():
     asset=assets.get(name)
     if asset is None:raise SystemExit('The release lists '+name+' but does not carry it')
     if asset.get('digest') and asset['digest']!='sha256:'+expected:raise SystemExit('Release checksum metadata does not agree')
-    target=a.prefix.expanduser()/'bin'/'super-md'
+    target=a.prefix.expanduser()/'bin'/'reze'
     if a.dry_run:print(json.dumps({'release':release['tag_name'],'asset':name,'sha256':expected,'destination':str(target)}));raise SystemExit(0)
     target.parent.mkdir(parents=True,exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='.super-md-install-',dir=target.parent) as directory:
-        staged=Path(directory)/'super-md';digest=hashlib.sha256();count=0
+    with tempfile.TemporaryDirectory(prefix='.reze-install-',dir=target.parent) as directory:
+        staged=Path(directory)/'reze';digest=hashlib.sha256();count=0
         with fetch(asset['browser_download_url']) as response,staged.open('wb') as output:
             while block:=response.read(1024*1024):
                 count+=len(block)
@@ -78,7 +78,7 @@ def install_linux():
         staged.chmod(0o755)
         backup=None
         if target.exists() or target.is_symlink():
-            backup=target.with_name('super-md.previous-'+str(time.time_ns()));target.rename(backup)
+            backup=target.with_name('reze.previous-'+str(time.time_ns()));target.rename(backup)
         try:os.replace(staged,target)
         except Exception:
             if backup:backup.rename(target)

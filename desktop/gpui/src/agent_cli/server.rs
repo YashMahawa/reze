@@ -188,7 +188,9 @@ fn token_file(path: &Path) -> Result<String> {
 fn token(args: &Args, quick_tunnel: bool) -> Result<String> {
     // Taken out of the environment, so no program this server starts
     // (cloudflared) inherits it.
-    let mut token = std::env::var("SUPERMD_MCP_TOKEN").unwrap_or_default();
+    // The name before the rename is still read.
+    let mut token = std::env::var("REZE_MCP_TOKEN").or_else(|_| std::env::var("SUPERMD_MCP_TOKEN")).unwrap_or_default();
+    std::env::remove_var("REZE_MCP_TOKEN");
     std::env::remove_var("SUPERMD_MCP_TOKEN");
     if let Some(path) = args.value("--token-file") {
         token = token_file(&store::expand(path))?;
@@ -206,7 +208,7 @@ fn token(args: &Args, quick_tunnel: bool) -> Result<String> {
         token = reze_services::cloud_mcp::token()?;
     }
     if !valid_token(&token) {
-        return Err(Error::usage("HTTP MCP requires SUPERMD_MCP_TOKEN or --token-file with a token of at least 32 characters"));
+        return Err(Error::usage("HTTP MCP requires REZE_MCP_TOKEN or --token-file with a token of at least 32 characters"));
     }
     Ok(token)
 }

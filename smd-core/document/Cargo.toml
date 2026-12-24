@@ -3,7 +3,7 @@ name = "smd-document"
 version = "1.0.0"
 edition = "2021"
 license = "MIT"
-description = "Super MD document data for native readers and editors"
+description = "Reze document data for native readers and editors"
 
 [features]
 visuals = ["dep:anyhow", "dep:roxmltree", "dep:smd-portable", "svg-theme"]

@@ -1,6 +1,6 @@
-# Super MD desktop distribution notices
+# Reze desktop distribution notices
 
-Super MD's original code is licensed under the MIT License. Its complete
+The original code of Reze (formerly Super MD) is licensed under the MIT License. Its complete
 copyright and license notice is included in LICENSE with this package.
 The following third-party components retain their own notices and licenses.
 

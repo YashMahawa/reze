@@ -674,7 +674,7 @@
  "code": "mã",
  "the {agent} configuration": "cấu hình cho {agent}",
  "{action}: {keys}. Activate to change.": "{action}: {keys}. Kích hoạt để thay đổi.",
- "{agent} already has a different super-md server; it was left as it is.": "{agent} đã có một máy chủ super-md khác; máy chủ đó được giữ nguyên.",
+ "{agent} already has a different reze server; it was left as it is.": "{agent} đã có một máy chủ reze khác; máy chủ đó được giữ nguyên.",
  "{count} LaTeX issues found": "Tìm thấy {count} lỗi LaTeX",
  "{count} commands": "{count} lệnh",
  "{count} files": "{count} tệp",

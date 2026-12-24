@@ -1,8 +1,8 @@
 //! `reze agent integrations detect|install|uninstall|sync-skills` and
 //! `install-skill` (0.8's `agent_integrations.py` and `install_skill.py`):
 //! connect Reze to the AI agents installed for this user. A configuration
-//! that does not parse is left alone, a `super-md` entry Reze did not write
-//! is kept, every edited file gets a one-time backup, and each change is
+//! that does not parse is left alone, a `reze` entry Reze did not write
+//! is kept, one it wrote under the old name is renamed, every edited file gets a one-time backup, and each change is
 //! recorded so uninstall removes exactly what was added.
 
 use regex::Regex;
@@ -13,11 +13,11 @@ use std::path::{Path, PathBuf};
 
 use super::store::{self, expand};
 use super::{Args, Error, Result};
-use crate::agent_clients::{self as clients, Client, CLIENTS};
+use crate::agent_clients::{self as clients, Client, CLIENTS, OLD_SERVER, SERVER};
 
 const PREFERENCES: &str = "references/local-preferences.md";
-const TOML_BEGIN: &str = "# >>> super-md (managed by Super MD; `super-md agent integrations uninstall` removes it)";
-const TOML_END: &str = "# <<< super-md";
+const TOML_BEGIN: &str = "# >>> reze (managed by Reze; `reze agent integrations uninstall` removes it)";
+const TOML_END: &str = "# <<< reze";
 
 fn failed(message: impl Into<String>) -> Error {
     Error::kind("IntegrationError", message)
@@ -68,7 +68,7 @@ pub fn validate_launcher(launcher: &str) -> Result<String> {
     if !path.is_absolute() {
         return Err(failed("--launcher must be an absolute path"));
     }
-    let not_reze = "--launcher must be the reze command (reze, super-md or a Reze AppImage)";
+    let not_reze = "--launcher must be the reze command (reze or a Reze AppImage)";
     if !launcher_name(path) {
         return Err(failed(not_reze));
     }
@@ -113,7 +113,7 @@ fn server_entry(launcher: &str) -> Value {
 }
 
 fn ours(entry: &Value, launcher: Option<&str>) -> bool {
-    entry["args"].as_array().is_some_and(|args| args.len() >= 2 && args[0] == "agent" && args[1] == "mcp")
+    entry["args"].as_array().is_some_and(|args| clients::our_args(args.iter().filter_map(Value::as_str)))
         && launcher.is_none_or(|launcher| entry["command"] == launcher)
 }
 
@@ -156,13 +156,9 @@ fn read_json(path: &Path, text: &str) -> Result<Value> {
     Ok(value)
 }
 
-fn managed() -> Regex {
-    Regex::new(&format!("(?s){}.*?{}\n?", regex::escape(TOML_BEGIN), regex::escape(TOML_END))).expect("fixed")
-}
-
 fn codex_block(entry: &Value) -> String {
     let args: Vec<String> = entry["args"].as_array().into_iter().flatten().map(Value::to_string).collect();
-    format!("{TOML_BEGIN}\n[mcp_servers.super-md]\ncommand = {}\nargs = [{}]\n{TOML_END}\n", entry["command"], args.join(", "))
+    format!("{TOML_BEGIN}\n[mcp_servers.{SERVER}]\ncommand = {}\nargs = [{}]\n{TOML_END}\n", entry["command"], args.join(", "))
 }
 
 /// Add the Reze server to the client's settings: the file and what happened.
@@ -171,20 +167,30 @@ fn add_mcp(client: Client, launcher: &str) -> Result<(PathBuf, &'static str)> {
     let entry = server_entry(launcher);
     let text = read_config(&path)?;
     if client == Client::Codex {
-        let unmanaged = managed().replace_all(&text, "");
-        let foreign = Regex::new(r#"(?m)^\s*\[\s*mcp_servers\s*\.\s*["']?super-md["']?\s*\]"#).expect("fixed");
-        if foreign.is_match(&unmanaged) {
-            return Ok((path, "kept-existing"));
-        }
         let invalid = |_| failed(format!("{} is not valid TOML; add Reze by hand", path.display()));
         text.parse::<toml_edit::DocumentMut>().map_err(invalid)?;
+        let managed = clients::managed_blocks();
+        let mut unmanaged = managed.replace_all(&text, "").parse::<toml_edit::DocumentMut>().map_err(invalid)?;
+        // Entries of ours written by hand or by Add are replaced too.
+        let mut stray = clients::drop_our_table(&mut unmanaged, SERVER);
+        stray |= clients::drop_our_table(&mut unmanaged, OLD_SERVER);
+        if unmanaged.get("mcp_servers").and_then(toml_edit::Item::as_table_like).is_some_and(|s| s.contains_key(SERVER)) {
+            return Ok((path, "kept-existing"));
+        }
         let block = codex_block(&entry);
-        let updated = if managed().is_match(&text) {
-            managed().replacen(&text, 1, regex::NoExpand(&block)).into_owned()
+        let append = |text: &str| {
+            let text = text.trim_end_matches('\n');
+            let gap = if text.is_empty() { "" } else { "\n\n" };
+            format!("{text}{gap}{block}")
+        };
+        let updated = if stray {
+            append(&unmanaged.to_string())
+        } else if managed.is_match(&text) {
+            // One block, where the first one was.
+            let mut first = true;
+            managed.replace_all(&text, |_: &regex::Captures| if std::mem::take(&mut first) { block.clone() } else { String::new() }).into_owned()
         } else {
-            let end = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
-            let gap = if text.is_empty() { "" } else { "\n" };
-            format!("{text}{end}{gap}{block}")
+            append(&text)
         };
         if updated == text {
             return Ok((path, "unchanged"));
@@ -201,12 +207,17 @@ fn add_mcp(client: Client, launcher: &str) -> Result<(PathBuf, &'static str)> {
     let mut config = read_json(&path, &text)?;
     let servers = config.as_object_mut().expect("checked").entry("mcpServers").or_insert_with(|| json!({}))
         .as_object_mut().ok_or_else(|| failed(format!("{}: mcpServers is not an object", path.display())))?;
-    match servers.get("super-md") {
-        Some(existing) if !ours(existing, None) => return Ok((path, "kept-existing")),
-        Some(existing) if *existing == entry => return Ok((path, "unchanged")),
-        _ => {}
+    if servers.get(SERVER).is_some_and(|existing| !ours(existing, None)) {
+        return Ok((path, "kept-existing"));
     }
-    servers.insert("super-md".into(), entry);
+    let renamed = servers.get(OLD_SERVER).is_some_and(|existing| ours(existing, None));
+    if !renamed && servers.get(SERVER) == Some(&entry) {
+        return Ok((path, "unchanged"));
+    }
+    if renamed {
+        servers.shift_remove(OLD_SERVER);
+    }
+    servers.insert(SERVER.into(), entry);
     clients::backup_once(&path)?;
     write_config(&path, &(serde_json::to_string_pretty(&config)? + "\n"))?;
     Ok((path, "added"))
@@ -219,7 +230,7 @@ fn remove_mcp(client: Client, launcher: Option<&str>) -> Result<&'static str> {
     }
     let text = read_config(&path)?;
     if client == Client::Codex {
-        let updated = managed().replace_all(&text, "");
+        let updated = clients::managed_blocks().replace_all(&text, "");
         if updated == text {
             return Ok("absent");
         }
@@ -229,10 +240,16 @@ fn remove_mcp(client: Client, launcher: Option<&str>) -> Result<&'static str> {
     }
     let mut config = read_json(&path, &text)?;
     let Some(servers) = config["mcpServers"].as_object_mut() else { return Ok("absent") };
-    if !servers.get("super-md").is_some_and(|entry| ours(entry, launcher)) {
+    let mut removed = false;
+    for name in [SERVER, OLD_SERVER] {
+        if servers.get(name).is_some_and(|entry| ours(entry, launcher)) {
+            servers.shift_remove(name);
+            removed = true;
+        }
+    }
+    if !removed {
         return Ok("absent");
     }
-    servers.shift_remove("super-md");
     write_config(&path, &(serde_json::to_string_pretty(&config)? + "\n"))?;
     Ok("removed")
 }

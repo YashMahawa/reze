@@ -1,6 +1,6 @@
-# Super MD live cloud relay
+# Reze live cloud relay
 
-This isolated Node service connects MCP clients to live Super MD desktop and
+This isolated Node service connects MCP clients to live Reze desktop and
 Android instances. It contains no model API client and no document store. It
 routes bounded requests to a connected app and returns the app's response in
 memory. Notes, edits, rendered images and pairing keys are not written to the
@@ -83,7 +83,7 @@ its socket expires after ten minutes (`PENDING_DEVICE_TTL_MS`), and when the
 relay is full the oldest such enrollment gives way to a new workspace, so
 unused enrollments cannot lock others out. Restarting or idling a free service may
 close active MCP and device connections; reconnecting clients and apps restore
-the live bridge without a backup restore. Keep note storage in the Super MD app
+the live bridge without a backup restore. Keep note storage in the Reze app
 or its separately configured sync/storage service.
 
 ## Deploy as a separate Render service

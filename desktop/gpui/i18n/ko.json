@@ -674,7 +674,7 @@
  "code": "코드",
  "the {agent} configuration": "{agent} 설정",
  "{action}: {keys}. Activate to change.": "{action}: {keys}. 활성화하면 바꿀 수 있습니다.",
- "{agent} already has a different super-md server; it was left as it is.": "{agent}에 이미 다른 super-md 서버가 있어 그대로 두었습니다.",
+ "{agent} already has a different reze server; it was left as it is.": "{agent}에 이미 다른 reze 서버가 있어 그대로 두었습니다.",
  "{count} LaTeX issues found": "LaTeX 문제 {count}개 발견",
  "{count} commands": "명령 {count}개",
  "{count} files": "파일 {count}개",

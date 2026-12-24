@@ -110,7 +110,7 @@ pub fn export(roots: &[PathBuf], note: &TabNote, format: &str, revision: &str, o
         return Err(bad(format!("The export must be a separate .{extension} file")));
     }
     if target.exists() {
-        return Err(Error::conflict("Export never overwrites an existing file"));
+        return Err(Error::exists("Export never overwrites an existing file"));
     }
     let options = options.filter(|o| !o.as_object().is_some_and(Map::is_empty));
     if format != "pdf" && options.is_some() {

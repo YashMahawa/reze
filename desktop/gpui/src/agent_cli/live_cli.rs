@@ -67,7 +67,11 @@ fn write_media(path: &str, picture: &Picture, allowed: &[(&str, &str)], what: &s
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&target)?;
+    let mut file = options.open(&target).map_err(|error| match error.kind() {
+        std::io::ErrorKind::AlreadyExists if what == "embedded asset" => Error::exists("Extraction never overwrites an existing file"),
+        std::io::ErrorKind::AlreadyExists => Error::exists(format!("The {what} never overwrites an existing file")),
+        _ => error.into(),
+    })?;
     if let Err(error) = file.write_all(&picture.data) {
         let _ = fs::remove_file(&target);
         return Err(error.into());

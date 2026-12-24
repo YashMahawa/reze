@@ -381,6 +381,9 @@ pub struct NoteView {
     pub text: String,
     pub saved_text: String,
     pub untitled_number: usize,
+    /// What an agent called a note it made, until it has a file: the tab's
+    /// title and the extension Save As suggests.
+    pub agent_name: Option<(String, &'static str)>,
     pub mode: Mode,
     split_available: bool,
     revision: u64,
@@ -623,6 +626,14 @@ pub struct FindState {
 /// Caret toggles before it stops blinking: ten seconds at 530 ms.
 const BLINKS: u32 = 19;
 
+/// `title` as a file name ending in `extension`.
+fn file_name_for(title: &str, extension: &str) -> String {
+    let name: String = title.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '-' } else { c }).collect();
+    let name = name.trim().trim_matches('.');
+    let name = [".md", ".reze"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(name);
+    format!("{}.{extension}", if name.is_empty() { "Untitled" } else { name })
+}
+
 impl NoteView {
     pub fn new(path: Option<PathBuf>, text: String, container: Option<Container>, mode: Mode, palette: Palette, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
@@ -631,6 +642,7 @@ impl NoteView {
             saved_text: text.clone(),
             text,
             untitled_number: 0,
+            agent_name: None,
             mode,
             split_available: true,
             revision: 1,
@@ -871,9 +883,15 @@ impl NoteView {
         match &self.path {
             Some(path) => path.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| crate::i18n::tr("Note").into()),
             // The welcome note is the one that never had a number.
+            None if self.agent_name.is_some() => self.agent_name.as_ref().map(|(title, _)| title.as_str()).unwrap_or_default().into(),
             None if self.untitled_number == 0 && self.container.is_some() => crate::i18n::tr("Welcome").into(),
             None => crate::i18n::tr("Untitled").into(),
         }
+    }
+
+    /// The file name to offer when a note without a file is first saved.
+    pub fn suggested_name(&self) -> String {
+        self.agent_name.as_ref().map_or_else(|| "Untitled.md".into(), |(title, extension)| file_name_for(title, extension))
     }
 
     pub fn dirty(&self) -> bool {
@@ -6311,6 +6329,13 @@ fn a_release_frees_the_panes_nobody_sees() {
 
 fn draft_picture(extension: &str, bytes: &[u8]) -> anyhow::Result<String> {
     smd_portable::asset_data(&format!("assets/draft.{extension}"), bytes)
+}
+
+#[test]
+fn an_agents_title_names_the_file_save_as_offers() {
+    assert_eq!(file_name_for("Week 2: Heaps", "md"), "Week 2- Heaps.md");
+    assert_eq!(file_name_for("../notes.reze", "reze"), "-notes.reze");
+    assert_eq!(file_name_for("...", "md"), "Untitled.md");
 }
 
 #[test]

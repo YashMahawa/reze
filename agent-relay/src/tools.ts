@@ -284,7 +284,7 @@ export function registerTools(server: McpServer, group: Group, deps: RelayTransp
 }
 
 export function buildServer(group: Group = { groupId: "", connectorHash: "", pairingHash: "", devices: new Map() }, deps: RelayTransportDeps = DEFAULT_DEPS): McpServer {
-  const mcp = new McpServer({ name: "super-md-live", version: "0.3.0" });
+  const mcp = new McpServer({ name: "reze-live", version: "0.3.0" });
   registerTools(mcp, group, deps);
   return mcp;
 }

@@ -4,8 +4,8 @@
 //! Add runs the shared agent tools (`reze agent integrations install
 //! --client <key>`, desktop/agent_integrations.py), which merge the Reze
 //! server into the agent's JSON or TOML configuration: other entries are
-//! kept, a different `super-md` entry is left alone, a second Add changes
-//! nothing and the first edit leaves a `.before-super-md` backup. The apps
+//! kept, a different `reze` entry is left alone, a second Add changes
+//! nothing and the first edit leaves a `.before-reze` backup. The apps
 //! only start it off their UI thread and read its JSON answer here, so the
 //! three desktops report the same outcome in the same words.
 
@@ -95,7 +95,7 @@ pub fn add_args(client_key: &str) -> [&str; 4] {
 pub enum AddOutcome {
     /// Written now, or it was already there ("unchanged").
     Added,
-    /// The agent has a different `super-md` server; left as it is.
+    /// The agent has a different `reze` server; left as it is.
     KeptExisting,
     /// The tools reported an error (a short reason, never file contents).
     Failed(String),
@@ -129,7 +129,7 @@ impl AddOutcome {
         match self {
             AddOutcome::Added => Ok(tr("Added Reze to {agent}. Restart it to connect.").replace("{agent}", agent)),
             AddOutcome::KeptExisting => {
-                Err(tr("{agent} already has a different super-md server; it was left as it is.").replace("{agent}", agent))
+                Err(tr("{agent} already has a different reze server; it was left as it is.").replace("{agent}", agent))
             }
             AddOutcome::Failed(error) => {
                 Err(tr("Could not add Reze to {agent}: {error}").replace("{agent}", agent).replace("{error}", error))

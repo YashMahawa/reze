@@ -552,7 +552,7 @@ fn compile_and_encode(world: ExportWorld) -> Result<Vec<u8>> {
         .map_err(|errors| anyhow!("PDF typesetting failed: {}", describe_errors(&world, &errors)))?;
     let warnings = layout_warnings(&document);
     for warning in &warnings {
-        eprintln!("Super MD PDF warning: {warning}");
+        eprintln!("Reze PDF warning: {warning}");
     }
     LAST_EXPORT_WARNINGS.with(|last| *last.borrow_mut() = warnings);
     let pdf = typst_pdf::pdf(&document, &Default::default())

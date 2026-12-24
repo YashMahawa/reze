@@ -674,7 +674,7 @@
  "code": "Code",
  "the {agent} configuration": "die Konfiguration für {agent}",
  "{action}: {keys}. Activate to change.": "{action}: {keys}. Aktivieren zum Ändern.",
- "{agent} already has a different super-md server; it was left as it is.": "{agent} hat bereits einen anderen super-md-Server; er wurde unverändert gelassen.",
+ "{agent} already has a different reze server; it was left as it is.": "{agent} hat bereits einen anderen reze-Server; er wurde unverändert gelassen.",
  "{count} LaTeX issues found": "{count} LaTeX-Probleme gefunden",
  "{count} commands": "{count} Befehle",
  "{count} files": "{count} Dateien",

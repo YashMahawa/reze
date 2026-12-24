@@ -758,12 +758,17 @@ impl Workspace {
     }
 
     /// A new unsaved note holding `text` (an agent's create_document).
+    /// `name` is its title and the extension Save As suggests.
     /// `background` leaves the tab the person is on in front.
-    pub fn agent_new(&mut self, text: &str, background: bool, window: &mut Window, cx: &mut Context<Self>) -> Entity<NoteView> {
+    pub fn agent_new(&mut self, text: &str, name: Option<(String, &'static str)>, background: bool, window: &mut Window, cx: &mut Context<Self>) -> Entity<NoteView> {
         let front = self.tabs.get(self.active).cloned();
         self.new_note(window, cx);
         let view = self.tabs[self.active].clone();
-        view.update(cx, |view, cx| view.replace_text(text, cx));
+        view.update(cx, |view, cx| {
+            view.agent_name = name;
+            view.replace_text(text, cx);
+            cx.notify();
+        });
         if background {
             if let Some(index) = front.and_then(|front| self.tabs.iter().position(|tab| *tab == front)) {
                 self.activate(index, window, cx);
@@ -1158,7 +1163,7 @@ impl Workspace {
         let Some(view) = self.current().cloned() else { return };
         // GTK's `draft_folder`, else Settings › Writing › New note location.
         let directory = view.read(cx).path.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(|| self.folder.clone().filter(|folder| folder.is_dir())).or_else(crate::settings::new_note_folder).unwrap_or_else(|| PathBuf::from("."));
-        let name = view.read(cx).path.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled.md".into());
+        let name = view.read(cx).path.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| view.read(cx).suggested_name());
         let chosen = cx.prompt_for_new_path(&directory, Some(&name));
         cx.spawn_in(window, async move |this, cx| {
             let path = match chosen.await {

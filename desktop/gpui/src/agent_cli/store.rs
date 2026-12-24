@@ -236,7 +236,7 @@ pub fn create_once(path: &Path, data: &[u8]) -> Result<()> {
     }
     file.persist_noclobber(path).map_err(|error| {
         if error.error.kind() == std::io::ErrorKind::AlreadyExists {
-            Error::conflict("A file already exists at this path; creation never overwrites")
+            Error::exists("A file already exists at this path; creation never overwrites")
         } else {
             bad(format!("Could not create the file: {}", error.error))
         }
@@ -730,7 +730,10 @@ impl Store {
             // A standalone .svg opens in browsers: write only inert SVG.
             bytes = smd_portable::inert_svg_bytes(&bytes).ok_or_else(|| bad("This SVG asset is not a self-contained SVG image"))?;
         }
-        create_once(&output, &bytes).map_err(|_| Error::conflict("Extraction never overwrites an existing file"))?;
+        create_once(&output, &bytes).map_err(|error| match error.kind {
+            "FileExists" => Error::exists("Extraction never overwrites an existing file"),
+            _ => error,
+        })?;
         Ok(json!({"path": self.display(&output), "asset": name, "bytes": bytes.len(), "sha256": digest(&bytes), "extracted": true}))
     }
 

@@ -100,6 +100,10 @@ impl Error {
     pub fn conflict(message: impl Into<String>) -> Self {
         Self::kind("RevisionConflict", message)
     }
+    /// A new file is never written over one that is there.
+    pub fn exists(message: impl Into<String>) -> Self {
+        Self::kind("FileExists", message)
+    }
     pub fn usage(message: impl Into<String>) -> Self {
         Self::kind("UsageError", message)
     }

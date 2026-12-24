@@ -67,7 +67,7 @@ fn publish(directory: &std::path::Path, port: u16) -> Result<(PathBuf, String), 
     let app = match std::env::consts::OS {
         "macos" => "reze-macos",
         "windows" => "reze-windows",
-        _ => "super-md-gtk",
+        _ => "reze-linux",
     };
     let record = json!({
         "version": 1,
@@ -329,6 +329,11 @@ pub trait Tab {
     fn capture(&self, width: u32, jpeg: bool) -> Result<Capture, String>;
     fn activate(&self);
     fn save(&self) -> bool;
+    /// Save As: write the note to `path`, an empty file made for it, and
+    /// move the tab there. Returns the words as saved.
+    fn save_as(&self, _path: &std::path::Path) -> Result<String, String> {
+        Err("Save As is not available in this edition".into())
+    }
     fn apply(&self, source: &str, repairs: &[&Repair]) -> Result<(String, usize), String> {
         let mut after = source.to_owned();
         let mut applied = 0;
@@ -525,11 +530,20 @@ pub fn dispatch(payload: &Value, tabs: Vec<impl Tab>) -> Result<Value, String> {
             if path.is_none() {
                 return Err("This note has never been saved, so it has no file yet; ask the person to save it, or create the file with document_action create and open it".into());
             }
-            let other_name = payload["filename"].as_str().is_some_and(|name| !name.is_empty());
-            let other_format = payload["format"].as_str()
-                .is_some_and(|format| (format == "md") != (note.format == "markdown"));
+            let file = path.as_deref().expect("checked above");
+            let name = payload["filename"].as_str().filter(|name| !name.is_empty());
+            let portable = payload["format"].as_str().map(|format| format != "md");
+            let other_name = name.is_some_and(|name| file.file_name().is_none_or(|own| own != name));
+            let other_format = portable.is_some_and(|portable| portable == (note.format == "markdown"));
             if payload["saveAs"] == true || other_name || other_format {
-                return Err("save_document saves a note to its own file; for a copy under another name or format use document_action export".into());
+                let copy = claim_copy(file, name, portable)?;
+                let saved = tab.save_as(&copy).inspect_err(|_| {
+                    let _ = std::fs::remove_file(&copy);
+                })?;
+                let new = copy.display().to_string();
+                return Ok(merge(json!({ "saving": true, "saved": true, "pathChanged": true,
+                    "oldPath": file.display().to_string(), "newPath": new, "path": new,
+                    "revision": revision(&saved) })));
             }
             if !tab.save() {
                 return Err("Could not save the note; its file may have changed on disk or be read-only".into());
@@ -538,6 +552,44 @@ pub fn dispatch(payload: &Value, tabs: Vec<impl Tab>) -> Result<Value, String> {
         }
         _ => Err("This operation is not available in this edition yet".into()),
     }
+}
+
+/// A new empty file beside `file` for Save As: `name` (or the note's own),
+/// numbered when taken, so nothing is ever overwritten. `portable` is the
+/// format asked for, if one was.
+fn claim_copy(file: &std::path::Path, name: Option<&str>, portable: Option<bool>) -> Result<std::path::PathBuf, String> {
+    use std::path::Path;
+    let folder = file.parent().ok_or("This note has no folder")?;
+    let given = Path::new(name.unwrap_or(""));
+    if let Some(name) = name {
+        if name.starts_with('.') || name.contains(['/', '\\', ':', '\0']) {
+            return Err("filename must be a plain file name".into());
+        }
+    }
+    let extension = |path: &Path| path.extension().map(|e| e.to_string_lossy().into_owned());
+    let is_portable = |ext: &str| ["reze", "smd", "fmd"].iter().any(|known| ext.eq_ignore_ascii_case(known));
+    let extension = match (extension(given), portable) {
+        (Some(_), _) if !note_path(given) => {
+            return Err("filename must name a note (.md, .markdown, .smd, .reze, .fmd, .txt)".into())
+        }
+        (Some(ext), Some(portable)) if portable != is_portable(&ext) => {
+            return Err("filename and format disagree".into())
+        }
+        (Some(ext), _) => ext,
+        (None, Some(true)) => "reze".into(),
+        (None, Some(false)) => "md".into(),
+        (None, None) => extension(file).unwrap_or_else(|| "md".into()),
+    };
+    let stem = name.map_or(file, |_| given).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    for n in 1..100 {
+        let copy = folder.join(if n == 1 { format!("{stem}.{extension}") } else { format!("{stem}-{n}.{extension}") });
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&copy) {
+            Ok(_) => return Ok(copy),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(format!("Could not create the copy: {error}")),
+        }
+    }
+    Err("Too many copies of this name already; pass another filename".into())
 }
 
 pub fn note_path(path: &std::path::Path) -> bool {

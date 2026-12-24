@@ -59,14 +59,14 @@ pub fn config_text(client: Client) -> Option<String> {
     let path = exe.to_str()?;
     Some(match client {
         Client::ClaudeCode => format!(
-            "claude mcp add --scope user super-md -- {} --live-mcp",
+            "claude mcp add --scope user reze -- {} --live-mcp",
             shell_quote(path)
         ),
         Client::Codex => format!(
-            "[mcp_servers.super-md]\ncommand = {}\nargs = [\"--live-mcp\"]\n",
+            "[mcp_servers.reze]\ncommand = {}\nargs = [\"--live-mcp\"]\n",
             toml_string(path)
         ),
-        _ => pretty(json!({"mcpServers":{"super-md":{"command":path,"args":["--live-mcp"]}}})),
+        _ => pretty(json!({"mcpServers":{"reze":{"command":path,"args":["--live-mcp"]}}})),
     })
 }
 
@@ -116,28 +116,56 @@ pub fn export_skill(to: &Path) -> Result<(), String> {
     })
 }
 
+/// The server's name in an agent's settings, and the one before the rename.
+pub(crate) const SERVER: &str = "reze";
+pub(crate) const OLD_SERVER: &str = "super-md";
+
+/// Whether these are arguments Reze writes, so the entry is its own.
+pub(crate) fn our_args<'a>(args: impl IntoIterator<Item = &'a str>) -> bool {
+    let args: Vec<&str> = args.into_iter().collect();
+    args == ["--live-mcp"] || args.starts_with(&["agent", "mcp"])
+}
+
+/// The blocks `reze agent integrations` marks as its own in Codex's
+/// settings, under either name.
+pub(crate) fn managed_blocks() -> regex::Regex {
+    regex::Regex::new(r"(?s)# >>> (?:reze|super-md) \(managed by .*?# <<< (?:reze|super-md)\n?").expect("fixed")
+}
+
+/// Remove `name` from a TOML server table if Reze wrote it.
+pub(crate) fn drop_our_table(doc: &mut toml_edit::DocumentMut, name: &str) -> bool {
+    let Some(servers) = doc.get_mut("mcp_servers").and_then(toml_edit::Item::as_table_like_mut) else { return false };
+    let ours = servers.get(name)
+        .and_then(|server| server.as_table_like()?.get("args")?.as_array())
+        .is_some_and(|args| our_args(args.iter().filter_map(toml_edit::Value::as_str)));
+    ours && servers.remove(name).is_some()
+}
+
 /// Parse before writing. Never replace an existing integration, including
-/// one installed by another edition of Reze.
+/// one installed by another edition of Reze; one under the old name that
+/// Reze wrote is renamed.
 fn insert_server(client: Client, old: &str, exe: &str) -> Result<Option<String>, &'static str> {
     if client == Client::Codex {
-        let mut doc = old
-            .parse::<toml_edit::DocumentMut>()
-            .map_err(|_| "Invalid TOML")?;
+        let parse = |text: &str| text.parse::<toml_edit::DocumentMut>().map_err(|_| "Invalid TOML");
+        let present = parse(old)?.get("mcp_servers").and_then(toml_edit::Item::as_table_like)
+            .is_some_and(|servers| servers.contains_key(SERVER));
+        if present {
+            return Ok(None);
+        }
+        let mut doc = parse(&managed_blocks().replace_all(old, ""))?;
+        drop_our_table(&mut doc, OLD_SERVER);
         if !doc.contains_key("mcp_servers") {
             doc["mcp_servers"] = toml_edit::Item::Table(toml_edit::Table::new());
         }
         let servers = doc["mcp_servers"]
             .as_table_like_mut()
             .ok_or("Invalid mcp_servers table")?;
-        if servers.contains_key("super-md") {
-            return Ok(None);
-        }
         let mut table = toml_edit::Table::new();
         table["command"] = toml_edit::value(exe);
         let mut args = toml_edit::Array::new();
         args.push("--live-mcp");
         table["args"] = toml_edit::value(args);
-        servers.insert("super-md", toml_edit::Item::Table(table));
+        servers.insert(SERVER, toml_edit::Item::Table(table));
         return Ok(Some(doc.to_string()));
     }
     let mut doc: serde_json::Value = if old.trim().is_empty() {
@@ -152,11 +180,16 @@ fn insert_server(client: Client, old: &str, exe: &str) -> Result<Option<String>,
         .or_insert_with(|| json!({}))
         .as_object_mut()
         .ok_or("Invalid mcpServers")?;
-    if servers.contains_key("super-md") {
+    if servers.contains_key(SERVER) {
         return Ok(None);
     }
+    let renamed = servers.get(OLD_SERVER).and_then(|server| server["args"].as_array())
+        .is_some_and(|args| our_args(args.iter().filter_map(serde_json::Value::as_str)));
+    if renamed {
+        servers.shift_remove(OLD_SERVER);
+    }
     servers.insert(
-        "super-md".into(),
+        SERVER.into(),
         json!({"command":exe,"args":["--live-mcp"]}),
     );
     Ok(Some(pretty(doc) + "\n"))
@@ -184,7 +217,7 @@ fn install_config(path: &Path, client: Client, exe: &str) -> anyhow::Result<()> 
     let Some(next) =
         insert_server(client, old.as_deref().unwrap_or(""), exe).map_err(anyhow::Error::msg)?
     else {
-        anyhow::bail!("An entry for super-md already exists. It was left unchanged.");
+        anyhow::bail!("An entry for reze already exists. It was left unchanged.");
     };
     if old.is_some() {
         backup_once(path)?;
@@ -208,9 +241,14 @@ fn install_config(path: &Path, client: Client, exe: &str) -> anyhow::Result<()> 
 /// `agent_integrations.py` uses.
 pub(crate) fn backup_once(path: &Path) -> std::io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(".before-super-md");
+    let older = path.with_file_name({
+        let mut older = name.clone();
+        older.push(".before-super-md");
+        older
+    });
+    name.push(".before-reze");
     let backup = path.with_file_name(name);
-    if path.is_file() && !backup.exists() {
+    if path.is_file() && !backup.exists() && !older.exists() {
         fs::copy(path, backup)?;
     }
     Ok(())
@@ -512,7 +550,7 @@ fn installing_local_mcp_preserves_other_entries_and_refuses_conflicts() {
         install_config(&path, client, "/Reze Test/Reze").unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("other") && text.contains("--live-mcp"));
-        let backup = dir.path().join(format!("{name}.before-super-md"));
+        let backup = dir.path().join(format!("{name}.before-reze"));
         assert_eq!(fs::read_to_string(backup).unwrap(), original, "the file as it was");
         assert!(install_config(&path, client, "replacement").is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
@@ -538,4 +576,23 @@ fn a_recorded_skill_copy_is_refreshed_and_keeps_preferences() {
     assert_eq!(noted["clients"]["codex"]["skillHash"], skill_hash());
     assert_eq!(noted["clients"]["codex"]["launcher"], "/r");
     assert_eq!(fs::read_dir(dir.path().join("skills")).unwrap().count(), 1, "nothing left beside it");
+}
+
+#[test]
+fn add_renames_the_old_entry_and_leaves_other_peoples() {
+    let json = r#"{"mcpServers":{"super-md":{"command":"/old","args":["agent","mcp"]},"other":{"command":"o"}}}"#;
+    let next = insert_server(Client::Cursor, json, "/new/reze").unwrap().unwrap();
+    assert!(next.contains("\"reze\"") && !next.contains("super-md") && next.contains("\"other\""), "{next}");
+    let theirs = r#"{"mcpServers":{"super-md":{"command":"mine","args":["serve"]}}}"#;
+    let next = insert_server(Client::Cursor, theirs, "/new/reze").unwrap().unwrap();
+    assert!(next.contains("\"super-md\"") && next.contains("\"reze\""), "{next}");
+    for toml in [
+        "# keep\nmodel = 'x'\n\n# >>> super-md (managed by Super MD)\n[mcp_servers.super-md]\ncommand = 'a'\nargs = ['agent', 'mcp']\n# <<< super-md\n",
+        "model = 'x'\n\n[mcp_servers.super-md]\ncommand = 'a'\nargs = ['--live-mcp']\n",
+    ] {
+        let next = insert_server(Client::Codex, toml, "/new/reze").unwrap().unwrap();
+        assert!(next.contains("[mcp_servers.reze]") && next.contains("model"), "{next}");
+        assert!(!next.contains("super-md"), "{next}");
+        assert_eq!(insert_server(Client::Codex, &next, "/new/reze").unwrap(), None);
+    }
 }
