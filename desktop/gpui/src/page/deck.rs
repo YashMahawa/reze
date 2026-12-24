@@ -413,7 +413,8 @@ pub fn plan_deck(steps: &[&Page], room: Room, window: &mut Window) -> DeckPlan {
         let Some(above) = try_plan(&pages, scale, room, false, window) else { break };
         match beside {
             Some(beside) if beside.fits => {
-                let close = beside.plan.figure >= above.plan.figure * 0.8 && (room.presenting || beside.height <= above.height);
+                // A slide keeps Android's arrangement, at some cost in size.
+                let close = beside.plan.figure >= above.plan.figure * if room.presenting { 0.6 } else { 0.8 } && (room.presenting || beside.height <= above.height);
                 return if close || !above.fits { beside.plan } else { above.plan };
             }
             beside => {
@@ -670,6 +671,12 @@ mod tests {
             assert!(!plan(1100, (1808.0, 904.0)).side);
             // No room for two columns.
             assert!(!plan(480, (640.0, 904.0)).side);
+            // On a slide too, where a tree has more room above its words.
+            for wide in [480, 900] {
+                let pages = steps(&trees(wide), 1.0, true);
+                let slide = plan_deck(&pages.iter().collect::<Vec<_>>(), Room { pane: (1920.0, 1080.0), column: 1766.0, presenting: true }, window);
+                assert!(slide.side, "{wide}: {slide:?}");
+            }
         });
     }
 
