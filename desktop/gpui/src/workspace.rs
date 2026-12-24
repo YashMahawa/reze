@@ -2473,6 +2473,10 @@ impl Workspace {
                 )
                 .child(crate::chrome::icon_button("study-save", "FloppyDisk", crate::i18n::tr("Save note"), &p, crate::chrome::act(cx, |this: &mut Self, window, cx| this.save(window, cx))))
                 .child(crate::chrome::icon_button("study-export", "Export", crate::i18n::tr("Export note"), &p, crate::chrome::act(cx, |this: &mut Self, window, cx| this.open_export(false, window, cx))))
+                .child(crate::chrome::icon_button("study-settings", "GearSix", crate::i18n::tr("Settings"), &p, crate::chrome::act(cx, |this: &mut Self, _, cx| {
+                    this.settings_open = true;
+                    cx.notify();
+                })))
                 .child(crate::chrome::icon_button("study-exit", "FullscreenExit", crate::i18n::tr("Exit fullscreen (Esc · F11)"), &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen()))
                 .child(crate::chrome::icon_button(
                     "study-lock", if locked { "Lock" } else { "LockOpen" },
