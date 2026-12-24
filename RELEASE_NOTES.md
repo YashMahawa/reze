@@ -12,6 +12,9 @@
 - **New code blocks.** A quiet Run and Copy pair in the theme's colours, output in its own card, and a header you can tap anywhere to fold.
 - **Links like Obsidian.** `[[Note#Heading#Subheading]]`, `![[Note]]` embeds, and every front matter property shown.
 - **Easier to read.** Larger interface text, search that also marks words in diagrams and step cards, and a fullscreen sidebar that no longer covers the page.
+- **A new first note.** "The Paper Boat" shows what a note can do, with its own art, and works offline.
+- **Python plots** follow the theme (or keep their own colours) and open in a viewer with zoom. On Android, output has its own card and newly installed libraries import straight away.
+- **Fixes.** Diagram labels read in light themes, diagrams and answer boxes are easier to see and open, custom accent colours stay true in dark mode, phones with muted system palettes get their own hue, and PDF headings and lists have more room.
 
 ## Downloads
 
