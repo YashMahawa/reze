@@ -1345,10 +1345,14 @@ impl NoteView {
         }
         let selected = !menu.selection.trim().is_empty();
         let mut clipboard: Vec<(SharedString, String, bool, Option<Run>)> = Vec::new();
-        if editable {
-            clipboard.push(("ctx-cut".into(), tr("Cut").into(), false, selected.then(|| -> Run { Box::new(|view, window, cx| view.cut(&Cut, window, cx)) })));
+        // With nothing selected there is nothing to cut or copy: no dead rows
+        // beside the block's own copies.
+        if editable && selected {
+            clipboard.push(("ctx-cut".into(), tr("Cut").into(), false, Some(Box::new(|view, window, cx| view.cut(&Cut, window, cx)))));
         }
-        clipboard.push(("ctx-copy".into(), tr("Copy").into(), false, selected.then(|| -> Run { Box::new(|view, window, cx| view.copy(&Copy, window, cx)) })));
+        if selected {
+            clipboard.push(("ctx-copy".into(), tr("Copy").into(), false, Some(Box::new(|view, window, cx| view.copy(&Copy, window, cx)))));
+        }
         if editable {
             clipboard.push(("ctx-paste".into(), tr("Paste").into(), false, Some(Box::new(|view, window, cx| view.paste(&Paste, window, cx)))));
             clipboard.push(("ctx-paste-plain".into(), tr("Paste as plain text").into(), false, Some(Box::new(|view, _, cx| view.paste_plain(cx)))));
@@ -1388,7 +1392,7 @@ impl NoteView {
         }
         sections.push(note);
         if menu.tools {
-            sections.retain(|rows| rows.iter().any(|(id, ..)| id.to_string().starts_with("ctx-table") || id.to_string().starts_with("ctx-step")));
+            sections.retain(|rows| rows.iter().any(|(id, ..)| id.to_string().starts_with("ctx-table") || id.to_string().starts_with("ctx-copy-") || id.to_string().starts_with("ctx-step")));
         }
 
         let mut groups: Vec<Vec<gpui::AnyElement>> = Vec::new();
@@ -5732,7 +5736,7 @@ fn menu_icon(row: &str) -> Option<&'static str> {
         "ctx-spell-learn" => "Dictionary",
         "ctx-table" => "Table",
         "ctx-table-image" | "ctx-latex-image" | "ctx-insert" => "Image",
-        "ctx-code" => "ContentCopy",
+        "ctx-code" => "CodeBlock",
         "ctx-latex" => "MathOperations",
         "ctx-open-link" => "OpenLink",
         "ctx-copy-link" => "Link",
@@ -5751,13 +5755,19 @@ fn menu_icon(row: &str) -> Option<&'static str> {
         _ if row.starts_with("ctx-spell-none") => return None,
         _ if row.starts_with("ctx-spell-") => "Spell",
         _ if row.starts_with("ctx-step-") => "Step",
-        _ if row.starts_with("ctx-copy-") => "ContentCopy",
+        "ctx-copy-Source" => "CodeBlock",
+        "ctx-copy-Svg" => "Polyline",
+        _ if row.starts_with("ctx-copy-") => "Image",
         _ => return None,
     })
 }
 
 #[test]
 fn every_menu_row_has_an_icon() {
+    let copies = [menu_icon("ctx-copy-Source"), menu_icon("ctx-copy-Svg"), menu_icon("ctx-copy-Png"), menu_icon("ctx-copy")];
+    for (at, icon) in copies.iter().enumerate() {
+        assert!(icon.is_some() && !copies[at + 1..].contains(icon), "each copy row has its own icon");
+    }
     for row in ["ctx-copy", "ctx-reload", "ctx-spell-0", "ctx-step-3", "ctx-copy-Png", "ctx-chatgpt"] {
         assert!(menu_icon(row).is_some(), "{row}");
     }
