@@ -4,6 +4,7 @@
 //! through `schedule`, where `request` answers from the open tabs.
 
 use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -85,7 +86,7 @@ pub fn install(cx: &mut App) {
         translate: crate::i18n::tr_dynamic,
         load: settings_load,
         save: settings_save,
-        request: |payload| agent_bridge::dispatch(payload, tabs()),
+        request,
     });
 }
 
@@ -124,6 +125,115 @@ pub fn access_switched(on: bool) -> Result<(), String> {
         return Err(error.to_string());
     }
     Ok(())
+}
+
+/// The bridge's requests: opening, creating and closing notes are the
+/// window's business; the rest is one tab's.
+fn request(payload: &Value) -> Result<Value, String> {
+    let action = payload["action"].as_str().unwrap_or_default();
+    let tab_id = payload["tabId"].as_str().unwrap_or_default();
+    let background = payload["background"] == true;
+    match action {
+        "create_document" => {
+            let text = payload["content"].as_str().ok_or("content must be text")?;
+            front(|workspace, window, cx| {
+                let view = workspace.agent_new(text, background, window, cx);
+                Ok(opened(cx.entity().entity_id().as_u64(), view.entity_id().as_u64(), &view.read(cx).text, None))
+            })
+        }
+        "open_document" if tab_id.is_empty() => {
+            let name = payload["filename"].as_str().unwrap_or_default();
+            front(|workspace, window, cx| {
+                let path = find_note(name, workspace.folder_path())?;
+                let previous = workspace.tab_views().get(workspace.active_index()).cloned();
+                workspace.open_path(&path, window, cx);
+                let view = workspace.tab_views().iter().find(|tab| tab.read(cx).path.as_deref() == Some(path.as_path()))
+                    .or_else(|| workspace.tab_views().get(workspace.active_index()))
+                    .filter(|tab| tab.read(cx).path.is_some())
+                    .cloned().ok_or("Reze could not open this note")?;
+                if background {
+                    if let Some(index) = previous.and_then(|front| workspace.tab_views().iter().position(|tab| *tab == front)) {
+                        workspace.show_tab(index, window, cx);
+                    }
+                }
+                let view_ref = view.read(cx);
+                Ok(opened(cx.entity().entity_id().as_u64(), view.entity_id().as_u64(), &view_ref.text, view_ref.path.as_deref()))
+            })
+        }
+        "close_document" => close(payload),
+        _ => agent_bridge::dispatch(payload, tabs()),
+    }
+}
+
+fn opened(window: u64, view: u64, text: &str, path: Option<&Path>) -> Value {
+    json!({"tabId": format!("t{view}"), "windowId": format!("w{window}"), "revision": agent_bridge::revision(text),
+        "path": path.map(|path| path.display().to_string()).unwrap_or_default(), "saved": path.is_some(), "opened": true})
+}
+
+/// Run `f` on the front window's workspace.
+fn front<R>(f: impl FnOnce(&mut Workspace, &mut gpui::Window, &mut gpui::Context<Workspace>) -> Result<R, String>) -> Result<R, String> {
+    let windows = workspaces();
+    with_app(|cx| {
+        let active = cx.active_window();
+        let (workspace, handle) = windows.iter().find(|(_, handle)| Some(*handle) == active)
+            .or_else(|| windows.iter().rev().find(|(workspace, _)| workspace.upgrade().is_some()))
+            .and_then(|(workspace, handle)| Some((workspace.upgrade()?, *handle)))
+            .ok_or("No Reze window is open")?;
+        handle.update(cx, |_, window, cx| workspace.update(cx, |workspace, cx| f(workspace, window, cx)))
+            .map_err(|_| "No Reze window is open".to_owned())?
+    })
+    .unwrap_or_else(|| Err("No Reze window is open".into()))
+}
+
+/// The note `name` means: a full path, or a file name in the open folder or
+/// among recent notes.
+fn find_note(name: &str, folder: Option<PathBuf>) -> Result<PathBuf, String> {
+    let given = PathBuf::from(name);
+    let mut found: Vec<PathBuf> = if given.is_absolute() {
+        vec![given]
+    } else {
+        folder.map(|folder| folder.join(name)).into_iter()
+            .chain(crate::recent::list().into_iter().filter(|path| path.file_name().is_some_and(|file| file == name)))
+            .collect()
+    };
+    found.retain(|path| path.is_file() && agent_bridge::note_path(path));
+    found.dedup();
+    match found.len() {
+        1 => Ok(found.remove(0)),
+        0 => Err(format!("No note named {name:?} in the open folder or recent notes")),
+        _ => Err(format!("Several notes are named {name:?}; give the server --root and the full path")),
+    }
+}
+
+fn close(payload: &Value) -> Result<Value, String> {
+    let id = payload["tabId"].as_str().unwrap_or_default();
+    let window_id = payload["windowId"].as_str();
+    let tab = tabs().into_iter().find(|tab| tab.id == id && window_id.is_none_or(|window| window == tab.window_id))
+        .ok_or("The requested live tab is no longer open")?;
+    let note = agent_bridge::Tab::note(&tab);
+    let revision = agent_bridge::revision(&note.source);
+    if payload["expectedRevision"].as_str() != Some(revision.as_str()) {
+        return Err("Revision conflict: the note changed; read it again before closing".into());
+    }
+    // An empty Untitled holds nothing to lose.
+    let holds_words = note.dirty && (note.path.is_some() || !note.source.trim().is_empty());
+    if holds_words && payload["discardChanges"] != true {
+        return Err("This note has unsaved changes; save it first, or pass discard_changes to lose them".into());
+    }
+    let closed = with_app(|cx| {
+        tab.window.update(cx, |_, window, cx| {
+            tab.workspace.update(cx, |workspace, cx| {
+                workspace.tab_views().iter().position(|view| *view == tab.view)
+                    .is_some_and(|index| workspace.agent_close(index, window, cx))
+            })
+        })
+        .unwrap_or(false)
+    })
+    .unwrap_or(false);
+    if !closed {
+        return Err("Reze is waiting for the person to answer about this tab; try again afterwards".into());
+    }
+    Ok(json!({"tabId": id, "windowId": tab.window_id, "closed": true}))
 }
 
 struct Tab {

@@ -755,6 +755,32 @@ impl Workspace {
         self.active
     }
 
+    /// A new unsaved note holding `text` (an agent's create_document).
+    /// `background` leaves the tab the person is on in front.
+    pub fn agent_new(&mut self, text: &str, background: bool, window: &mut Window, cx: &mut Context<Self>) -> Entity<NoteView> {
+        let front = self.tabs.get(self.active).cloned();
+        self.new_note(window, cx);
+        let view = self.tabs[self.active].clone();
+        view.update(cx, |view, cx| view.replace_text(text, cx));
+        if background {
+            if let Some(index) = front.and_then(|front| self.tabs.iter().position(|tab| *tab == front)) {
+                self.activate(index, window, cx);
+            }
+        }
+        view
+    }
+
+    /// An agent's close; the caller has seen to unsaved words. False while
+    /// the person is being asked about a tab or this one is being exported.
+    pub fn agent_close(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(view) = self.tabs.get(index) else { return false };
+        if self.close_prompt.is_some() || self.exporting.as_ref().is_some_and(|(_, _, tab)| tab == view) {
+            return false;
+        }
+        self.remove_tab(index, window, cx);
+        true
+    }
+
     /// Bring tab `index` forward (an agent's activate_tab).
     pub fn show_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.activate(index, window, cx);

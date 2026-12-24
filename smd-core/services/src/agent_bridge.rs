@@ -522,7 +522,19 @@ pub fn dispatch(payload: &Value, tabs: Vec<impl Tab>) -> Result<Value, String> {
         "save_document" => {
             editable()?;
             check_revision()?;
-            Ok(merge(json!({ "saving": tab.save() })))
+            if path.is_none() {
+                return Err("This note has never been saved, so it has no file yet; ask the person to save it, or create the file with document_action create and open it".into());
+            }
+            let other_name = payload["filename"].as_str().is_some_and(|name| !name.is_empty());
+            let other_format = payload["format"].as_str()
+                .is_some_and(|format| (format == "md") != (note.format == "markdown"));
+            if payload["saveAs"] == true || other_name || other_format {
+                return Err("save_document saves a note to its own file; for a copy under another name or format use document_action export".into());
+            }
+            if !tab.save() {
+                return Err("Could not save the note; its file may have changed on disk or be read-only".into());
+            }
+            Ok(merge(json!({ "saving": true, "saved": true })))
         }
         _ => Err("This operation is not available in this edition yet".into()),
     }
