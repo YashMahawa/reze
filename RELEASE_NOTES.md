@@ -34,6 +34,6 @@ Reze 1.0.0 replaces the separate Linux (GTK), Windows (Win32) and macOS (AppKit)
 
 - The new design is not yet checked on every screen: expect rough edges in places, at unusual display scales, in narrow windows, and on Windows and macOS.
 - Screen reader support in the new desktop app has not been verified.
-- macOS is ad-hoc signed and not notarized (on first open, click Done on the warning, then use System Settings → Privacy & Security → Open Anyway).
+- macOS is ad-hoc signed and not notarized. Drag it to Applications and open it; on the warning click **Done** (not Move to Bin), then use System Settings → Privacy & Security → **Open Anyway**.
 - Windows builds are not code-signed, so SmartScreen may ask you to confirm.
 - Linux needs a Vulkan or GL driver.
