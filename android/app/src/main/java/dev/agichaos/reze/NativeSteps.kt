@@ -54,7 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -89,12 +91,11 @@ internal fun ReadStepFence(source: String, context: ReadContext, fallback: @Comp
     }
 }
 
-/** [text] with Find's matches tinted. */
-private fun tinted(text: String, context: ReadContext) = androidx.compose.ui.text.buildAnnotatedString {
-    append(text)
-    if (context.highlight.isNotEmpty()) findMatches(text, findPattern(context.highlight)).forEach {
-        addStyle(androidx.compose.ui.text.SpanStyle(background = context.highlightColor), it.first, it.last + 1)
-    }
+/** What Find marks in [content] is in the deck's step [index]. */
+@Composable
+private fun InStep(index: Int, content: @Composable () -> Unit) {
+    val place = LocalFindPlace.current
+    androidx.compose.runtime.CompositionLocalProvider(LocalFindPlace provides remember(place, index) { place?.let { FindPlace(it.page, it.row, index) } }, content)
 }
 
 /** A deck as it stands in the page, for Live to lay over its source. */
@@ -159,7 +160,9 @@ private fun LandscapeStep(step: DeckStep, context: ReadContext, width: androidx.
 @Composable
 private fun TallestStep(room: Float, steps: @Composable () -> Unit, pager: @Composable () -> Unit) {
     // Unseen text must not join a selection.
-    val unseen: @Composable () -> Unit = { androidx.compose.foundation.text.selection.DisableSelection { steps() } }
+    val unseen: @Composable () -> Unit = { androidx.compose.foundation.text.selection.DisableSelection {
+        androidx.compose.runtime.CompositionLocalProvider(LocalFindPlace provides null) { steps() }
+    } }
     androidx.compose.ui.layout.Layout(listOf(unseen, pager)) { (measured, shown), constraints ->
         val natural = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth)
         val height = (measured.maxOfOrNull { it.measure(natural).height } ?: 0).coerceIn(1, room.toInt().coerceAtLeast(1))
@@ -213,7 +216,13 @@ private fun StepDeckContent(
 ) {
     val presenting = onClose != null
     val context = if (presenting) readContext else remember(readContext) { readContext.copy(onCard = true) }
-    val pager = rememberPagerState(initialPage = initialPage) { deck.steps.size }
+    // The step a card shows is kept with the note's folds: scrolled away, in Live or turned round, it comes back at it.
+    val turned = remember(deck) { "steps/${deck.title}/${deck.hashCode()}" }
+    val pager = rememberPagerState(initialPage = (if (presenting) initialPage else context.folds[turned] ?: initialPage).coerceIn(deck.steps.indices)) { deck.steps.size }
+    if (!presenting) {
+        LaunchedEffect(pager, turned) { snapshotFlow { context.folds[turned] }.collect { if (it != null && it in deck.steps.indices && it != pager.settledPage && !pager.isScrollInProgress) pager.scrollToPage(it) } }
+        LaunchedEffect(pager, turned) { snapshotFlow { pager.settledPage }.drop(1).collect { context.folds[turned] = it } }
+    }
     val wanted = LocalFindStep.current?.takeIf { !presenting && it.deck == source }
     LaunchedEffect(wanted) {
         if (wanted != null && wanted.step in deck.steps.indices) if (motion) pager.animateScrollToPage(wanted.step) else pager.scrollToPage(wanted.step)
@@ -254,7 +263,8 @@ private fun StepDeckContent(
                 Text(stringResource(R.string.step_label, index + 1).toUpperCase(LocaleList.current),
                     style = MaterialTheme.typography.labelMedium, color = colors.primary,
                     letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp))
-                if (step.label.isNotBlank()) Text(remember(step.label, context.highlight, context.highlightColor) { tinted(step.label, context) }, Modifier.semantics { heading() }.padding(top = 2.dp, bottom = 8.dp),
+                val (found, marks) = rememberFoundText(step.label, context)
+                if (step.label.isNotBlank()) Text(step.label, Modifier.semantics { heading() }.padding(top = 2.dp, bottom = 8.dp).findMarks(marks, context), onTextLayout = { found.layout = it },
                     style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
             }
             if (landscape) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -265,9 +275,9 @@ private fun StepDeckContent(
                     deck.steps.forEachIndexed { index, step -> Box { LandscapeStep(step, context, width, room) { stepHeading(index) } } }
                 }) {
                     HorizontalPager(state = pager, beyondViewportPageCount = 0, verticalAlignment = Alignment.CenterVertically) { index ->
-                        Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        InStep(index) { Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                             LandscapeStep(deck.steps[index], context, width, room) { stepHeading(index) }
-                        }
+                        } }
                     }
                 }
             } else HorizontalPager(
@@ -300,12 +310,12 @@ private fun StepDeckContent(
                         val pictures = remember(context, room) { context.copy(pictureMaxHeight = room * 0.6f) }
                         stepHeading(index); ReadStepMarkdown(step.body, pictures)
                     }
-                } else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+                } else InStep(index) { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                     // On the card the picture leaves room for its heading and buttons.
                     val tallest = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
                     val pictures = remember(context, tallest) { context.copy(pictureMaxHeight = minOf(context.pictureMaxHeight * 0.65f, tallest)) }
                     stepHeading(index); ReadStepMarkdown(step.body, pictures)
-                }
+                } }
             }
             fun navigate(page: Int) {
                 scope.launch { if (motion) pager.animateScrollToPage(page) else pager.scrollToPage(page) }

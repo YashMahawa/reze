@@ -700,6 +700,15 @@ internal open class NativeSourceEditor(
         val end = maxOf(selectionStart, selectionEnd).coerceIn(start, editable.length)
         val plain = item.text?.toString() ?: item.coerceToText(context)?.toString() ?: return false
         val before = editable.substring(maxOf(0, start - 16_384), start)
+        // An SVG copied as text goes in as a picture, except in code.
+        if (onPasteImage != null && isSvgText(plain) && !MarkdownEditing.inCode(before)) {
+            val picture = runCatching {
+                val file = java.io.File(context.cacheDir, "share/pictures").apply { mkdirs() }.resolve("picture.svg")
+                file.writeText(plain.trimStart('\uFEFF').trim())
+                androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", file)
+            }.getOrNull()
+            if (picture != null) { onPasteImage?.invoke(picture, "image/svg+xml"); return true }
+        }
         val selected = editable.substring(start, end)
         val insert = MarkdownEditing.paste(plain, selected, before, youtubeCards)
             ?: item.htmlText?.takeIf { !MarkdownEditing.inCode(before) }?.let { MarkdownEditing.htmlToMarkdown(it) }
@@ -1358,3 +1367,8 @@ internal const val PATCH_LIMIT = 4_000
 /** Han, kana, Hangul, CJK punctuation and full-width forms. */
 internal fun isCjk(c: Char): Boolean = c.code in 0x3000..0x9FFF || c.code in 0xAC00..0xD7AF ||
     c.code in 0xF900..0xFAFF || c.code in 0xFF00..0xFFEF
+
+/** Whether [text] is one whole SVG document (as the desktop's `is_svg`). */
+internal fun isSvgText(text: String): Boolean = text.trimStart('\uFEFF').trim().let {
+    (it.startsWith("<svg") || it.startsWith("<?xml")) && "<svg" in it && it.endsWith("</svg>")
+}

@@ -51,24 +51,35 @@ internal fun fenceSvg(language: String, source: String): String? = when (languag
 
 /** The rows (and steps) of a page that hold [pattern], as they read: a drawing by its words, not its source. */
 internal suspend fun findHits(items: List<ReadItem>, pattern: FindPattern, query: String, openAsset: (String) -> ReaderAssetSource?): List<FindHit> = withContext(Dispatchers.Default) {
-    fun count(item: ReadItem): Int {
-        val block = (item as? ReadItem.Single)?.block
-        if (block?.kind == "code") {
-            val language = fenceLanguage(block.language)
-            val svg = fenceSvg(language, block.plainText)
-            if (svg != null) return wordsInDrawing(svg, query).size
+    fun picture(run: NativeReadRun): Int {
+        val words = run.target?.takeIf { run.link == null && isDrawing(it) }
+            ?.let { source -> drawingSvg(source, null, null, openAsset)?.let { wordsInDrawing(it, query).size } } ?: 0
+        return if (words > 0) words else minOf(1, findMatches(run.text, pattern).size)
+    }
+    // Counted as the page marks them: a text at a time, a formula as one.
+    fun count(block: NativeReadBlock): Int {
+        if (block.kind == "code") {
+            val svg = fenceSvg(fenceLanguage(block.language), block.plainText)
+            return if (svg != null) wordsInDrawing(svg, query).size else findMatches(block.plainText.trimEnd('\n'), pattern).size
         }
-        val pictures = when (item) {
-            is ReadItem.Single -> item.block.runs
-            is ReadItem.Table -> item.rows.flatMap { it.runs }
-            is ReadItem.Quote -> item.blocks.flatMap { it.runs }
-        }.filter { it.kind == "image" && it.link == null }.mapNotNull { it.target }.filter(::isDrawing)
-        return findMatches(itemText(item), pattern).size +
-            pictures.sumOf { source -> drawingSvg(source, null, null, openAsset)?.let { wordsInDrawing(it, query).size } ?: 0 }
+        var total = 0
+        val text = ArrayList<NativeReadRun>()
+        fun flush() { total += runMatches(text, pattern).size; text.clear() }
+        // The marker (and a task's box after its number) is not the note's text.
+        val marked = if (block.listDepth > 0) listMarker(block)?.second?.runs else null
+        val runs = marked?.let { runs -> if (runs[0].text.startsWith("☐ ") || runs[0].text.startsWith("☑ ")) listOf(runs[0].copy(text = runs[0].text.drop(2))) + runs.drop(1) else runs } ?: block.runs
+        runs.forEach { run -> if (run.kind == "displayMath" || run.kind == "image") { flush(); total += if (run.kind == "image") picture(run) else minOf(1, findMatches(run.text, pattern).size) } else text += run }
+        flush()
+        return total
+    }
+    fun count(item: ReadItem): Int = when (item) {
+        is ReadItem.Single -> count(item.block)
+        is ReadItem.Table -> item.rows.sumOf { row -> tableCells(row).sumOf { runMatches(it, pattern).size } }
+        is ReadItem.Quote -> item.blocks.sumOf { count(it) }
     }
     items.flatMapIndexed { row, item ->
         val deck = if (isDeck(item)) parseDeck((item as ReadItem.Single).block.plainText) else null
         if (deck == null) listOf(FindHit(row, null, count(item)))
-        else deck.steps.mapIndexed { step, it -> FindHit(row, step, findMatches(it.label, pattern).size + StepItems.parse(it.body).sumOf(::count)) }
+        else deck.steps.mapIndexed { step, it -> FindHit(row, step, findMatches(it.label, pattern).size + StepItems.parse(it.body).sumOf { item -> count(item) }) }
     }.filter { it.count > 0 }
 }

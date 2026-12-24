@@ -1607,7 +1607,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             maxOf(16f, state.size) * state.zoom / 100f, state.lineHeight, dark, palette.onSurface, palette.primary,
                             { followLink.value(it) }, { asset -> runCatching { model.resolveReaderAsset(id, asset).second }.getOrNull() },
                             { code -> PythonCellRunner.run(activity.application, scope, code) }, { viewer = it }, { peekLink.value(it) },
-                            { stepPresentation = it }, motion, imageMode = state.imageAppearance, svgMode = state.svgAppearance, paper = palette.surface,
+                            { stepPresentation = it }, motion, imageMode = state.imageAppearance, svgMode = state.svgAppearance, paper = palette.surface, folds = ReadFolds.of(id),
                             pageHeight = if (deckRoom > 0f) deckRoom else Float.POSITIVE_INFINITY, plotsThemed = state.plotAppearance == "theme",
                         ))
                         AndroidView(

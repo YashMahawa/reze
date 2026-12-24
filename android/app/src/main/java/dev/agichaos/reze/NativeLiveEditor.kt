@@ -119,6 +119,10 @@ internal class NativeLiveEditor(
     /** Foldable callouts by their card's start: whether each is open. */
     private var foldable: Map<Int, Boolean> = emptyMap()
     private val toggled = HashSet<Int>()
+    /** Code blocks the reader opened or closed, shared with Read; by their card's start, what each is kept under. */
+    private val folds = ReadFolds.of(assetScope)
+    private var foldKeys: Map<Int, String> = emptyMap()
+    private var foldWatch: androidx.compose.runtime.snapshots.ObserverHandle? = null
     /** Offsets of the headings Read draws a rule under. */
     private var ruleLines: List<Int> = emptyList()
     /** Which of [calloutCards] are plain quotes: Read's quiet card, in the muted ink. */
@@ -268,10 +272,13 @@ internal class NativeLiveEditor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        // Opened or closed in Read meanwhile.
+        foldWatch = androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver { changed, _ -> if (folds in changed) post { restyle(force = true) } }
         WebImages.addListener(webImagesChanged)
     }
 
     override fun onDetachedFromWindow() {
+        foldWatch?.dispose(); foldWatch = null
         WebImages.removeListener(webImagesChanged)
         layoutJob?.cancel()
         picturesJob?.cancel()
@@ -481,6 +488,34 @@ internal class NativeLiveEditor(
                 }
             }
         }
+        // A code block is closed to its first line until it is opened, as in
+        // Read; the caret or a match in it opens it.
+        val shut = HashSet<Int>()
+        val keys = HashMap<Int, String>()
+        val seen = HashMap<String, Int>()
+        fences.forEach { fence ->
+            val opening = source.indexOf('\n', fence.first).let { if (it < 0 || it > fence.last) return@forEach else it }
+            val language = fenceLanguage(source.substring(fence.first, opening))
+            if (!foldsAsCode(language)) return@forEach
+            val closing = source.lastIndexOf('\n', fence.last).coerceAtLeast(opening)
+            val text = codeKey(language, source.substring(minOf(opening + 1, closing), closing))
+            val key = "${seen.merge(text, 1, Int::plus)!! - 1}/$text"
+            if (!valid(fence.first, fence.last + 1)) return@forEach
+            keys[fence.first] = key
+            val open = this.folds[key] == 0
+            folds[fence.first] = open || onCaretLine(fence.first, fence.last)
+            if (folds[fence.first] == true) return@forEach
+            shut += fence.first
+            drawnRanges += opening + 1 until fence.last + 1
+            var cursor = opening + 1
+            while (cursor <= fence.last) {
+                val next = source.indexOf('\n', cursor).let { if (it < 0 || it > fence.last) fence.last + 1 else it }
+                if (next > cursor) want(Hidden(fold = true, extra = leading), cursor, next)
+                else want(Fold(leading), cursor, next + 1)
+                cursor = next + 1
+            }
+        }
+        foldKeys = keys
         if (folds != foldable) { foldable = folds; invalidate() }
         fences.forEach { fence -> if (valid(fence.first, fence.last + 1)) { codes += fence.first; cards += fence } }
         // Each callout in its type's colour, as Read and the desktops draw it.
@@ -524,10 +559,10 @@ internal class NativeLiveEditor(
                 while (end < opening && (source[end] == '`' || source[end] == '~')) end++
                 if (end > mark) { want(Hidden(), mark, end); want(Faint(look.theme.mark), end, opening) }
                 val last = closing + 1
-                if (closing > opening && last < fence.last + 1 && source.substring(last, fence.last + 1).trimStart().let { it.startsWith("```") || it.startsWith("~~~") })
+                if (fence.first !in shut && closing > opening && last < fence.last + 1 && source.substring(last, fence.last + 1).trimStart().let { it.startsWith("```") || it.startsWith("~~~") })
                     want(Hidden(), last, fence.last + 1)
             }
-            codeTokens(source.subSequence(opening + 1, closing), language).forEach { (kind, start, end) ->
+            if (fence.first !in shut && closing > opening) codeTokens(source.subSequence(opening + 1, closing), language).forEach { (kind, start, end) ->
                 want(CodeToken(kind, look), opening + 1 + start, opening + 1 + end)
             }
         }
@@ -995,6 +1030,7 @@ internal class NativeLiveEditor(
                 cardPaint.style = Paint.Style.STROKE; cardPaint.strokeWidth = density
                 cardPaint.color = (look.theme.line and 0x00ffffff) or (0xcc shl 24)
                 canvas.drawPath(path, cardPaint)
+                foldable[card.first]?.let { chevron(canvas, layout, card.first, right, it, look.faint) }
                 return@forEach
             }
             val quiet = card.first in plainCards
@@ -1010,25 +1046,28 @@ internal class NativeLiveEditor(
             cardPaint.style = Paint.Style.FILL
             cardPaint.color = if (quiet) (ink and 0x00ffffff) or (0x80 shl 24) else ink
             foldable[card.first]?.let { open ->
-                // Read's chevron at the title's right, turned over when open.
-                val line = layout.getLineForOffset(card.first)
-                val cy = totalPaddingTop + layout.getLineBaseline(line) - textSize * 0.35f + wrapDrop(card.first)
-                val cx = right - 24 * density
-                val size = 5 * density
-                val turn = if (open) -1 else 1
-                val chevron = android.graphics.Path().apply {
-                    moveTo(cx - size, cy - turn * size / 2); lineTo(cx, cy + turn * size / 2); lineTo(cx + size, cy - turn * size / 2)
-                }
-                cardPaint.style = Paint.Style.STROKE; cardPaint.strokeWidth = 2 * density
-                cardPaint.color = ink
-                canvas.drawPath(chevron, cardPaint)
-                cardPaint.style = Paint.Style.FILL
-                cardPaint.color = ink
+                chevron(canvas, layout, card.first, right, open, ink)
             }
             val inset = 12 * density
             if (bottom - top > 2 * inset) canvas.drawRoundRect(left, top + inset, left + 4 * density, bottom - inset, 2 * density, 2 * density, cardPaint)
         }
         cardPaint.color = previous
+    }
+
+    /** Read's chevron at the right of the card starting at [at], turned over when open. */
+    private fun chevron(canvas: Canvas, layout: Layout, at: Int, right: Float, open: Boolean, ink: Int) {
+        val density = resources.displayMetrics.density
+        val cy = totalPaddingTop + layout.getLineBaseline(layout.getLineForOffset(at)) - textSize * 0.35f + wrapDrop(at)
+        val cx = right - 24 * density
+        val size = 5 * density
+        val turn = if (open) -1 else 1
+        val path = android.graphics.Path().apply {
+            moveTo(cx - size, cy - turn * size / 2); lineTo(cx, cy + turn * size / 2); lineTo(cx + size, cy - turn * size / 2)
+        }
+        cardPaint.style = Paint.Style.STROKE; cardPaint.strokeWidth = 2 * density
+        cardPaint.color = ink
+        canvas.drawPath(path, cardPaint)
+        cardPaint.style = Paint.Style.FILL
     }
 
     /** Where a callout title's text starts past its card's inset: the icon and 8 dp, as Read. */
@@ -1526,7 +1565,9 @@ internal class NativeLiveEditor(
         val line = layout.getLineForVertical((y - totalPaddingTop + scrollY).toInt())
         val from = layout.getLineStart(line); val to = layout.getLineEnd(line)
         val card = foldable.keys.firstOrNull { it in from until to } ?: return false
-        if (!toggled.remove(card)) toggled += card
+        val code = foldKeys[card]
+        if (code != null) folds[code] = if (folds[code] == 0) 1 else 0
+        else if (!toggled.remove(card)) toggled += card
         restyle(force = true)
         return true
     }

@@ -1,5 +1,10 @@
 package dev.agichaos.reze
 
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -322,9 +327,14 @@ internal data class ReadContext(
     val peekLink: ((String) -> Unit)? = null,
     val presentSteps: ((StepPresentation) -> Unit)? = null,
     val motion: Boolean = true,
-    /** Find-in-note text: every occurrence is tinted. */
+    /** Find-in-note text, and what it looks for: every match is marked, the one stood on in [currentColor]. */
     val highlight: String = "",
     val highlightColor: Color = Color.Unspecified,
+    val currentColor: Color = Color.Unspecified,
+    val pattern: FindPattern? = null,
+    /** What the reader folded or turned to in this note ([ReadFolds]), and its blocks that repeat another. */
+    val folds: MutableMap<String, Int> = androidx.compose.runtime.mutableStateMapOf(),
+    val repeats: Map<Int, Int> = emptyMap(),
     /** Image / diagram appearance: original, invert-dark, auto, monochrome or contrast. */
     val imageMode: String = "auto",
     val svgMode: String = "auto",
@@ -408,8 +418,11 @@ internal fun NativeDocumentRead(
         parsedFrom[0] = content
     }
     // `<details>` sections opened or closed by the reader, by order in the note.
-    var toggledDetails by remember(note.id) { mutableStateOf(emptySet<Int>()) }
+    val folds = remember(note.id) { ReadFolds.of(note.id) }
     val blocks = result?.getOrNull()
+    val sections = remember(blocks) { detailsKeys(blocks.orEmpty()) }
+    val toggledDetails by remember(sections, folds) { androidx.compose.runtime.derivedStateOf { flippedDetails(sections, folds) } }
+    val repeats = remember(blocks) { repeatedBlocks(blocks.orEmpty()) }
     val items = remember(blocks, toggledDetails) { blocks?.let { readItems(foldDetails(it, toggledDetails)) } }
     if (items == null) {
         Box(Modifier.fillMaxSize().padding(top = chromeHeight), contentAlignment = Alignment.Center) {
@@ -514,22 +527,69 @@ internal fun NativeDocumentRead(
         value = if (pattern == null) emptyList() else findHits(items, pattern, query.trim()) { findAsset(it) }
     }
     var findStep by remember { mutableStateOf<FindStep?>(null) }
+    val found = remember(note.id) { FindPage() }
+    var stop by remember(note.id) { mutableStateOf<FindStop?>(null) }
+    // The match stood on, of all of them.
     var hit by remember(query, items) { androidx.compose.runtime.mutableIntStateOf(-1) }
-    val chromeHeightPx = with(LocalDensity.current) { chromeHeight.roundToPx() }
+    val density = LocalDensity.current
+    val keyboard = rememberUpdatedState(androidx.compose.foundation.layout.WindowInsets.ime.getBottom(density))
+    val zoomed = rememberUpdatedState(zoom)
+    val findVisits = remember { intArrayOf(0) }
+    val chromeHeightPx = with(density) { chromeHeight.roundToPx() }
     LaunchedEffect(searchRequest, hits) {
-        if (hits.isEmpty()) { onMatches(0, 0); return@LaunchedEffect }
-        hit = if (hit < 0) hits.indexOfFirst { it.row >= list.firstVisibleItemIndex }.let { if (it < 0) 0 else it }
-            else if (searchRequest == 0) hit else Math.floorMod(hit + searchDirection, hits.size)
-        val stop = hits[hit]
+        if (hits.isEmpty()) { stop = null; onMatches(0, 0); return@LaunchedEffect }
+        val total = hits.sumOf { it.count }
+        hit = if (hit < 0) hits.takeWhile { it.row < list.firstVisibleItemIndex }.sumOf { it.count }.let { if (it >= total) 0 else it }
+            else if (searchRequest == 0) hit.coerceAtMost(total - 1) else Math.floorMod(hit + searchDirection, total)
+        val (at, nth) = nthMatch(hits.map { it.count }, hit)!!
+        val target = FindStop(hits[at].row, hits[at].step, nth)
+        if (stop != target) { found.current = null; stop = target }
+        findVisits[0]++
         // A step out of sight is turned to, as on the desktop.
         // A folded callout opens.
-        findStep = when (val item = items[stop.row]) {
-            is ReadItem.Single -> stop.step?.let { FindStep(item.block.plainText, it, searchRequest) }
-            is ReadItem.Quote -> FindStep(item.blocks.firstOrNull()?.source.toString(), 0, searchRequest)
+        findStep = when (val item = items[target.row]) {
+            is ReadItem.Single -> target.step?.let { FindStep(item.block.plainText, it, findVisits[0]) } ?: FindStep("code:${item.block.source}", 0, findVisits[0])
+            is ReadItem.Quote -> FindStep(item.blocks.firstOrNull()?.source.toString(), 0, findVisits[0])
             is ReadItem.Table -> null
         }
-        onMatches(hits.take(hit).sumOf { it.count } + 1, hits.sumOf { it.count })
-        list.animateScrollToItem(stop.row, -(chromeHeightPx + 24))
+        onMatches(hit + 1, total)
+        val there = list.layoutInfo.visibleItemsInfo.any { it.index == target.row }
+        if (!there) list.animateScrollToItem(target.row, -(chromeHeightPx + 24))
+        val shown = withTimeoutOrNull(1_500) { snapshotFlow { found.current }.first { it != null } }
+        if (shown == null) { if (there) list.animateScrollToItem(target.row, -(chromeHeightPx + 24)); return@LaunchedEffect }
+        val (unit, index) = shown
+        // A deck may still be turning to its step.
+        var was = androidx.compose.ui.geometry.Offset.Unspecified
+        var still = 0
+        for (frame in 0 until 90) {
+            val now = unit.place?.takeIf { it.isAttached }?.positionInRoot() ?: return@LaunchedEffect
+            still = if (now == was) still + 1 else 0
+            if (still >= 2) break
+            was = now
+            androidx.compose.runtime.withFrameNanos {}
+        }
+        val room = unit.place?.takeIf { it.isAttached }?.size ?: return@LaunchedEffect
+        val area = unit.area(index, androidx.compose.ui.geometry.Size(room.width.toFloat(), room.height.toFloat())).getBounds()
+        // Sideways in a wide table, equation or code, and down inside a card.
+        unit.view.bringIntoView(area.inflate(12 * density.density))
+        val page = found.list?.takeIf { it.isAttached } ?: return@LaunchedEffect
+        val place = unit.place?.takeIf { it.isAttached } ?: return@LaunchedEffect
+        val top = page.localPositionOf(place, area.topLeft).y
+        val bottom = page.localPositionOf(place, area.bottomRight).y
+        // Clear of the title bar, and of the find bar and keyboard over the page.
+        val floor = page.size.height - (keyboard.value + 96 * density.density) / zoomed.value
+        if (top < chromeHeightPx || bottom > floor) list.animateScrollBy(top - chromeHeightPx - (floor - chromeHeightPx).coerceAtLeast(0f) * 0.14f)
+    }
+    // The match stood on, among the rows now on the page: they are built anew as it scrolls.
+    LaunchedEffect(found, stop) {
+        val target = stop
+        if (target == null) { found.current = null; return@LaunchedEffect }
+        snapshotFlow { found.rows[target.row] }.collectLatest { units ->
+            if (units.isNullOrEmpty()) { found.current = null; return@collectLatest }
+            androidx.compose.runtime.withFrameNanos {}
+            androidx.compose.runtime.withFrameNanos {}
+            found.current = found.resolve(target)
+        }
     }
     val palette = MaterialTheme.colorScheme
     val inks = themeInk()
@@ -542,10 +602,10 @@ internal fun NativeDocumentRead(
     val pageHeight = (androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height - chromeHeightPx).toFloat()
     val pictureRoom = (pageHeight * PICTURE_SHARE)
         .let { if (it > 0f) it else Float.POSITIVE_INFINITY }
-    val context = remember(size, lineHeight, dark, palette.onSurface, palette.primary, inks, runPython, openAsset, openViewer, peekLink, presentSteps, motion, query, imageAppearance, svgAppearance, plotsThemed, ticks, pictureRoom) {
+    val context = remember(size, lineHeight, dark, palette.onSurface, palette.primary, inks, runPython, openAsset, openViewer, peekLink, presentSteps, motion, query, pattern, folds, repeats, sections, imageAppearance, svgAppearance, plotsThemed, ticks, pictureRoom) {
         ReadContext(size, lineHeight, dark, palette.onSurface, palette.primary, { openLink(it) }, openAsset, runPython, openViewer, peekLink, presentSteps, motion,
-            query.trim(), inks.find, imageAppearance, svgAppearance, palette.surface,
-            toggleDetails = { number -> toggledDetails = if (number in toggledDetails) toggledDetails - number else toggledDetails + number },
+            query.trim(), inks.find, inks.findCurrent, pattern, folds, repeats, imageAppearance, svgAppearance, palette.surface,
+            toggleDetails = { number -> sections.getOrNull(number)?.let { folds[it] = 1 - (folds[it] ?: 0) } },
             toggleTask = if (ticks) { offset -> tickTask?.invoke(offset) } else null,
             pictureMaxHeight = pictureRoom, pageHeight = if (pageHeight > 0f) pageHeight else Float.POSITIVE_INFINITY, plotsThemed = plotsThemed)
     }
@@ -564,7 +624,7 @@ internal fun NativeDocumentRead(
         LazyColumn(
             state = list,
             // Transparent, so the theme's artwork and pattern show behind the page.
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().onPlaced { found.list = it },
             contentPadding = PaddingValues(start = side, end = side, top = chromeHeight + 18.dp, bottom = 64.dp),
         ) {
             // Content types by block kind, so a scrolled-off heading's slot is
@@ -589,7 +649,9 @@ internal fun NativeDocumentRead(
                         if (below > 0f) androidx.compose.foundation.layout.Spacer(Modifier.height(below.dp))
                     }
                     ReadGap(items.getOrNull(index - 1), items[index], context.size)
-                    ReadItemView(items[index], context)
+                    androidx.compose.runtime.CompositionLocalProvider(LocalFindPlace provides remember(found, index) { FindPlace(found, index) }) {
+                        ReadItemView(items[index], context)
+                    }
                 }
             }
         }
@@ -753,7 +815,7 @@ private fun DetailsSummary(block: NativeReadBlock, context: ReadContext) {
 }
 
 /** A list item's marker (a bullet by depth, as on GTK, or its number) and the block without it. */
-private fun listMarker(block: NativeReadBlock): Pair<String, NativeReadBlock>? {
+internal fun listMarker(block: NativeReadBlock): Pair<String, NativeReadBlock>? {
     val first = block.runs.firstOrNull() ?: return null
     val number = Regex("^(\\d+[.)])\\s+").find(first.text)
     val marker = when {
@@ -831,9 +893,14 @@ private fun Paragraph(
     // so a tall formula on a later line would paint over the line above. The
     // tallest formula's slot sets every line of its paragraph instead.
     var tallestSlot = 0f
+    val starts = IntArray(runs.size); val ends = IntArray(runs.size)
+    var shown = FoundText(emptyList())
     val text = buildAnnotatedString {
         var math = 0
-        runs.forEach { run ->
+        runs.forEachIndexed { runIndex, run ->
+            starts[runIndex] = length
+            // In a table's cell long code may break after its punctuation.
+            val words = if (keepFormulasWhole && run.kind == "code") breakableCode(run.text) else run.text
             val style = SpanStyle(
                 fontWeight = FontWeight.Bold.takeIf { run.marks and 1 != 0 },
                 fontStyle = FontStyle.Italic.takeIf { run.marks and 2 != 0 },
@@ -871,24 +938,34 @@ private fun Paragraph(
                 }
                 run.target != null && run.kind != "math" -> {
                     pushLink(LinkAnnotation.Clickable(run.target, TextLinkStyles(SpanStyle(color = inks.link, textDecoration = TextDecoration.Underline))) { context.openLink(run.target) })
-                    withStyle(style) { append(run.text) }
+                    withStyle(style) { append(words) }
                     pop()
                 }
-                else -> withStyle(if (run.kind == "math") style.copy(fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic) else style) { append(run.text) }
+                else -> withStyle(if (run.kind == "math") style.copy(fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic) else style) { append(words) }
             }
+            ends[runIndex] = length
         }
-        // Find in note: tint every occurrence of the searched text.
-        val needle = context.highlight
-        if (needle.isNotEmpty()) {
-            val plain = toAnnotatedString().text
-            for (range in findMatches(plain, findPattern(needle))) {
-                addStyle(SpanStyle(background = context.highlightColor), range.first, range.last + 1)
+        // Find in note: every match, found in the note's own words and TeX. The
+        // marks are drawn behind the text, so a background of its own gives way.
+        val matches = runMatches(sourceRuns, context.pattern)
+        if (matches.isNotEmpty()) {
+            // A formula cut into pieces is one again.
+            val places = ArrayList<IntRange>()
+            var index = 0
+            while (index < runs.size) {
+                val start = starts[index]
+                while (runs.getOrNull(index + 2)?.let { it.kind == "math" && it.link == "\u200B" } == true) index += 2
+                places += start until ends[index++]
             }
+            shown = FoundText(shownMatches(matches, sourceRuns, places, toAnnotatedString().text))
+            shown.ranges.forEach { addStyle(SpanStyle(background = Color.Transparent), it.first, it.last + 1) }
         }
     }
-    Triple(text, inline, tallestSlot)
+    Triple(text, inline, tallestSlot) to shown
     }
-    val (text, inline, tallestSlot) = built
+    val (text, inline, tallestSlot) = built.first
+    val shown = built.second
+    val marks = rememberFindUnit(shown.ranges.size, shown) { index, _ -> shown.area(index) }
     // A long press on a link shows its preview card instead of selecting text.
     var laidOut by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     val peek = context.peekLink?.takeIf { runs.any { it.target != null } }?.let { show ->
@@ -921,7 +998,7 @@ private fun Paragraph(
     // never breaks, and its placeholder's text would otherwise let the cell be
     // measured narrower than the formula, clipping it.
     val formulaWidth = if (keepFormulasWhole) with(density) { (drawn?.maxOfOrNull { it?.width ?: 0f } ?: 0f).toDp() } else 0.dp
-    Text(text, modifier.widthIn(min = formulaWidth).fillMaxWidth().then(peek), onTextLayout = { laidOut = it }, inlineContent = inline, fontSize = size.sp,
+    Text(text, modifier.widthIn(min = formulaWidth).fillMaxWidth().then(peek).findMarks(marks, context), onTextLayout = { laidOut = it; shown.layout = it }, inlineContent = inline, fontSize = size.sp,
         lineHeight = maxOf((size * leading).sp.value, with(density) { (tallestSlot + 0.12f * size.sp.toPx()).toSp().value }).sp, fontWeight = weight, textAlign = align,
         style = LocalTextStyle.current.copy(lineHeightStyle = GROWING_LINES, textDirection = TextDirection.Content, lineBreak = NOTE_LINE_BREAK, hyphens = Hyphens.None))
 }
@@ -958,6 +1035,9 @@ private fun mathContent(picture: Drawn, density: androidx.compose.ui.unit.Densit
 private fun DisplayMath(tex: String, context: ReadContext, tag: String? = null) {
     val density = LocalDensity.current
     val pxPerPt = Pictures.mathScale(with(density) { context.size.sp.toPx() })
+    // Found by its TeX, the whole formula is.
+    val matched = remember(tex, context.pattern) { findMatches(tex, context.pattern).isNotEmpty() }
+    val marks = rememberFindUnit(if (matched) 1 else 0, tex) { _, size -> wholeArea(size) }
     val formulas = remember(tex) { listOf(tex to true) }
     val result = readFormulas(formulas, pxPerPt, context.ink.toArgb())
     // Wider than the page: break it after its relations, each piece on as
@@ -979,7 +1059,7 @@ private fun DisplayMath(tex: String, context: ReadContext, tag: String? = null) 
                 }
                 if (tag != null) append("\u2003$tag")
             }
-            Text(text, Modifier.fillMaxWidth().padding(vertical = 10.dp), inlineContent = inline, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            Text(text, Modifier.fillMaxWidth().padding(vertical = 10.dp).findMarks(marks, context), inlineContent = inline, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 lineHeight = (context.size * 1.2f).sp, style = LocalTextStyle.current.copy(lineHeightStyle = GROWING_LINES))
             return
         }
@@ -1000,11 +1080,11 @@ private fun DisplayMath(tex: String, context: ReadContext, tag: String? = null) 
                 val content = remember(picture) { mapOf("f" to InlineTextContent(Placeholder(picture.width.toSp(), picture.height.toSp(), PlaceholderVerticalAlign.TextCenter)) {
                     Image(picture.bitmap.asImageBitmap(), description, Modifier.size(picture.width.toDp(), picture.height.toDp()))
                 }) }
-                Text(buildAnnotatedString { appendInlineContent("f", "$$" + tex.trim().replace('\n', ' ') + "$$") }, inlineContent = content,
+                Text(buildAnnotatedString { appendInlineContent("f", "$$" + tex.trim().replace('\n', ' ') + "$$") }, Modifier.findMarks(marks, context), inlineContent = content,
                     lineHeight = picture.height.toSp(), style = LocalTextStyle.current.copy(lineHeightStyle = GROWING_LINES))
             }
             result == null -> Box(Modifier.size(context.size.dp).semantics { contentDescription = tex })
-            else -> Text(tex, fontFamily = FontFamily.Monospace, color = context.ink.copy(alpha = 0.6f),
+            else -> Text(tex, Modifier.findMarks(marks, context), fontFamily = FontFamily.Monospace, color = context.ink.copy(alpha = 0.6f),
                 style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
         }
     }
@@ -1218,6 +1298,14 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
                 drawingSvg(source, mermaid, svg, context.openAsset)?.let { wordsInDrawing(it, needle) }.orEmpty()
             }
         }
+        // Found by its description alone, the whole picture is.
+        val named = remember(alt, found, context.pattern) { found.isEmpty() && findMatches(alt, context.pattern).isNotEmpty() }
+        val marks = rememberFindUnit(if (named) 1 else found.size, found) { index, size ->
+            if (named) wholeArea(size) else androidx.compose.ui.graphics.Path().apply {
+                val (x, y, w, h) = found[index]
+                addRoundRect(androidx.compose.ui.geometry.RoundRect(x * size.width, y * size.height, (x + w) * size.width, (y + h) * size.height, 6f, 6f))
+            }
+        }
         val density = LocalDensity.current
         val title = alt.ifBlank { if (source.startsWith("data:", ignoreCase = true)) "" else source.substringAfterLast('/') }
         val viewerTitle = if (mermaid != null || svg != null && alt.isEmpty()) stringResource(R.string.viewer_diagram) else title
@@ -1264,11 +1352,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
                     .clip(RoundedCornerShape(if (asked != null && asked < 200f * density.density) 0.dp else 12.dp))
                     .then(if (open != null) Modifier.clickable(onClickLabel = stringResource(R.string.viewer_open), onClick = open) else Modifier)
                     .width((picture.bitmap.width * scale).toDp()).height((picture.bitmap.height * scale).toDp())
-                    .then(if (found.isEmpty()) Modifier else Modifier.drawWithContent {
-                        drawContent()
-                        found.forEach { (x, y, w, h) -> drawRoundRect(context.highlightColor, androidx.compose.ui.geometry.Offset(x * size.width, y * size.height),
-                            androidx.compose.ui.geometry.Size(w * size.width, h * size.height), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())) }
-                    })
+                    .findMarks(marks, context, over = true)
                 val animation = moving
                 if (animation != null) {
                     val ticks = rememberFrameTicks(animation.drawable, visible && context.motion)
@@ -1354,7 +1438,14 @@ private fun CodeContents(block: NativeReadBlock, context: ReadContext, language:
     val code = block.plainText.trimEnd('\n')
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val toast = androidx.compose.ui.platform.LocalContext.current
-    var folded by remember(block) { mutableStateOf(false) }
+    val fold = remember(block, context.repeats) { foldKey(block, context.repeats) }
+    // Closed to its header until it is opened, but whole on a step card.
+    val folded = (context.folds[fold] ?: if (context.onCard || !context.sizeByLabels) 0 else 1) == 1
+    fun turn() { context.folds[fold] = if (folded) 0 else 1 }
+    // Find opens the one its match is in.
+    val wanted = LocalFindStep.current?.takeIf { it.deck == "code:${block.source}" }
+    LaunchedEffect(wanted) { if (wanted != null) context.folds[fold] = 0 }
+    val (found, marks) = rememberFoundText(code, context)
     val cell = remember(block.plainText) { CellRun() }
     val cellScope = rememberCoroutineScope()
     val failed = stringResource(R.string.python_failed)
@@ -1373,9 +1464,9 @@ private fun CodeContents(block: NativeReadBlock, context: ReadContext, language:
         .border(1.dp, inks.codeRing ?: inks.codeLine, shape)) {
         // The header GTK and Windows draw: language, line count, copy, fold. A tap anywhere on it folds.
         Row(Modifier.fillMaxWidth().background(inks.codeHead).clickable(
-            onClickLabel = stringResource(if (folded) R.string.expand_code else R.string.collapse_code)) { folded = !folded }.padding(start = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            onClickLabel = stringResource(if (folded) R.string.expand_code else R.string.collapse_code)) { turn() }.padding(start = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // Collapse on the left, as on the desktop apps.
-            IconButton({ folded = !folded }) {
+            IconButton({ turn() }) {
                 Icon(if (folded) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
                     stringResource(if (folded) R.string.expand_code else R.string.collapse_code), Modifier.size(20.dp), tint = inks.codeLabel)
             }
@@ -1400,7 +1491,7 @@ private fun CodeContents(block: NativeReadBlock, context: ReadContext, language:
         }
         if (!folded) Column(Modifier.padding(14.dp, 10.dp, 14.dp, 14.dp)) {
         val sideways = rememberScrollState()
-        Text(highlighted, Modifier.sidewaysFade(sideways).horizontalScroll(sideways), color = inks.codeText,
+        Text(highlighted, Modifier.sidewaysFade(sideways).horizontalScroll(sideways).findMarks(marks, context), onTextLayout = { found.layout = it }, color = inks.codeText,
             fontFamily = FontFamily.Monospace, fontSize = (context.size * 0.88f).sp, lineHeight = (context.size * 1.4f).sp, softWrap = false,
             style = LocalTextStyle.current.copy(textDirection = TextDirection.Content))
         }
@@ -1461,9 +1552,10 @@ internal fun ReadDetails(markdown: String, context: ReadContext) {
     val blocks by produceState<List<NativeReadBlock>>(emptyList(), markdown) {
         value = withContext(Dispatchers.Default) { decodeNativeDocument(NativeRender.document(markdown)) }
     }
-    var toggled by androidx.compose.runtime.saveable.rememberSaveable(markdown) { mutableStateOf(listOf<Int>()) }
-    val items = remember(blocks, toggled) { readItems(foldDetails(blocks, toggled.toSet())) }
-    val own = context.copy(toggleDetails = { toggled = if (it in toggled) toggled - it else toggled + it })
+    val sections = remember(blocks) { detailsKeys(blocks) }
+    val toggled = flippedDetails(sections, context.folds)
+    val items = remember(blocks, toggled) { readItems(foldDetails(blocks, toggled)) }
+    val own = context.copy(toggleDetails = { number -> sections.getOrNull(number)?.let { context.folds[it] = 1 - (context.folds[it] ?: 0) } })
     items.forEachIndexed { index, item -> ReadGap(items.getOrNull(index - 1), item, own.size); ReadItemView(item, own) }
 }
 
@@ -1536,7 +1628,7 @@ private fun ReadGap(previous: ReadItem?, item: ReadItem, size: Float) {
 }
 
 @Composable
-private fun ReadItemView(item: ReadItem, context: ReadContext) = when (item) {
+internal fun ReadItemView(item: ReadItem, context: ReadContext) = when (item) {
     is ReadItem.Single -> ReadBlock(item.block, context)
     is ReadItem.Table -> ReadTable(item.rows, context)
     is ReadItem.Quote -> ReadQuote(item, context)
@@ -1607,9 +1699,10 @@ private fun ReadQuote(item: ReadItem.Quote, context: ReadContext) {
             .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(accent.copy(alpha = if (kind == null) 0.5f else 1f)))
         // `[!kind]-` starts folded and `[!kind]+` open, as Obsidian; the title folds it.
         val fold = item.blocks.firstOrNull()?.calloutFold?.takeIf { kind != null }
-        var open by androidx.compose.runtime.saveable.rememberSaveable(item.blocks.firstOrNull()?.source) { mutableStateOf(fold != "folded") }
+        val foldKey = remember(item, context.repeats) { item.blocks.firstOrNull()?.let { foldKey(it, context.repeats) }.orEmpty() }
+        val open = context.folds[foldKey]?.let { it == 1 } ?: (fold != "folded")
         val wanted = LocalFindStep.current?.takeIf { it.deck == item.blocks.firstOrNull()?.source.toString() }
-        LaunchedEffect(wanted) { if (wanted != null) open = true }
+        LaunchedEffect(wanted) { if (wanted != null && !open) context.folds[foldKey] = 1 }
         // The whole header row folds it, out to the card's edges (all of a folded card), as a code block's header does.
         val sides = Modifier.padding(start = 20.dp, end = 16.dp)
         Column(Modifier.fillMaxWidth().padding(bottom = if (open) (14f + context.size * 0.3f).dp else 0.dp).animateContentSize()) {
@@ -1620,16 +1713,17 @@ private fun ReadQuote(item: ReadItem.Quote, context: ReadContext) {
                     val stateText = stringResource(if (open) R.string.callout_expanded else R.string.callout_collapsed)
                     Row(Modifier.fillMaxWidth()
                         .then(if (fold != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button,
-                            onClickLabel = name) { open = !open }.semantics { stateDescription = stateText } else Modifier)
+                            onClickLabel = name) { context.folds[foldKey] = if (open) 0 else 1 }.semantics { stateDescription = stateText } else Modifier)
                         .then(sides).padding(top = 12.dp, bottom = if (open) (context.size * 0.49f).dp else 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(calloutIcon(kind), null, Modifier.size((context.size * 1.15f).dp), tint = accent)
                         // The title's own runs, so inline maths is typeset as in the body.
                         val titleRuns = if (title.isBlank()) emptyList() else block.runs.takeTitle(title.length)
+                        val (found, marks) = rememberFoundText(if (titleRuns.none { it.kind == "math" }) title.trimEnd() else "", context)
                         if (titleRuns.any { it.kind == "math" }) androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides accent) {
                             Paragraph(titleRuns, context.copy(ink = accent), context.size, Modifier.padding(start = 8.dp).weight(1f), weight = FontWeight.SemiBold)
                         }
-                        else Text(name, Modifier.padding(start = 8.dp).weight(1f),
+                        else Text(name, Modifier.padding(start = 8.dp).weight(1f).findMarks(marks, context), onTextLayout = { found.layout = it },
                             fontWeight = FontWeight.SemiBold, color = accent, fontSize = context.size.sp,
                             style = LocalTextStyle.current.copy(textDirection = TextDirection.Content))
                         if (fold != null) Icon(Icons.Outlined.ExpandMore, null,
@@ -1728,6 +1822,9 @@ private fun ReadTable(rows: List<NativeReadBlock>, context: ReadContext) {
     val headerRows = remember(rows) { rows.takeWhile { it.tableHeader }.size }
     val rule = themeInk().rowLine
     val band = palette.surfaceContainerHighest
+    val edges = remember(rows) { mutableListOf<Int>() }
+    val finds = LocalFindPlace.current?.page
+    val table = remember(rows) { Any() }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val toast = androidx.compose.ui.platform.LocalContext.current
     // Double-tap copies the table as Markdown (long-press stays text selection).
@@ -1750,15 +1847,29 @@ private fun ReadTable(rows: List<NativeReadBlock>, context: ReadContext) {
                 val y = bands[index].toFloat()
                 drawLine(rule, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), stroke)
             }
+            // The cell of the match stood on, ringed as on the desktop.
+            finds?.current?.first?.cell?.takeIf { it.table === table }?.let { cell ->
+                val row = cell.index / columns; val column = cell.index % columns
+                if (row >= bands.size || column >= edges.size) return@let
+                val top = if (row == 0) 0f else bands[row - 1].toFloat()
+                val start = if (column == 0) 0f else edges[column - 1].toFloat()
+                val wide = edges[column] - start
+                val corner = androidx.compose.ui.geometry.Offset(if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - start - wide else start, top)
+                val whole = androidx.compose.ui.geometry.Size(wide, bands[row] - top)
+                val ring = 2.dp.toPx()
+                drawRect(context.accent.copy(alpha = 0.1f), corner, whole)
+                drawRect(context.accent, corner + androidx.compose.ui.geometry.Offset(ring / 2, ring / 2),
+                    androidx.compose.ui.geometry.Size(whole.width - ring, whole.height - ring), style = androidx.compose.ui.graphics.drawscope.Stroke(ring))
+            }
         }, content = {
             cells.forEachIndexed { row, line ->
                 repeat(columns) { column ->
                     val header = rows[row].tableHeader
                     // A cell paints only inside itself: no fragments in its neighbours.
-                    Box(Modifier.clipToBounds().padding(12.dp, 8.dp)) {
-                        Paragraph(line.getOrElse(column) { emptyList() }.map { if (it.kind == "code") it.copy(text = breakableCode(it.text)) else it }, context, context.size * 0.94f, Modifier,
+                    androidx.compose.runtime.CompositionLocalProvider(LocalFindCell provides remember(table) { FindCell(table, row * columns + column) }) { Box(Modifier.clipToBounds().padding(12.dp, 8.dp)) {
+                        Paragraph(line.getOrElse(column) { emptyList() }, context, context.size * 0.94f, Modifier,
                             weight = if (header) FontWeight.Bold else FontWeight.Normal, leading = 1.4f, keepFormulasWhole = true)
-                    }
+                    } }
                 }
             }
         }) { measurables, constraints ->
@@ -1780,6 +1891,7 @@ private fun ReadTable(rows: List<NativeReadBlock>, context: ReadContext) {
             val placeables = measurables.mapIndexed { index, m -> m.measure(Constraints.fixedWidth(widths[index % columns])) }
             val heights = placeables.chunked(columns).map { row -> row.maxOf { it.height } }
             bands.clear(); heights.runningReduce(Int::plus).let(bands::addAll)
+            edges.clear(); widths.toList().runningReduce(Int::plus).let(edges::addAll)
             layout(widths.sum(), heights.sum()) {
                 var y = 0
                 placeables.chunked(columns).forEachIndexed { row, line ->
