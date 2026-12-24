@@ -141,6 +141,14 @@ internal enum class ToolsPanel { Closed, Open, Returning }
 internal fun toolsReserve(panel: ToolsPanel, ime: Int, panelHeight: Int): Int =
     if (panel == ToolsPanel.Closed) ime else maxOf(ime, panelHeight)
 
+/**
+ * Whether the keyboard has taken the panel's place back: as tall as the panel,
+ * or at rest at a height of its own ([target]). Let go any sooner, the pill
+ * dropped to the keyboard still on its way up and rose with it again.
+ */
+internal fun keyboardBack(ime: Int, target: Int, panelHeight: Int): Boolean =
+    ime >= panelHeight || ime == target && ime > panelHeight / 2
+
 /** Whether text following [before] is inside a code or maths block. */
 internal fun inFence(before: CharSequence): Boolean {
     var code: String? = null

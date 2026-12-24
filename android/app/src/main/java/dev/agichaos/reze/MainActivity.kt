@@ -1234,7 +1234,9 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
             hideKeyboard(editor)
         }
         // The keyboard is back once it is as tall as the panel was (or never comes: a hardware one).
-        LaunchedEffect(toolsPanel, imeBottom) { if (toolsPanel == ToolsPanel.Returning && imeBottom >= panelHeight * 9 / 10) toolsPanel = ToolsPanel.Closed }
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        val imeTarget = WindowInsets.imeAnimationTarget.getBottom(density)
+        LaunchedEffect(toolsPanel, imeBottom, imeTarget) { if (toolsPanel == ToolsPanel.Returning && keyboardBack(imeBottom, imeTarget, panelHeight)) toolsPanel = ToolsPanel.Closed }
         LaunchedEffect(toolsPanel) { if (toolsPanel == ToolsPanel.Returning) { delay(900); toolsPanel = ToolsPanel.Closed } }
         // A tap in the note that raises the keyboard again closes the panel.
         var keyboardLeft by remember { mutableStateOf(false) }
@@ -1925,7 +1927,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
         if ((tabIds - now).isNotEmpty()) Pictures.evictAll()
         tabIds = now
     }
-    stepPresentation?.let { request -> StepPresenter(request, motion && viewer == null) { stepPresentation = null } }
+    stepPresentation?.let { request -> StepPresenter(request, motion && viewer == null,
+        remember(state.font, state.customFonts) { readingFontFamily(state.font) { model.importedFontFile(it) } }) { stepPresentation = null } }
     // The viewer fades in over the note; its last picture stays while it fades out.
     var shownViewer by remember { mutableStateOf<ViewerRequest?>(null) }
     if (viewer != null) shownViewer = viewer

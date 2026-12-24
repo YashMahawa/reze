@@ -94,4 +94,13 @@ class FormattingBarTest {
             )
         )
     }
+
+    @Test fun thePanelLetsGoOnlyOnceTheKeyboardIsThere() {
+        for (ime in listOf(0, 400, 720, 799)) assertFalse(keyboardBack(ime, 800, 800))
+        assertTrue(keyboardBack(800, 800, 800))
+        // One a little shorter than the panel, once it stops.
+        assertFalse(keyboardBack(700, 750, 800))
+        assertTrue(keyboardBack(750, 750, 800))
+        assertFalse(keyboardBack(0, 0, 800))
+    }
 }

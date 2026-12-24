@@ -581,9 +581,7 @@ internal open class NativeSourceEditor(
     private fun applyHangingIndents(text: android.text.Editable, from: Int, to: Int) {
         val length = text.length
         var start = text.lastIndexOf('\n', (from - 1).coerceIn(-1, length - 1)).let { if (from <= 0) 0 else it + 1 }
-        // The line after the edit too: Android moves the paragraph marks of the
-        // lines an edit replaces or removes to the start of that line, where
-        // they added up to a wide indent on text that has none.
+        // The line after the edit too, which an edit can join or push a mark into.
         val edited = text.indexOf('\n', to.coerceIn(0, length)).let { if (it < 0) length else it }
         val end = if (edited >= length) length else text.indexOf('\n', edited + 1).let { if (it < 0) length else it }
         for (old in text.getSpans(start, end, HangingIndent::class.java)) if (text.getSpanStart(old) >= start) text.removeSpan(old)
@@ -593,7 +591,11 @@ internal open class NativeSourceEditor(
             val prefix = MarkdownEditing.hangingPrefix(text, start, lineEnd)
             if (prefix > 0 && spanEnd > start) {
                 val width = paint.measureText(text, start, start + prefix).toInt()
-                text.setSpan(HangingIndent(width), start, spanEnd, android.text.Spanned.SPAN_PARAGRAPH)
+                // Not SPAN_PARAGRAPH: such a mark ending at the end of the text
+                // grows with whatever is added there, so the last line of each
+                // piece of a note being loaded (see [setQuietly]) indented every
+                // line after it, and the marks of several pieces added up.
+                text.setSpan(HangingIndent(width), start, spanEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             if (lineEnd >= length) break
             start = lineEnd + 1

@@ -169,7 +169,7 @@ private fun TallestStep(room: Float, steps: @Composable () -> Unit, pager: @Comp
 }
 
 @Composable
-internal fun StepPresenter(request: StepPresentation, motion: Boolean, onClose: () -> Unit) {
+internal fun StepPresenter(request: StepPresentation, motion: Boolean, font: androidx.compose.ui.text.font.FontFamily, onClose: () -> Unit) {
     val view = LocalView.current
     DisposableEffect(view) {
         val activity = view.context as? android.app.Activity
@@ -189,7 +189,10 @@ internal fun StepPresenter(request: StepPresentation, motion: Boolean, onClose: 
             sizeByLabels = false, onCard = false)
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        StepDeckContent(request.deck, context, request.page, onClose, motion)
+        // The note's reading font, as on its card in the page.
+        androidx.compose.material3.ProvideTextStyle(androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = font)) {
+            StepDeckContent(request.deck, context, request.page, onClose, motion)
+        }
     }
 }
 
