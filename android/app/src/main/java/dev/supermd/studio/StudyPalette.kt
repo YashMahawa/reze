@@ -119,9 +119,8 @@ private const val SYSTEM_HUE_CHROMA = 4.0
 internal fun systemColors(context: android.content.Context, dark: Boolean): ColorScheme {
     val accent = if (android.os.Build.VERSION.SDK_INT >= 31) context.getColor(android.R.color.system_accent1_500) else null
     val chroma = accent?.let { Hct.of(it).chroma } ?: 0.0
-    fun dynamic() = if (dark) androidx.compose.material3.dynamicDarkColorScheme(context) else androidx.compose.material3.dynamicLightColorScheme(context)
     if (android.os.Build.VERSION.SDK_INT >= 31) {
-        if (chroma >= SYSTEM_FULL_CHROMA) return dynamic()
+        if (chroma >= SYSTEM_FULL_CHROMA) return if (dark) androidx.compose.material3.dynamicDarkColorScheme(context) else androidx.compose.material3.dynamicLightColorScheme(context)
         if (chroma >= SYSTEM_HUE_CHROMA) return seedScheme(Hct.of(accent!!), dark)
     }
     val wallpaper = if (android.os.Build.VERSION.SDK_INT >= 27) runCatching {
