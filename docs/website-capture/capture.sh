@@ -99,11 +99,14 @@ if want phone; then
   for scheme in light dark black; do
     extra=',"textSize":58'; start $scheme red "$notes/Physics/Diffraction grating.md"; shot narrow-contrast-$scheme
     [ $scheme = black ] && continue
+    # A touch wider (822 px): beside the formatting switch, 760 px clips the Split button.
+    msg 'output HEADLESS-1 scale 1.85'; right=800
     for mode in read live source split; do
       extra=",\"gpuiMode\":\"$mode\""; start $scheme red "$fourier"
       [ $mode = live ] && { click 380 "${LIVE_Y:-500}" 2; park; sleep 1.5; }
       shot narrow-$mode-$scheme
     done
+    msg 'output HEADLESS-1 scale 2'; right=740
     extra=; start $scheme red "$fourier"
     $d move 380 500 >/dev/null; $d scroll "${NARROW_AGENT_SCROLL:-3}" >/dev/null; sleep 1.5; park; sleep 1; shot narrow-agent-$scheme
     $d move 380 500 >/dev/null; $d scroll 30 >/dev/null; sleep 1.5; park; sleep 1; shot narrow-end-$scheme

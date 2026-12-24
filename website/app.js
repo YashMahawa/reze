@@ -350,6 +350,14 @@
     });
   });
 
+  /* Looping clips play only while they are on screen; with reduced motion they wait for a click. */
+  const loopObserver = new IntersectionObserver(entries => {
+    for (const { target: v, isIntersecting } of entries) {
+      if (isIntersecting && !reduce.matches) v.play().catch(() => {}); else v.pause();
+    }
+  }, { threshold: 0.3 });
+  $$('video[data-loop]').forEach(v => { v.controls = reduce.matches; loopObserver.observe(v); });
+
   /* Platform tabs */
   const tabs = $$('[role="tab"]', $('[data-tabs]'));
   const selectTab = t => {
