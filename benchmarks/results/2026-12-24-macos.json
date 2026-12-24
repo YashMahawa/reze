@@ -1,0 +1,855 @@
+{
+ "machine": [
+  "Mac18,5",
+  "Apple M6",
+  "25769803776"
+ ],
+ "macos": "27.3",
+ "commit": "a1bb3b4d",
+ "versions": {
+  "reze": "0.9.0-beta.1",
+  "obsidian": "1.16.2"
+ },
+ "settings": {
+  "runs": 5,
+  "idle_s": 30,
+  "settle_s": 10,
+  "display": "1920x1080 virtual, 1x"
+ },
+ "started": "2026-12-24T03:21:25+0530",
+ "runs": [
+  {
+   "note": "small.md",
+   "app": "reze",
+   "window_s": 0.285,
+   "cpu_settled_s": 1.21,
+   "cpu_s_to_settle": 0.18,
+   "footprint_mb": 50.2,
+   "idle_cpu_pct": 0.03,
+   "wakeups_s": 1.4,
+   "processes": 1,
+   "window": [
+    2169,
+    101,
+    1422,
+    908
+   ],
+   "other_cpu_pct_before": 154,
+   "footprint_tool_mb": 50.2,
+   "gpu_mb": 19.5,
+   "main_mb": 30.7,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 8.0,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.0
+   }
+  },
+  {
+   "note": "small.md",
+   "app": "obsidian",
+   "window_s": 0.406,
+   "cpu_settled_s": 1.32,
+   "cpu_s_to_settle": 0.92,
+   "footprint_mb": 179.7,
+   "idle_cpu_pct": 1.1,
+   "wakeups_s": 3.5,
+   "processes": 4,
+   "window": [
+    2173,
+    88,
+    1414,
+    904
+   ],
+   "other_cpu_pct_before": 44,
+   "footprint_tool_mb": 179.7,
+   "gpu_mb": 9.4,
+   "main_mb": 170.3,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.8,
+    "CoreGraphics": 0.0,
+    "IOSurface": 5.8,
+    "Owned physical footprint (unmapped) (graphics)": 1.8
+   }
+  },
+  {
+   "note": "small.md",
+   "app": "obsidian",
+   "window_s": 0.471,
+   "cpu_settled_s": 1.58,
+   "cpu_s_to_settle": 0.91,
+   "footprint_mb": 179.3,
+   "idle_cpu_pct": 1.08,
+   "wakeups_s": 3.6,
+   "processes": 4,
+   "window": [
+    2163,
+    82,
+    1434,
+    916
+   ],
+   "other_cpu_pct_before": 124,
+   "footprint_tool_mb": 179.3,
+   "gpu_mb": 9.4,
+   "main_mb": 169.9,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.8,
+    "CoreGraphics": 0.0,
+    "IOSurface": 5.8,
+    "Owned physical footprint (unmapped) (graphics)": 1.8
+   }
+  },
+  {
+   "note": "small.md",
+   "app": "reze",
+   "window_s": 0.289,
+   "cpu_settled_s": 1.24,
+   "cpu_s_to_settle": 0.19,
+   "footprint_mb": 49.6,
+   "idle_cpu_pct": 0.03,
+   "wakeups_s": 1.1,
+   "processes": 1,
+   "window": [
+    2167,
+    100,
+    1426,
+    910
+   ],
+   "other_cpu_pct_before": 16,
+   "footprint_tool_mb": 49.6,
+   "gpu_mb": 19.5,
+   "main_mb": 30.1,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 8.0,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.0
+   }
+  },
+  {
+   "note": "small.md",
+   "app": "reze",
+   "window_s": 0.265,
+   "cpu_settled_s": 1.2,
+   "cpu_s_to_settle": 0.18,
+   "footprint_mb": 50.0,
+   "idle_cpu_pct": 0.03,
+   "wakeups_s": 1.1,
+   "processes": 1,
+   "window": [
+    2167,
+    99,
+    1426,
+    912
+   ],
+   "other_cpu_pct_before": 30,
+   "footprint_tool_mb": 50.0,
+   "gpu_mb": 19.5,
+   "main_mb": 30.5,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 8.0,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.0
+   }
+  },
+  {
+   "note": "small.md",
+   "app": "obsidian",
+   "window_s": 0.419,
+   "cpu_settled_s": 1.19,
+   "cpu_s_to_settle": 0.91,
+   "footprint_mb": 180.3,
+   "idle_cpu_pct": 1.05,
+   "wakeups_s": 3.5,
+   "processes": 4,
+   "window": [
+    2173,
+    88,
+    1414,
+    904
+   ],
+   "other_cpu_pct_before": 38,
+   "footprint_tool_mb": 180.3,
+   "gpu_mb": 9.4,
+   "main_mb": 170.9,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.8,
+    "CoreGraphics": 0.0,
+    "IOSurface": 5.8,
+    "Owned physical footprint (unmapped) (graphics)": 1.7
+   }
+  },
+  {
+   "note": "small.md",
+   "app": "obsidian",
+   "window_s": 0.402,
+   "cpu_settled_s": 1.31,
+   "cpu_s_to_settle": 0.9,
+   "footprint_mb": 178.7,
+   "idle_cpu_pct": 0.97,
+   "wakeups_s": 3.5,
+   "processes": 4,
+   "window": [
+    2174,
+    89,
+    1412,
+    902
+   ],
+   "other_cpu_pct_before": 117,
+   "footprint_tool_mb": 178.7,
+   "gpu_mb": 9.4,
+   "main_mb": 169.3,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.8,
+    "CoreGraphics": 0.0,
+    "IOSurface": 5.8,
+    "Owned physical footprint (unmapped) (graphics)": 1.8
+   }
+  },
+  {
+   "note": "small.md",
+   "app": "reze",
+   "window_s": 0.289,
+   "cpu_settled_s": 0.29,
+   "cpu_s_to_settle": 0.19,
+   "footprint_mb": 50.3,
+   "idle_cpu_pct": 0.03,
+   "wakeups_s": 1.2,
+   "processes": 1,
+   "window": [
+    2169,
+    101,
+    1422,
+    908
+   ],
+   "other_cpu_pct_before": 121,
+   "footprint_tool_mb": 50.3,
+   "gpu_mb": 19.5,
+   "main_mb": 30.8,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 8.0,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.0
+   }
+  },
+  {
+   "note": "small.md",
+   "app": "reze",
+   "window_s": 0.266,
+   "cpu_settled_s": 1.19,
+   "cpu_s_to_settle": 0.18,
+   "footprint_mb": 50.0,
+   "idle_cpu_pct": 0.03,
+   "wakeups_s": 1.2,
+   "processes": 1,
+   "window": [
+    2168,
+    100,
+    1424,
+    910
+   ],
+   "other_cpu_pct_before": 47,
+   "footprint_tool_mb": 50.0,
+   "gpu_mb": 19.5,
+   "main_mb": 30.5,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 8.0,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.1
+   }
+  },
+  {
+   "note": "small.md",
+   "app": "obsidian",
+   "window_s": 0.403,
+   "cpu_settled_s": 1.32,
+   "cpu_s_to_settle": 0.91,
+   "footprint_mb": 179.2,
+   "idle_cpu_pct": 1.01,
+   "wakeups_s": 3.6,
+   "processes": 4,
+   "window": [
+    2173,
+    88,
+    1414,
+    904
+   ],
+   "other_cpu_pct_before": 31,
+   "footprint_tool_mb": 179.2,
+   "gpu_mb": 9.3,
+   "main_mb": 169.9,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.8,
+    "CoreGraphics": 0.0,
+    "IOSurface": 5.8,
+    "Owned physical footprint (unmapped) (graphics)": 1.7
+   }
+  },
+  {
+   "note": "medium.md",
+   "app": "reze",
+   "window_s": 0.29,
+   "cpu_settled_s": 0.75,
+   "cpu_s_to_settle": 0.23,
+   "footprint_mb": 54.1,
+   "idle_cpu_pct": 0.03,
+   "wakeups_s": 1.1,
+   "processes": 1,
+   "window": [
+    2171,
+    102,
+    1418,
+    906
+   ],
+   "other_cpu_pct_before": 103,
+   "footprint_tool_mb": 54.1,
+   "gpu_mb": 15.5,
+   "main_mb": 38.7,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 3.9,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.0
+   }
+  },
+  {
+   "note": "medium.md",
+   "app": "obsidian",
+   "window_s": 0.404,
+   "cpu_settled_s": 1.31,
+   "cpu_s_to_settle": 1.3,
+   "footprint_mb": 234.1,
+   "idle_cpu_pct": 1.2,
+   "wakeups_s": 3.9,
+   "processes": 4,
+   "window": [
+    2174,
+    89,
+    1412,
+    902
+   ],
+   "other_cpu_pct_before": 37,
+   "footprint_tool_mb": 234.1,
+   "gpu_mb": 14.3,
+   "main_mb": 219.8,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.8,
+    "CoreGraphics": 0.0,
+    "IOSurface": 10.6,
+    "Owned physical footprint (unmapped) (graphics)": 1.7
+   }
+  },
+  {
+   "note": "medium.md",
+   "app": "obsidian",
+   "window_s": 0.461,
+   "cpu_settled_s": 1.37,
+   "cpu_s_to_settle": 1.32,
+   "footprint_mb": 235.2,
+   "idle_cpu_pct": 1.31,
+   "wakeups_s": 3.7,
+   "processes": 4,
+   "window": [
+    2168,
+    85,
+    1424,
+    910
+   ],
+   "other_cpu_pct_before": 115,
+   "footprint_tool_mb": 235.2,
+   "gpu_mb": 14.4,
+   "main_mb": 220.8,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.9,
+    "CoreGraphics": 0.0,
+    "IOSurface": 10.6,
+    "Owned physical footprint (unmapped) (graphics)": 1.8
+   }
+  },
+  {
+   "note": "medium.md",
+   "app": "reze",
+   "window_s": 0.281,
+   "cpu_settled_s": 1.2,
+   "cpu_s_to_settle": 0.22,
+   "footprint_mb": 53.3,
+   "idle_cpu_pct": 0.03,
+   "wakeups_s": 1.3,
+   "processes": 1,
+   "window": [
+    2168,
+    100,
+    1424,
+    910
+   ],
+   "other_cpu_pct_before": 112,
+   "footprint_tool_mb": 53.3,
+   "gpu_mb": 15.5,
+   "main_mb": 37.8,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 3.9,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.1
+   }
+  },
+  {
+   "note": "medium.md",
+   "app": "reze",
+   "window_s": 0.252,
+   "cpu_settled_s": 1.28,
+   "cpu_s_to_settle": 0.22,
+   "footprint_mb": 0.0,
+   "idle_cpu_pct": -0.74,
+   "wakeups_s": -5.7,
+   "processes": 0,
+   "window": [
+    2174,
+    104,
+    1412,
+    902
+   ],
+   "other_cpu_pct_before": 109,
+   "invalid": "Reze had exited before the end of the idle window (no crash report on the Mac; cause unknown). Left out of the medians."
+  },
+  {
+   "note": "medium.md",
+   "app": "obsidian",
+   "window_s": 0.466,
+   "cpu_settled_s": 1.18,
+   "cpu_s_to_settle": 1.36,
+   "footprint_mb": 238.2,
+   "idle_cpu_pct": 1.22,
+   "wakeups_s": 3.3,
+   "processes": 4,
+   "window": [
+    2166,
+    84,
+    1428,
+    912
+   ],
+   "other_cpu_pct_before": 75,
+   "footprint_tool_mb": 238.2,
+   "gpu_mb": 14.4,
+   "main_mb": 223.8,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 2.0,
+    "CoreGraphics": 0.0,
+    "IOSurface": 10.6,
+    "Owned physical footprint (unmapped) (graphics)": 1.7
+   }
+  },
+  {
+   "note": "medium.md",
+   "app": "obsidian",
+   "window_s": 0.438,
+   "cpu_settled_s": 6.06,
+   "cpu_s_to_settle": 1.43,
+   "footprint_mb": 237.8,
+   "idle_cpu_pct": 1.2,
+   "wakeups_s": 3.1,
+   "processes": 4,
+   "window": [
+    2169,
+    86,
+    1422,
+    908
+   ],
+   "other_cpu_pct_before": 69,
+   "footprint_tool_mb": 237.8,
+   "gpu_mb": 15.5,
+   "main_mb": 222.3,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.9,
+    "CoreGraphics": 0.0,
+    "IOSurface": 11.3,
+    "Owned physical footprint (unmapped) (graphics)": 2.2
+   }
+  },
+  {
+   "note": "medium.md",
+   "app": "reze",
+   "window_s": 0.332,
+   "cpu_settled_s": 1.22,
+   "cpu_s_to_settle": 0.23,
+   "footprint_mb": 58.5,
+   "idle_cpu_pct": 0.11,
+   "wakeups_s": 3.0,
+   "processes": 1,
+   "window": [
+    2165,
+    98,
+    1430,
+    914
+   ],
+   "other_cpu_pct_before": 118,
+   "footprint_tool_mb": 58.5,
+   "gpu_mb": 15.5,
+   "main_mb": 43.0,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 3.9,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.1
+   }
+  },
+  {
+   "note": "medium.md",
+   "app": "reze",
+   "window_s": 0.251,
+   "cpu_settled_s": 1.3,
+   "cpu_s_to_settle": 0.22,
+   "footprint_mb": 53.3,
+   "idle_cpu_pct": 0.03,
+   "wakeups_s": 1.3,
+   "processes": 1,
+   "window": [
+    2171,
+    102,
+    1418,
+    906
+   ],
+   "other_cpu_pct_before": 96,
+   "footprint_tool_mb": 53.3,
+   "gpu_mb": 15.5,
+   "main_mb": 37.8,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 3.9,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.0
+   }
+  },
+  {
+   "note": "medium.md",
+   "app": "obsidian",
+   "window_s": 0.444,
+   "cpu_settled_s": 1.33,
+   "cpu_s_to_settle": 1.31,
+   "footprint_mb": 233.7,
+   "idle_cpu_pct": 1.28,
+   "wakeups_s": 5.1,
+   "processes": 4,
+   "window": [
+    2169,
+    86,
+    1422,
+    908
+   ],
+   "other_cpu_pct_before": 43,
+   "footprint_tool_mb": 233.7,
+   "gpu_mb": 14.7,
+   "main_mb": 219.0,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.8,
+    "CoreGraphics": 0.0,
+    "IOSurface": 10.6,
+    "Owned physical footprint (unmapped) (graphics)": 2.2
+   }
+  },
+  {
+   "note": "large.md",
+   "app": "reze",
+   "window_s": 0.261,
+   "cpu_settled_s": 1.16,
+   "cpu_s_to_settle": 0.36,
+   "footprint_mb": 90.4,
+   "idle_cpu_pct": 0.03,
+   "wakeups_s": 1.1,
+   "processes": 1,
+   "window": [
+    2172,
+    102,
+    1416,
+    906
+   ],
+   "other_cpu_pct_before": 151,
+   "footprint_tool_mb": 90.4,
+   "gpu_mb": 15.8,
+   "main_mb": 74.6,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 4.2,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.1
+   }
+  },
+  {
+   "note": "large.md",
+   "app": "obsidian",
+   "window_s": 0.465,
+   "cpu_settled_s": 1.9,
+   "cpu_s_to_settle": 2.34,
+   "footprint_mb": 303.5,
+   "idle_cpu_pct": 1.38,
+   "wakeups_s": 3.5,
+   "processes": 4,
+   "window": [
+    2168,
+    85,
+    1424,
+    910
+   ],
+   "other_cpu_pct_before": 34,
+   "footprint_tool_mb": 303.5,
+   "gpu_mb": 15.6,
+   "main_mb": 287.9,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.9,
+    "CoreGraphics": 0.0,
+    "IOSurface": 11.3,
+    "Owned physical footprint (unmapped) (graphics)": 2.2
+   }
+  },
+  {
+   "note": "large.md",
+   "app": "obsidian",
+   "window_s": 0.379,
+   "cpu_settled_s": 1.87,
+   "cpu_s_to_settle": 2.33,
+   "footprint_mb": 302.3,
+   "idle_cpu_pct": 1.48,
+   "wakeups_s": 4.5,
+   "processes": 4,
+   "window": [
+    2174,
+    89,
+    1412,
+    902
+   ],
+   "other_cpu_pct_before": 109,
+   "footprint_tool_mb": 302.3,
+   "gpu_mb": 15.1,
+   "main_mb": 287.2,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.8,
+    "CoreGraphics": 0.0,
+    "IOSurface": 11.0,
+    "Owned physical footprint (unmapped) (graphics)": 2.2
+   }
+  },
+  {
+   "note": "large.md",
+   "app": "reze",
+   "window_s": 0.268,
+   "cpu_settled_s": 1.19,
+   "cpu_s_to_settle": 0.36,
+   "footprint_mb": 90.8,
+   "idle_cpu_pct": 0.03,
+   "wakeups_s": 1.2,
+   "processes": 1,
+   "window": [
+    2172,
+    102,
+    1416,
+    906
+   ],
+   "other_cpu_pct_before": 124,
+   "footprint_tool_mb": 90.8,
+   "gpu_mb": 15.8,
+   "main_mb": 75.1,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 4.2,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.0
+   }
+  },
+  {
+   "note": "large.md",
+   "app": "reze",
+   "window_s": 0.265,
+   "cpu_settled_s": 1.19,
+   "cpu_s_to_settle": 0.36,
+   "footprint_mb": 89.9,
+   "idle_cpu_pct": 0.03,
+   "wakeups_s": 1.3,
+   "processes": 1,
+   "window": [
+    2169,
+    101,
+    1422,
+    908
+   ],
+   "other_cpu_pct_before": 32,
+   "footprint_tool_mb": 89.9,
+   "gpu_mb": 15.8,
+   "main_mb": 74.1,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 4.2,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.0
+   }
+  },
+  {
+   "note": "large.md",
+   "app": "obsidian",
+   "window_s": 0.398,
+   "cpu_settled_s": 1.88,
+   "cpu_s_to_settle": 2.32,
+   "footprint_mb": 303.1,
+   "idle_cpu_pct": 1.46,
+   "wakeups_s": 3.6,
+   "processes": 4,
+   "window": [
+    2173,
+    88,
+    1414,
+    904
+   ],
+   "other_cpu_pct_before": 39,
+   "footprint_tool_mb": 303.1,
+   "gpu_mb": 15.5,
+   "main_mb": 287.6,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.8,
+    "CoreGraphics": 0.0,
+    "IOSurface": 11.3,
+    "Owned physical footprint (unmapped) (graphics)": 2.2
+   }
+  },
+  {
+   "note": "large.md",
+   "app": "obsidian",
+   "window_s": 0.385,
+   "cpu_settled_s": 1.87,
+   "cpu_s_to_settle": 2.31,
+   "footprint_mb": 304.0,
+   "idle_cpu_pct": 1.48,
+   "wakeups_s": 4.1,
+   "processes": 4,
+   "window": [
+    2174,
+    89,
+    1412,
+    902
+   ],
+   "other_cpu_pct_before": 160,
+   "footprint_tool_mb": 304.0,
+   "gpu_mb": 14.8,
+   "main_mb": 289.2,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.9,
+    "CoreGraphics": 0.0,
+    "IOSurface": 10.6,
+    "Owned physical footprint (unmapped) (graphics)": 2.2
+   }
+  },
+  {
+   "note": "large.md",
+   "app": "reze",
+   "window_s": 0.274,
+   "cpu_settled_s": 1.21,
+   "cpu_s_to_settle": 0.37,
+   "footprint_mb": 91.1,
+   "idle_cpu_pct": 0.03,
+   "wakeups_s": 1.0,
+   "processes": 1,
+   "window": [
+    2171,
+    102,
+    1418,
+    906
+   ],
+   "other_cpu_pct_before": 156,
+   "footprint_tool_mb": 91.1,
+   "gpu_mb": 15.8,
+   "main_mb": 75.3,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 4.2,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.0
+   }
+  },
+  {
+   "note": "large.md",
+   "app": "reze",
+   "window_s": 0.261,
+   "cpu_settled_s": 1.19,
+   "cpu_s_to_settle": 0.36,
+   "footprint_mb": 90.9,
+   "idle_cpu_pct": 0.03,
+   "wakeups_s": 1.2,
+   "processes": 1,
+   "window": [
+    2171,
+    102,
+    1418,
+    906
+   ],
+   "other_cpu_pct_before": 34,
+   "footprint_tool_mb": 90.9,
+   "gpu_mb": 15.8,
+   "main_mb": 75.2,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOSurface": 10.3,
+    "IOAccelerator (graphics)": 4.2,
+    "Owned physical footprint (unmapped) (graphics)": 1.1,
+    "CoreGraphics": 0.1
+   }
+  },
+  {
+   "note": "large.md",
+   "app": "obsidian",
+   "window_s": 0.4,
+   "cpu_settled_s": 1.89,
+   "cpu_s_to_settle": 2.34,
+   "footprint_mb": 301.3,
+   "idle_cpu_pct": 1.42,
+   "wakeups_s": 4.1,
+   "processes": 4,
+   "window": [
+    2174,
+    89,
+    1412,
+    902
+   ],
+   "other_cpu_pct_before": 32,
+   "footprint_tool_mb": 301.3,
+   "gpu_mb": 14.7,
+   "main_mb": 286.6,
+   "gpu_categories": {
+    "IOAccelerator": 0.1,
+    "IOAccelerator (graphics)": 1.8,
+    "CoreGraphics": 0.0,
+    "IOSurface": 10.6,
+    "Owned physical footprint (unmapped) (graphics)": 2.2
+   }
+  }
+ ],
+ "finished": "2026-12-24T03:48:10+0530",
+ "other_runs": "bench_mac.py of this run predates the automatic repeat of such a run"
+}

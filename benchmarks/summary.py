@@ -22,7 +22,6 @@ LINUX = [("window_ms", "window_s", "Window shown", "s", 0.001), ("ready_ms", "re
          ("gpu_after_scroll_mb", "gpu_after_scroll_mb", "GPU memory after scrolling", "MB", 1)]
 MAC = [("window_s", "window_s", "Window shown", "s", 1), ("cpu_settled_s", "cpu_settled_s", "CPU settled after launch", "s", 1),
        ("main_mb", "memory_mb", "Memory (footprint, without GPU)", "MB", 1), ("gpu_mb", "gpu_mb", "GPU memory", "MB", 1),
-       ("footprint_mb", "memory_total_mb", "Memory footprint, total", "MB", 1),
        ("idle_cpu_pct", "idle_cpu_pct", "Idle CPU", "%", 1), ("wakeups_s", "idle_wakeups_s", "Idle wakeups", "/s", 1)]
 WINDOWS = [("window_ms", "window_s", "Window shown", "s", 0.001), ("ready_ms", "ready_s", "Note fully drawn", "s", 0.001),
            ("private_ws_mb", "memory_mb", "Memory (private working set)", "MB", 1),
@@ -75,14 +74,16 @@ def main(date):
                                    "obsidian": data["versions"][other]},
                                    "notes": {n: compare(rows(n, "supermd"), rows(n, other), LINUX, n != "small") for n in NOTES}}
     if data := load(date, "macos"):
-        rows = lambda note, app: [r for r in data["runs"] if r["note"] == note + ".md" and r["app"] == app]
+        rows = lambda note, app: [r for r in data["runs"] if r["note"] == note + ".md" and r["app"] == app and not r.get("invalid")]
         platforms["macos"] = {"commit": data["commit"], "versions": data["versions"],
                               "notes": {n: compare(rows(n, "reze"), rows(n, "obsidian"), MAC, n != "small") for n in NOTES}}
-    for name in ("windows-arm64", "windows-x64"):
-        if data := load(date, name):
+    # ARM64 builds of both apps is the like-for-like pair. Releases of Reze are x64
+    # only; that build, emulated, is reported apart ("x64_windows" is not a site id).
+    for file, name in (("windows-arm64", "windows"), ("windows-x64", "x64_windows")):
+        if data := load(date, file):
             rows = lambda note, app: data["results"][note][app]["runs"]
             platforms[name] = {"commit": data["commit"], "versions": data["versions"],
-                               "notes": {n: compare(rows(n, "reze"), rows(n, "obsidian"), WINDOWS) for n in data["results"]}}
+                               "notes": {n: compare(rows(n, "reze"), rows(n, "obsidian"), WINDOWS, n != "small") for n in data["results"]}}
     if data := load(date, "android"):
         platforms["android"] = {"commit": data["commit"], "versions": data["versions"],
                                 "notes": {"large": compare(data["runs"]["reze"], data["runs"]["obsidian"], ANDROID)}}

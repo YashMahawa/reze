@@ -1,10 +1,12 @@
 # Reze vs Obsidian: how the numbers are measured
 
-## Run of 24 December 2026 (Linux only so far)
+## Run of 24 December 2026
 
-**Only the Linux figures below are new and complete.** macOS was started and
-discarded (another heavy job ran on the Mac); Windows and Android were not
-measured. Do not read the 23 December files as final: they are shortened passes.
+Linux, macOS and Windows (ARM64 virtual machine) are measured in full.
+**Android was not measured in this run**, and neither was the released x64
+Windows build. Do not read the 23 December files as final: they are shortened passes.
+
+### Linux
 
 - Reze 0.9.0-beta.1 (GPUI), commit `6a5ca0de`, built with the release
   pipeline's Linux builder image and script (`packaging/linux/gpui/build.sh`),
@@ -71,6 +73,119 @@ higher too (104/111/141 MB against 88/98/115 MB). Opening is faster (note fully
 drawn in 0.24/0.26/0.32 s against 0.37/0.52/0.65 s), scrolling takes less CPU
 (3.2 and 4.1 % on the medium and large notes against 7.4 and 8.7 %) and idle
 wakeups fell from about 0.5 a second to none measured.
+
+## macOS, 24 December
+
+Reze commit `a1bb3b4d`, release profile, arm64, built on the Mac with
+`gpui_platform/runtime_shaders` (it has no Xcode Metal compiler; releases are
+built with precompiled shaders) and a benchmark-only patch that opens the
+window on a second display. Obsidian 1.16.2. Mac mini, Apple M6, 24 GB, macOS
+27.3, 1920x1080 virtual monitor at 1x, on mains. One warm-up, five runs per app
+and note, alternating. Raw: `results/2026-12-24-macos.json`.
+
+- Memory is `phys_footprint`; GPU memory is its IOSurface, IOAccelerator and
+  "(graphics)" categories from `footprint(1)`, shown apart.
+- "CPU settled" is when the app stopped using more than 5 % of a core for 2 s.
+  "Note fully drawn" and scrolling need screen-recording and accessibility
+  grants and were **not measured**.
+- One Reze run on the medium note was left out: the app had exited before the
+  end of the 30 s idle window. There was no crash report and the cause is
+  unknown, so Reze has four runs there.
+- The desktop and ordinary background services stayed on; other builds were
+  held off by a lock.
+
+#### Small note
+
+| Measurement | Reze | Obsidian | Difference |
+|---|---:|---:|---:|
+| Window shown | 0.28 s | 0.41 s | -32 % |
+| CPU settled after launch | 1.2 s | 1.32 s | -9 % |
+| Memory (footprint, without GPU) | 30.5 MB | 169.9 MB | -82 % |
+| GPU memory | 19.5 MB | 9.4 MB | +107 % |
+| Idle CPU | 0.03 % | 1.05 % | -97 % |
+| Idle wakeups | 1.2 /s | 3.5 /s | -66 % |
+
+#### Medium note
+
+| Measurement | Reze | Obsidian | Difference |
+|---|---:|---:|---:|
+| Window shown | 0.29 s | 0.44 s | -34 % |
+| CPU settled after launch | 1.21 s | 1.33 s | -9 % |
+| Memory (footprint, without GPU) | 38.25 MB | 220.8 MB | -83 % |
+| GPU memory | 15.5 MB | 14.4 MB | +8 % |
+| Idle CPU | 0.03 % | 1.22 % | -98 % |
+| Idle wakeups | 1.3 /s | 3.7 /s | -65 % |
+
+#### Large note
+
+| Measurement | Reze | Obsidian | Difference |
+|---|---:|---:|---:|
+| Window shown | 0.27 s | 0.4 s | -32 % |
+| CPU settled after launch | 1.19 s | 1.88 s | -37 % |
+| Memory (footprint, without GPU) | 75.1 MB | 287.6 MB | -74 % |
+| GPU memory | 15.8 MB | 15.1 MB | +5 % |
+| Idle CPU | 0.03 % | 1.46 % | -98 % |
+| Idle wakeups | 1.2 /s | 4.1 /s | -71 % |
+
+## Windows, 24 December (virtual machine, ARM64)
+
+Windows 11 Pro 26100 in QEMU on the Mac mini: 6 cores, 6 GB, **no GPU
+(software rendering) and an 800x600 screen**, both apps maximized. Figures from
+a VM say nothing about frame pacing and should not be compared with a real PC.
+
+- Reze commit `a1bb3b4d`, `cargo build --locked --release` for ARM64 inside the
+  VM. **Releases of Reze for Windows are x64 only**; that build (which would run
+  emulated here) has not been measured.
+- Obsidian 1.16.2 from the official installer (its ARM64 build is what it
+  installs on ARM; the binary's architecture was not checked).
+- One warm-up, five runs per app and note, alternating. Raw:
+  `results/2026-12-24-windows-arm64.json`.
+- Memory is private working set summed over the app's processes. There is no
+  GPU memory to report.
+
+#### Small note
+
+| Measurement | Reze | Obsidian | Difference |
+|---|---:|---:|---:|
+| Window shown | 0.1 s | 0.32 s | -69 % |
+| Note fully drawn | 1.09 s | 1.26 s | -14 % |
+| Memory (private working set) | 24 MB | 138.3 MB | -83 % |
+| Committed memory | 41.4 MB | 237.4 MB | -83 % |
+| Idle CPU | 0.1 % | 1.35 % | -93 % |
+| Idle wakeups | 9.1 /s | 133.3 /s | -93 % |
+
+#### Medium note
+
+| Measurement | Reze | Obsidian | Difference |
+|---|---:|---:|---:|
+| Window shown | 0.08 s | 0.37 s | -78 % |
+| Note fully drawn | 1.08 s | 1.27 s | -15 % |
+| Memory (private working set) | 29.5 MB | 185.5 MB | -84 % |
+| Committed memory | 42.9 MB | 286.6 MB | -85 % |
+| Idle CPU | 0 % | 1.5 % | -100 % |
+| Idle wakeups | 9.8 /s | 131.8 /s | -93 % |
+| CPU while scrolling | 51.9 % | 9.1 % | +470 % |
+| Memory after scrolling | 44.6 MB | 202.1 MB | -78 % |
+
+#### Large note
+
+| Measurement | Reze | Obsidian | Difference |
+|---|---:|---:|---:|
+| Window shown | 0.09 s | 0.33 s | -73 % |
+| Note fully drawn | 1.07 s | 1.27 s | -16 % |
+| Memory (private working set) | 60.8 MB | 264.3 MB | -77 % |
+| Committed memory | 75.3 MB | 366 MB | -79 % |
+| Idle CPU | 0.16 % | 2.12 % | -92 % |
+| Idle wakeups | 9.1 /s | 174.2 /s | -95 % |
+| CPU while scrolling | 55.2 % | 10.6 % | +421 % |
+| Memory after scrolling | 81.2 MB | 283 MB | -71 % |
+
+**Where Reze is worse on Windows: scrolling CPU**, five times Obsidian's on the
+medium and large notes (52 and 55 % of a core against 9 and 11 %). Without a
+GPU every Reze frame is drawn by the processor. Reze also moved further per
+wheel step (see `scroll_changed_frac`), so the two do not scroll the same
+distance. Reze used 32 % of a core while the wheel turned over the small note,
+which has nothing to scroll.
 
 ## Earlier run: the GTK app (7 and 8 December)
 
@@ -330,10 +445,10 @@ measure the current apps.
 - **Android**: `android/bench_android.py` (Reze against Obsidian: cold start,
   memory, scroll CPU and frames) and `android/measure.sh` (Reze in each mode).
 - **Windows**: `windows/bench_windows.ps1`, run inside the signed-in session.
-  Written for this run but **never executed yet**.
+  Run in a QEMU VM for the 24 December figures.
 
 The 24 December changes to `bench_android.py` (graphics memory, wakeups,
-warm-up) are also untested; `bench_mac.py` passed a one-run trial.
+warm-up) are untested.
 
 ## Saved results
 

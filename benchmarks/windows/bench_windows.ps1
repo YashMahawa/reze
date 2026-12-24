@@ -128,7 +128,7 @@ function Prepare($app, $note) {
     $ts = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     WriteText "$data\obsidian.json" (@{ vaults = @{ $id = @{ path = $vault; ts = $ts; open = $true } }; updateDisabled = $true } | ConvertTo-Json -Depth 5)
     $x = [int](($W - 1440) / 2); $y = [int](($H - 920) / 2)
-    WriteText "$data\$id.json" (@{ x = $x; y = $y; width = 1440; height = 920; isMaximized = $false; devTools = $false; zoom = 0 } | ConvertTo-Json)
+    WriteText "$data\$id.json" (@{ x = $x; y = $y; width = 1440; height = 920; isMaximized = ($W -lt 1536 -or $H -lt 920); devTools = $false; zoom = 0 } | ConvertTo-Json)
     $leaf = @{ id = 'l'; type = 'leaf'; state = @{ type = 'markdown'; state = @{ file = $note; mode = 'preview'; source = $false } } }
     $workspace = @{ main = @{ id = 'm'; type = 'split'; direction = 'vertical'; children = @(@{ id = 't'; type = 'tabs'; children = @($leaf) }) }; active = 'l'; lastOpenFiles = @($note) }
     WriteText "$vault\.obsidian\workspace.json" ($workspace | ConvertTo-Json -Depth 12)
@@ -197,6 +197,7 @@ function RunOnce($app, $note, $shot) {
     $s0 = Switches $procs; $c0 = Cpu $procs; $t0 = $clock.Elapsed.TotalSeconds
     Start-Sleep 30
     $c1 = Cpu $procs; $s1 = Switches $procs; $t1 = $clock.Elapsed.TotalSeconds
+    if (-not (AppProcs $app)) { throw "$app exited while idle" }
     $mem = Memory $procs
     if ($shot) {
         $bmp = New-Object System.Drawing.Bitmap $W, $H

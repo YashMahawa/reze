@@ -70,6 +70,13 @@ def busy_pct():
     out = subprocess.run(["ps", "-A", "-o", "pid=,%cpu="], capture_output=True, text=True).stdout
     return sum(float(c) for p, c in (l.split() for l in out.splitlines()) if int(p) != os.getpid())
 
+def no_blender():
+    """A render would skew the figures (and ours would slow it): stop the session."""
+    if subprocess.run(["pgrep", "-ix", "blender"], capture_output=True).returncode == 0:
+        for app in APPS:
+            stop(bundle(app))
+        raise SystemExit("BLENDER is running: session stopped")
+
 def wait_quiet():
     for _ in range(60):
         busy = busy_pct()
@@ -123,6 +130,7 @@ def run(app, note, display_x):
     marker = bundle(app)
     for other in APPS:
         stop(bundle(other))
+    no_blender()
     busy = wait_quiet()
     command = prepare(app, note, display_x)
     start = time.monotonic()
@@ -154,7 +162,10 @@ def run(app, note, display_x):
     t0 = time.monotonic(); time.sleep(IDLE_S)
     pids = pids_of(marker)
     mem, cpu1, wk1 = totals(pids)
+    if not pids:
+        return None  # the app exited while idle: the run is repeated and counted
     span = time.monotonic() - t0
+    no_blender()  # a run it overlapped is not kept
     detail = breakdown(pids)
     result = {"window_s": round(shown[0], 3), "cpu_settled_s": round(settled, 2), "cpu_s_to_settle": round(cpu_to_settle, 2),
               "footprint_mb": round(mem, 1), "idle_cpu_pct": round((cpu1 - cpu0) / span * 100, 2),
@@ -165,6 +176,15 @@ def run(app, note, display_x):
                       main_mb=round(detail[0] - detail[1], 1), gpu_categories=detail[2])
     stop(marker)
     return result
+
+def measured(app, note, display_x):
+    """One valid run, and how often the app had exited before it."""
+    for exits in range(3):
+        result = run(app, note, display_x)
+        if result:
+            return {**result, "app_exited_runs_before": exits}
+        print(f"  {app} exited while idle on {note}; repeating", flush=True)
+    raise SystemExit(f"{app} exited three times on {note}")
 
 def option(name, default=""):
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
@@ -183,12 +203,12 @@ everything = {"machine": sh("sysctl", "-n", "hw.model", "machdep.cpu.brand_strin
               "settings": {"runs": runs, "idle_s": IDLE_S, "settle_s": SETTLE_S, "display": "1920x1080 virtual, 1x"},
               "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "runs": []}
 (B / "work").mkdir(exist_ok=True)
-for note in NOTES:
+for note in option("--notes", ",".join(NOTES)).split(","):
     for app in APPS:
         run(app, note, display_x)  # warm-up
     for i in range(runs):
         for app in (APPS if i % 2 == 0 else APPS[::-1]):
-            row = {"note": note, "app": app, **run(app, note, display_x)}
+            row = {"note": note, "app": app, **measured(app, note, display_x)}
             print(json.dumps(row), flush=True)
             everything["runs"].append(row)
             saved.write_text(json.dumps(everything, indent=1))
