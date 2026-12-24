@@ -83,12 +83,23 @@ pub fn choose(item: &ClipboardItem, before: &str, is_file: impl Fn(&Path) -> boo
         return None;
     }
     if !reze_document::editing::in_code(before) {
+        // An SVG copied as text (Reze's "Copy as SVG", a drawing app) goes
+        // in as a picture; inside code it stays as written.
+        if is_svg(&text) {
+            return Some(Pasted::Image { bytes: text.into_bytes(), format: ImageFormat::Svg });
+        }
         if let Some(mut files) = text_file_list(&text).filter(|files| files.iter().all(|file| is_picture(file) && is_file(file.as_path()))) {
             files.truncate(MAX_FILES);
             return Some(Pasted::Files(files));
         }
     }
     Some(Pasted::Text(text))
+}
+
+/// Whether `text` is one whole SVG document.
+fn is_svg(text: &str) -> bool {
+    let text = text.trim_start_matches('\u{feff}').trim();
+    (text.starts_with("<svg") || text.starts_with("<?xml")) && text.contains("<svg") && text.ends_with("</svg>")
 }
 
 /// The files a file manager's copy names as text: every non-empty line a
@@ -258,6 +269,17 @@ mod tests {
 
     fn text(words: &str) -> ClipboardEntry {
         ClipboardEntry::String(ClipboardString::new(words.to_owned()))
+    }
+
+    #[test]
+    fn svg_text_pastes_as_a_picture_except_in_code() {
+        let svg = "<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>\n";
+        let item = ClipboardItem { entries: vec![text(svg)] };
+        let picture = Some(Pasted::Image { bytes: svg.as_bytes().to_vec(), format: ImageFormat::Svg });
+        assert_eq!(choose(&item, "", |_| false), picture);
+        assert_eq!(choose(&item, "```svg\n", |_| false), Some(Pasted::Text(svg.to_owned())));
+        let words = ClipboardItem { entries: vec![text("<svg> starts an SVG")] };
+        assert_eq!(choose(&words, "", |_| false), Some(Pasted::Text("<svg> starts an SVG".to_owned())));
     }
 
     fn item(entries: Vec<ClipboardEntry>) -> ClipboardItem {
