@@ -732,16 +732,16 @@ class CompactChromeAndSheetsTest {
         shadowOf(context.contentResolver).registerOutputStream(targetUri, written)
         nextUri = targetUri
         composeRule.runOnIdle {
-            exportPairing("SuperMD-pairing.json", "{\"origin\":\"https://relay.example\"}".toByteArray(Charsets.UTF_8))
+            exportPairing("Reze-pairing.json", "{\"origin\":\"https://relay.example\"}".toByteArray(Charsets.UTF_8))
         }
-        assertEquals(listOf("SuperMD-pairing.json"), launchedInputs)
+        assertEquals(listOf("Reze-pairing.json"), launchedInputs)
         assertEquals("{\"origin\":\"https://relay.example\"}", written.toString(Charsets.UTF_8.name()))
         assertEquals(listOf("Trusted pairing file saved. Share it only with a device you trust."), messages)
 
         // Cancelled picker (null URI) leaves messages untouched
         nextUri = null
         composeRule.runOnIdle {
-            exportPairing("SuperMD-pairing.json", "ignored".toByteArray(Charsets.UTF_8))
+            exportPairing("Reze-pairing.json", "ignored".toByteArray(Charsets.UTF_8))
         }
         assertEquals(1, messages.size)
 
@@ -765,7 +765,7 @@ class CompactChromeAndSheetsTest {
         ShadowContentResolver.registerProviderInternal(nullStreamAuthority, nullStreamProvider)
         nextUri = Uri.parse("content://$nullStreamAuthority/null-stream.json")
         composeRule.runOnIdle {
-            exportPairing("SuperMD-pairing.json", "payload".toByteArray(Charsets.UTF_8))
+            exportPairing("Reze-pairing.json", "payload".toByteArray(Charsets.UTF_8))
         }
         assertEquals(
             "Could not save pairing file: Android could not write the pairing file",
@@ -775,7 +775,7 @@ class CompactChromeAndSheetsTest {
         // Exception thrown by ContentResolver surfaces exact failure prefix + exception message
         nextUri = Uri.parse("content://dev.supermd.test/unwritable.json")
         composeRule.runOnIdle {
-            exportPairing("SuperMD-pairing.json", "payload".toByteArray(Charsets.UTF_8))
+            exportPairing("Reze-pairing.json", "payload".toByteArray(Charsets.UTF_8))
         }
         assertEquals(
             "Could not save pairing file: No content provider: content://dev.supermd.test/unwritable.json",
@@ -802,11 +802,11 @@ class CompactChromeAndSheetsTest {
         nextUri = guideUri
         composeRule.runOnIdle {
             exportGuide(
-                "SuperMD-Live-Agent-setup.md",
+                "Reze-Live-Agent-setup.md",
                 AgentSetupGuide.instructions(syntheticConfig, "# Synthetic Skill\n\nAuthoring guidance.").toByteArray(Charsets.UTF_8),
             )
         }
-        assertEquals("SuperMD-Live-Agent-setup.md", launchedInputs.last())
+        assertEquals("Reze-Live-Agent-setup.md", launchedInputs.last())
         assertEquals("Setup instructions saved.", messages.last())
         val savedGuideText = writtenGuide.toString(Charsets.UTF_8.name())
         assertTrue(savedGuideText.contains("# Synthetic Skill"))

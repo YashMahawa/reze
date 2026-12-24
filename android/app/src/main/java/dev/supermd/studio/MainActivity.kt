@@ -3221,7 +3221,7 @@ internal fun OpenNotesGlyph() {
     val pairingExport = rememberByteDocumentExporter("application/json", stringResource(R.string.pairing_write_failed), stringResource(R.string.pairing_saved), stringResource(R.string.pairing_save_failed), activity.contentResolver) { message = it }
     fun createWorkspace() {
         runCatching { activity.agentAccessState.createPairingFile(origin) }
-            .onSuccess { origin = activity.agentAccessState.currentConfig()?.serverOrigin.orEmpty(); activity.refreshAgentRelay(); pairingExport("SuperMD-pairing.json", it.toByteArray(Charsets.UTF_8)) }
+            .onSuccess { origin = activity.agentAccessState.currentConfig()?.serverOrigin.orEmpty(); activity.refreshAgentRelay(); pairingExport("Reze-pairing.json", it.toByteArray(Charsets.UTF_8)) }
             .onFailure { message = activity.getString(R.string.could_not_create_workspace, it.message.orEmpty()) }
     }
     val pairingImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -3272,7 +3272,7 @@ internal fun OpenNotesGlyph() {
             OutlinedButton(enabled = config != null, onClick = {
                 val file = activity.agentAccessState.currentPairingFile()
                 if (file == null) message = activity.getString(R.string.join_first)
-                else pairingExport("SuperMD-pairing.json", file.toByteArray(Charsets.UTF_8))
+                else pairingExport("Reze-pairing.json", file.toByteArray(Charsets.UTF_8))
             }) { Text(stringResource(R.string.export_pairing)) }
             OutlinedButton(onClick = {
                 runCatching { activity.assets.open("bundled/reze-skill.zip").use { it.readBytes() } }
@@ -3289,7 +3289,7 @@ internal fun OpenNotesGlyph() {
                 }) { Text(stringResource(R.string.copy_mcp_url)) }
                 TextButton(onClick = {
                     val skill = runCatching { activity.assets.open("bundled/reze-agent-SKILL.md").bufferedReader().use { it.readText() } }.getOrNull()
-                    guideExport("SuperMD-Live-Agent-setup.md", AgentSetupGuide.instructions(config, skill).toByteArray(Charsets.UTF_8))
+                    guideExport("Reze-Live-Agent-setup.md", AgentSetupGuide.instructions(config, skill).toByteArray(Charsets.UTF_8))
                 }) { Text(stringResource(R.string.save_setup)) }
             }
         }
