@@ -559,4 +559,12 @@
     <string name="more_formatting">আরও ফরম্যাটিং</string>
     <string name="fmt_paragraph">অনুচ্ছেদ</string>
     <string name="fmt_insert">সন্নিবেশ</string>
+    <string name="tool_strike">কাটা দাগ</string>
+    <string name="tool_code">কোড</string>
+    <string name="tool_note_link">নোট লিঙ্ক</string>
+    <string name="tool_numbered">ক্রমিক</string>
+    <string name="tool_maths">গণিত</string>
+    <string name="tool_quote">উদ্ধৃতি</string>
+    <string name="show_keyboard">কিবোর্ড দেখান</string>
+    <string name="tool_image">ছবি বা ফাইল যোগ করুন…</string>
 </resources>

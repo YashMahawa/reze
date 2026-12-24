@@ -3,6 +3,19 @@ package dev.supermd.studio
 import dev.agichaos.reze.R
 
 import android.view.KeyEvent
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -10,7 +23,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DataArray
@@ -18,8 +30,6 @@ import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.HorizontalRule
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.DropdownMenu
@@ -107,32 +117,30 @@ internal fun shouldShowFormattingPill(
     fullscreen: Boolean,
 ): Boolean = editorReady && !readerOverlay && !fullscreen && mode in EDITABLE_MODES
 
-/** The pill's buttons left to right. "heading", "list" and "insert" open menus. */
-internal val PILL_BUTTONS = listOf("heading", "bold", "italic", "strike", "highlight", "inline_code",
-    "link", "wikilink", "list", "task", "quote", "inline_math", "insert")
+/** The pill's buttons left to right; "+" opens the tools panel. */
+internal val PILL_BUTTONS = listOf("heading", "bold", "italic", "list", "task", "link")
 
-/** The most used first: the last ones move under "more" when a pane is narrow. */
-private val PILL_PRIORITY = listOf("bold", "italic", "heading", "list", "task", "link", "highlight", "quote",
-    "strike", "inline_code", "wikilink", "inline_math", "insert")
+/** The tools panel's tiles, in reading order; "image" is the wide button under them. */
+internal val PANEL_TILES = listOf("strike", "highlight", "inline_code", "wikilink", "quote", "numbered",
+    "inline_math", "mathblock", "table", "callout", "codeblock", "divider")
 
-internal const val PILL_SLOT_DP = 44
+private val INLINE_TOOLS = setOf("strike", "highlight", "inline_code", "wikilink", "quote", "numbered", "inline_math")
 
-/** The buttons a pane [widthDp] wide shows, and those under "more". */
-internal fun fitPill(widthDp: Float): Pair<List<String>, List<String>> {
-    // Margins and padding, then a slot each; the hide button takes one.
-    val slots = ((widthDp - 24) / PILL_SLOT_DP).toInt()
-    if (slots > PILL_BUTTONS.size) return PILL_BUTTONS to emptyList()
-    val kept = PILL_PRIORITY.take((slots - 2).coerceAtLeast(2)).toSet()
-    return PILL_BUTTONS.partition { it in kept }
-}
+/**
+ * Whether the panel stays after [action]: a toggle on a selection does, so the
+ * next one is a tap away; anything that wants typing brings the keyboard back.
+ */
+internal fun panelStaysOpen(action: String, hasSelection: Boolean): Boolean = hasSelection && action in INLINE_TOOLS
 
-/** What a button with a menu offers; any other button is its own action. */
-internal fun pillMenu(button: String): List<String> = when (button) {
-    "heading" -> listOf("heading1", "heading2", "heading3", "paragraph")
-    "list" -> listOf("list", "numbered")
-    "insert" -> listOf("table", "callout", "codeblock", "mathblock", "divider", "image")
-    else -> emptyList()
-}
+/** The tools panel: gone, up in the keyboard's place, or handing back to it. */
+internal enum class ToolsPanel { Closed, Open, Returning }
+
+/**
+ * The room kept at the foot of the page. While the panel is up or leaving it
+ * holds the panel's height whatever the keyboard is doing, so nothing jumps.
+ */
+internal fun toolsReserve(panel: ToolsPanel, ime: Int, panelHeight: Int): Int =
+    if (panel == ToolsPanel.Closed) ime else maxOf(ime, panelHeight)
 
 /** Whether text following [before] is inside a code or maths block. */
 internal fun inFence(before: CharSequence): Boolean {
@@ -191,113 +199,142 @@ private val PILL_ICONS: Map<String, ImageVector> = mapOf(
     "strike" to Icons.Rounded.FormatStrikethrough, "highlight" to Icons.Rounded.BorderColor, "inline_code" to Icons.Rounded.Code,
     "link" to Icons.Rounded.Link, "wikilink" to Icons.Rounded.DataObject, "list" to Icons.AutoMirrored.Rounded.FormatListBulleted,
     "task" to Icons.Rounded.CheckBox, "quote" to Icons.Rounded.FormatQuote, "inline_math" to Icons.Rounded.Functions,
-    "insert" to Icons.Rounded.AddCircleOutline, "numbered" to Icons.Rounded.FormatListNumbered, "paragraph" to Icons.AutoMirrored.Rounded.Notes,
+    "numbered" to Icons.Rounded.FormatListNumbered, "paragraph" to Icons.AutoMirrored.Rounded.Notes,
     "heading1" to Icons.Rounded.Title, "heading2" to Icons.Rounded.Title, "heading3" to Icons.Rounded.Title,
     "table" to Icons.Rounded.TableChart, "callout" to Icons.Rounded.Info, "codeblock" to Icons.Rounded.DataArray,
     "mathblock" to Icons.Rounded.Calculate, "divider" to Icons.Rounded.HorizontalRule, "image" to Icons.Rounded.Image,
 )
 
+/** A tool's name, short enough for a tile. */
 @Composable
-private fun pillLabel(action: String): String = when (action) {
+private fun toolLabel(action: String): String = when (action) {
     "heading1", "heading2", "heading3" -> stringResource(R.string.slash_heading, action.last().digitToInt())
     "paragraph" -> stringResource(R.string.fmt_paragraph)
-    "numbered" -> stringResource(R.string.slash_numbers)
-    "insert" -> stringResource(R.string.fmt_insert)
+    "strike" -> stringResource(R.string.tool_strike)
+    "inline_code" -> stringResource(R.string.tool_code)
+    "wikilink" -> stringResource(R.string.tool_note_link)
+    "quote" -> stringResource(R.string.tool_quote)
+    "numbered" -> stringResource(R.string.tool_numbered)
+    "inline_math" -> stringResource(R.string.tool_maths)
+    "mathblock" -> stringResource(R.string.slash_maths)
     "table" -> stringResource(R.string.slash_table)
     "callout" -> stringResource(R.string.slash_callout)
     "codeblock" -> stringResource(R.string.slash_code)
-    "mathblock" -> stringResource(R.string.slash_maths)
     "divider" -> stringResource(R.string.slash_divider)
-    "image" -> stringResource(R.string.slash_picture)
+    "image" -> stringResource(R.string.tool_image)
     else -> stringResource(MARKDOWN_FORMAT_SPECS.first { it.id == action }.label)
 }
 
-/** Height of the pill and its collapsed button, and the gap under them. */
-internal val PILL_HEIGHT = 48.dp
+/** Height of the pill, and the gap under it. */
+internal val PILL_HEIGHT = 56.dp
 internal val PILL_GAP = 8.dp
+/** The tools panel's height when no keyboard has been seen. */
+internal val PANEL_HEIGHT = 290.dp
+
+private val still = Modifier.focusProperties { canFocus = false }
 
 /**
- * The floating pill of formatting buttons at the foot of the writing pane, or
- * the round button it collapses to. Never takes the keyboard from the note.
+ * The floating pill of formatting buttons at the foot of the writing pane.
+ * Never takes the keyboard from the note.
  */
 @Composable
 internal fun FormattingPill(
-    open: Boolean,
-    onOpen: (Boolean) -> Unit,
+    panelOpen: Boolean,
+    onPanel: () -> Unit,
     lit: Set<String>,
     onFormat: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = MaterialTheme.colorScheme
     val barLabel = stringResource(R.string.markdown_formatting)
-    val still = Modifier.focusProperties { canFocus = false }
-    BoxWithConstraints(modifier.fillMaxWidth().padding(bottom = PILL_GAP), contentAlignment = Alignment.BottomCenter) {
-        if (!open) {
-            Surface(onClick = { onOpen(true) }, shape = CircleShape, color = palette.surfaceContainerHigh, shadowElevation = 6.dp,
-                modifier = still.size(PILL_HEIGHT).testTag("formatting_show")) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Title, stringResource(R.string.show_formatting), Modifier.size(22.dp)) }
-            }
-            return@BoxWithConstraints
-        }
-        val (shown, rest) = fitPill(maxWidth.value)
-        var menu by remember { mutableStateOf<String?>(null) }
+    var headings by remember { mutableStateOf(false) }
+    Box(modifier.fillMaxWidth().padding(bottom = PILL_GAP), contentAlignment = Alignment.BottomCenter) {
         Surface(shape = CircleShape, color = palette.surfaceContainerHigh, contentColor = palette.onSurface, shadowElevation = 6.dp,
             modifier = still.testTag("formatting_pill").semantics { contentDescription = barLabel }) {
-            Row(Modifier.padding(horizontal = 4.dp).height(PILL_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
-                @Composable
-                fun button(id: String, icon: ImageVector, label: String, on: Boolean, choices: List<String>, click: () -> Unit) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp).height(PILL_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+                PILL_BUTTONS.forEach { id ->
+                    val on = id in lit
                     Box {
-                        Box(still.width(PILL_SLOT_DP.dp).height(40.dp).clip(CircleShape)
-                            .background(if (on) palette.secondaryContainer else Color.Transparent)
-                            .clickable(onClick = click).testTag("format_$id"), contentAlignment = Alignment.Center) {
-                            Icon(icon, label, Modifier.size(22.dp), tint = if (on) palette.onSecondaryContainer else palette.onSurface)
+                        Box(still.size(48.dp).clip(CircleShape).background(if (on) palette.secondaryContainer else Color.Transparent)
+                            .clickable { if (id == "heading") headings = true else onFormat(id) }.testTag("format_$id"),
+                            contentAlignment = Alignment.Center) {
+                            Icon(PILL_ICONS.getValue(id), toolLabel(id), Modifier.size(24.dp), tint = if (on) palette.onSecondaryContainer else palette.onSurface)
                         }
-                        if (choices.isNotEmpty()) DropdownMenu(menu == id, { menu = null }, properties = PopupProperties(focusable = false)) {
-                            choices.forEach { action ->
+                        if (id == "heading") DropdownMenu(headings, { headings = false }, properties = PopupProperties(focusable = false)) {
+                            listOf("heading1", "heading2", "heading3", "paragraph").forEach { action ->
                                 DropdownMenuItem(
-                                    text = { Text(pillLabel(action)) },
+                                    text = { Text(toolLabel(action)) },
                                     leadingIcon = { Icon(PILL_ICONS.getValue(action), null) },
                                     trailingIcon = if (action in lit) ({ Icon(Icons.Rounded.Check, null) }) else null,
-                                    onClick = { menu = null; onFormat(action) },
+                                    onClick = { headings = false; onFormat(action) },
                                     modifier = still.testTag("format_$action"),
                                 )
                             }
                         }
                     }
                 }
-                shown.forEach { id ->
-                    val choices = pillMenu(id)
-                    button(id, PILL_ICONS.getValue(id), pillLabel(id), id in lit || id == "list" && "numbered" in lit, choices) {
-                        if (choices.isEmpty()) onFormat(id) else menu = id
-                    }
+                Spacer(Modifier.width(4.dp))
+                Box(still.size(48.dp).clip(if (panelOpen) RoundedCornerShape(16.dp) else CircleShape).background(palette.primary)
+                    .clickable(onClick = onPanel).testTag("format_more"), contentAlignment = Alignment.Center) {
+                    Icon(if (panelOpen) Icons.Rounded.Keyboard else Icons.Rounded.Add,
+                        stringResource(if (panelOpen) R.string.show_keyboard else R.string.more_formatting), Modifier.size(24.dp), tint = palette.onPrimary)
                 }
-                if (rest.isNotEmpty()) button("more", Icons.Rounded.MoreHoriz, stringResource(R.string.more_formatting), rest.any { it in lit },
-                    rest.flatMap { pillMenu(it).ifEmpty { listOf(it) } }) { menu = "more" }
-                button("hide", Icons.Rounded.KeyboardArrowDown, stringResource(R.string.hide_formatting), false, emptyList()) { onOpen(false) }
             }
         }
     }
 }
 
-/** [FormattingPill] lit by where [editor]'s caret is. */
+/** The tools that stand where the keyboard was: every one with its icon and name. */
 @Composable
-internal fun EditorFormattingPill(
-    editor: NativeSourceEditor?,
-    content: String,
-    open: Boolean,
-    onOpen: (Boolean) -> Unit,
-    onFormat: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
+internal fun FormattingPanel(lit: Set<String>, onFormat: (String) -> Unit, modifier: Modifier = Modifier) {
+    val palette = MaterialTheme.colorScheme
+    BoxWithConstraints(modifier.fillMaxWidth().background(palette.surfaceContainerLow).testTag("formatting_panel"), contentAlignment = Alignment.TopCenter) {
+        val columns = if (maxWidth >= 600.dp) 6 else 4
+        Column(Modifier.widthIn(max = 720.dp).fillMaxSize().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PANEL_TILES.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { action ->
+                        val on = action in lit
+                        Surface(onClick = { onFormat(action) }, shape = RoundedCornerShape(18.dp),
+                            color = if (on) palette.secondaryContainer else palette.surfaceContainerHigh,
+                            contentColor = if (on) palette.onSecondaryContainer else palette.onSurface,
+                            modifier = still.weight(1f).height(64.dp).testTag("format_$action")) {
+                            Column(Modifier.padding(horizontal = 4.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                                Icon(PILL_ICONS.getValue(action), null, Modifier.size(22.dp))
+                                Text(toolLabel(action), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+            Surface(onClick = { onFormat("image") }, shape = RoundedCornerShape(18.dp), color = palette.surfaceContainerHigh,
+                modifier = still.fillMaxWidth().height(52.dp).testTag("format_image")) {
+                Row(Modifier.padding(horizontal = 12.dp), Arrangement.Center, Alignment.CenterVertically) {
+                    Icon(PILL_ICONS.getValue("image"), null, Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(toolLabel("image"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** The formats around [editor]'s caret, for what the pill and panel light. */
+@Composable
+internal fun litFormats(editor: NativeSourceEditor?, content: String): Set<String> {
     var moved by remember(editor) { mutableIntStateOf(0) }
     var lit by remember(editor) { mutableStateOf(emptySet<String>()) }
     DisposableEffect(editor) {
         editor?.onCaretMoved = { moved++ }
         onDispose { editor?.onCaretMoved = null }
     }
-    LaunchedEffect(editor, open, moved, content) {
+    LaunchedEffect(editor, moved, content) {
         delay(80)
-        lit = if (open && editor?.hasFocus() == true) editor.formatsHere() else emptySet()
+        lit = if (editor?.hasFocus() == true) editor.formatsHere() else emptySet()
     }
-    FormattingPill(open, onOpen, lit, onFormat, modifier)
+    return lit
 }
+
+/** The marker yellow behind `==highlighted==` text, thin enough to read through. */
+internal fun highlightWash(dark: Boolean): Int = if (dark) 0x52f6c945 else 0x7af6c945

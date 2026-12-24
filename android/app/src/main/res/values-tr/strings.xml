@@ -559,4 +559,12 @@
     <string name="more_formatting">Diğer biçimlendirme</string>
     <string name="fmt_paragraph">Paragraf</string>
     <string name="fmt_insert">Ekle</string>
+    <string name="tool_strike">Üstü çizili</string>
+    <string name="tool_code">Kod</string>
+    <string name="tool_note_link">Not bağlantısı</string>
+    <string name="tool_numbered">Numaralı</string>
+    <string name="tool_maths">Formül</string>
+    <string name="tool_quote">Alıntı</string>
+    <string name="show_keyboard">Klavyeyi göster</string>
+    <string name="tool_image">Görsel veya dosya ekle…</string>
 </resources>

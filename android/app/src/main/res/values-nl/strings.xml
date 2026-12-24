@@ -559,4 +559,12 @@
     <string name="more_formatting">Meer opmaak</string>
     <string name="fmt_paragraph">Alinea</string>
     <string name="fmt_insert">Invoegen</string>
+    <string name="tool_strike">Doorhalen</string>
+    <string name="tool_code">Code</string>
+    <string name="tool_note_link">Notitielink</string>
+    <string name="tool_numbered">Genummerd</string>
+    <string name="tool_maths">Wiskunde</string>
+    <string name="tool_quote">Citaat</string>
+    <string name="show_keyboard">Toetsenbord tonen</string>
+    <string name="tool_image">Afbeelding of bestand invoegen…</string>
 </resources>

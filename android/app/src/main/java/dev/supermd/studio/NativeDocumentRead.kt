@@ -157,6 +157,7 @@ internal fun runMarkdown(run: NativeReadRun): String {
     if (run.kind == "math") return run.link ?: "$" + run.text + "$"
     var out = if (run.kind == "code") "`" + run.text + "`" else run.text
     if (run.marks and 4 != 0) out = "~~$out~~"
+    if (run.marks and 64 != 0) out = "==$out=="
     if (run.marks and 2 != 0) out = "*$out*"
     if (run.marks and 1 != 0) out = "**$out**"
     if (run.target != null) out = "[$out](${run.target})"
@@ -821,7 +822,8 @@ private fun Paragraph(
     // Built once per paragraph and look, not on every recomposition (scrolling,
     // formulas arriving and zoom recompose items that did not change).
     val inks = themeInk()
-    val built = remember(runs, drawn, context, size, keepFormulasWhole, density, columnPx, inks) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
+    val built = remember(runs, drawn, context, size, keepFormulasWhole, density, columnPx, inks, dark) {
     val inline = HashMap<String, InlineTextContent>()
     // Compose sizes a paragraph's minimum line height from its first line only,
     // so a tall formula on a later line would paint over the line above. The
@@ -836,7 +838,8 @@ private fun Paragraph(
                 textDecoration = TextDecoration.LineThrough.takeIf { run.marks and 4 != 0 },
                 fontFamily = FontFamily.Monospace.takeIf { run.kind == "code" },
                 // A table's code is monospaced words only, as on the desktop.
-                background = if (run.kind == "code" && !keepFormulasWhole) inks.codeBg else Color.Unspecified,
+                background = if (run.kind == "code" && !keepFormulasWhole) inks.codeBg
+                    else if (run.marks and 64 != 0) Color(highlightWash(dark)) else Color.Unspecified,
                 color = if (run.kind == "code" && !keepFormulasWhole && run.target == null) inks.codeText else Color.Unspecified,
                 // `<sub>`/`<sup>` from raw HTML, at GTK's 0.75 scale.
                 baselineShift = when {

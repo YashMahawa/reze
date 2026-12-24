@@ -606,4 +606,12 @@
     <string name="more_formatting">More formatting</string>
     <string name="fmt_paragraph">Paragraph</string>
     <string name="fmt_insert">Insert</string>
+    <string name="tool_strike">Strike</string>
+    <string name="tool_code">Code</string>
+    <string name="tool_note_link">Note link</string>
+    <string name="tool_numbered">Numbered</string>
+    <string name="tool_maths">Maths</string>
+    <string name="tool_quote">Quote</string>
+    <string name="show_keyboard">Show keyboard</string>
+    <string name="tool_image">Insert image or file…</string>
 </resources>

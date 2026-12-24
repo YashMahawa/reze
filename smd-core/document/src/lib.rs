@@ -806,12 +806,6 @@ pub fn rich_presentation_html(source: &str) -> Vec<Block> {
     parse_presentation(source, true, true)
 }
 
-/// [`rich_presentation_html`] with `==` left as text, for a host that does
-/// not draw highlights yet.
-pub fn rich_presentation_html_literal_highlights(source: &str) -> Vec<Block> {
-    parse_presentation_marking(source, true, true, false)
-}
-
 /// The leading YAML body, recognized with the same parser as the reader.
 pub fn yaml_metadata(source: &str) -> Option<&str> {
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
@@ -1126,12 +1120,8 @@ fn table_math_pipes(input: &str) -> Vec<usize> {
 }
 
 fn parse_presentation(source: &str, callouts: bool, html: bool) -> Vec<Block> {
-    parse_presentation_marking(source, callouts, html, true)
-}
-
-fn parse_presentation_marking(source: &str, callouts: bool, html: bool, marking: bool) -> Vec<Block> {
     let prepared = Prepared::new(source);
-    let highlights = if marking && source.contains("==") { highlight::highlights_in(source, &prepared) } else { Vec::new() };
+    let highlights = if source.contains("==") { highlight::highlights_in(source, &prepared) } else { Vec::new() };
     let mut reader = Reader { html, ..Reader::default() };
     let mut metadata = false;
     let mut open_callout: Option<(usize, String, bool)> = None;

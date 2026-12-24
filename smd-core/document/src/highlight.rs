@@ -97,7 +97,7 @@ pub fn highlight_spans(source: &str) -> Vec<LiveSpan> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{rich_presentation_html, rich_presentation_html_literal_highlights, MARK};
+    use crate::{rich_presentation_html, MARK};
 
     fn words(source: &str) -> Vec<&str> {
         highlights(source).iter().map(|mark| &source[mark.body()]).collect()
@@ -119,7 +119,5 @@ mod tests {
         assert_eq!(runs.iter().map(|run| run.text.as_str()).collect::<String>(), "a b c d");
         let marked: String = runs.iter().filter(|run| run.marks & MARK != 0).map(|run| run.text.as_str()).collect();
         assert_eq!(marked, "b c");
-        let literal = rich_presentation_html_literal_highlights("a ==b== d");
-        assert_eq!(literal[0].runs[0].text, "a ==b== d");
     }
 }

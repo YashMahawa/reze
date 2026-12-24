@@ -1,6 +1,13 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 package dev.supermd.studio
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.delay
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material.icons.rounded.TextFormat
 import dev.agichaos.reze.R
 import dev.agichaos.reze.BuildConfig
 
@@ -1195,16 +1202,60 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
             if (split && editorFollowOffset >= 0) sourceEditor?.followReadingOffset(editorFollowOffset)
         }
         val modalOpen = settings || exporting || renaming || contentsShown || folderSearch.visible || drawer.isOpen || (!accessPickerShowing && accessRequest != null) || state.pendingCloseNote != null || state.pendingSaveConflictNote != null || state.error != null || !state.welcomed
-        val showPill = shouldShowFormattingPill(actualMode, nativeSurface && actualMode != "reader", state.readerOverlay, state.fullscreen)
+        val showPill = state.formatButtons && shouldShowFormattingPill(actualMode, nativeSurface && actualMode != "reader", state.readerOverlay, state.fullscreen)
+        var toolsPanel by remember { mutableStateOf(ToolsPanel.Closed) }
+        val imeBottom = WindowInsets.ime.getBottom(density)
+        val navBottom = WindowInsets.navigationBars.getBottom(density)
+        // The keyboard's last full height, per orientation, for the panel to match.
+        val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        var keyboardHeight by rememberSaveable(landscape) { mutableIntStateOf(0) }
+        LaunchedEffect(imeBottom) {
+            if (toolsPanel == ToolsPanel.Closed && imeBottom > with(density) { 120.dp.roundToPx() }) {
+                delay(250)
+                keyboardHeight = imeBottom
+            }
+        }
+        val panelHeight = if (keyboardHeight > 0) keyboardHeight else with(density) { PANEL_HEIGHT.roundToPx() } + navBottom
+        val reserve = toolsReserve(if (showPill) toolsPanel else ToolsPanel.Closed, imeBottom, panelHeight)
         // What the pill covers of the note: room past the end, the caret above it.
-        val pillCover = if (showPill) with(density) {
-            (PILL_HEIGHT + PILL_GAP).roundToPx() + (WindowInsets.navigationBars.getBottom(density) - WindowInsets.ime.getBottom(density)).coerceAtLeast(0)
-        } else 0
+        val pillCover = if (showPill) with(density) { (PILL_HEIGHT + PILL_GAP).roundToPx() } + (navBottom - reserve).coerceAtLeast(0) else 0
+        fun showKeyboard() {
+            val editor = sourceEditor
+            toolsPanel = if (editor == null) ToolsPanel.Closed else ToolsPanel.Returning
+            editor?.post {
+                editor.requestFocus()
+                editor.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(editor, 0)
+            }
+        }
+        fun openTools() {
+            val editor = sourceEditor ?: return
+            toolsPanel = ToolsPanel.Open
+            // Focus and selection stay; only the keyboard goes.
+            editor.requestFocus()
+            hideKeyboard(editor)
+        }
+        // The keyboard is back once it is as tall as the panel was (or never comes: a hardware one).
+        LaunchedEffect(toolsPanel, imeBottom) { if (toolsPanel == ToolsPanel.Returning && imeBottom >= panelHeight * 9 / 10) toolsPanel = ToolsPanel.Closed }
+        LaunchedEffect(toolsPanel) { if (toolsPanel == ToolsPanel.Returning) { delay(900); toolsPanel = ToolsPanel.Closed } }
+        // A tap in the note that raises the keyboard again closes the panel.
+        var keyboardLeft by remember { mutableStateOf(false) }
+        LaunchedEffect(toolsPanel, imeBottom) {
+            if (toolsPanel != ToolsPanel.Open) keyboardLeft = false
+            else if (imeBottom == 0) keyboardLeft = true
+            else if (keyboardLeft) toolsPanel = ToolsPanel.Returning
+        }
+        LaunchedEffect(showPill, state.active.id, actualMode) { toolsPanel = ToolsPanel.Closed }
         val triggerFormat = rememberUpdatedState<(String) -> Unit> { action ->
+            val editor = sourceEditor
+            val selected = editor != null && editor.selectionStart != editor.selectionEnd
             if (action == "image") {
+                toolsPanel = ToolsPanel.Closed
                 imageNote = state.active.id
                 imagePicker.launch(arrayOf("image/*"))
-            } else sourceEditor?.format(action)
+            } else {
+                editor?.format(action)
+                if (toolsPanel == ToolsPanel.Open && !panelStaysOpen(action, selected)) showKeyboard()
+            }
         }
         val canFormatNow = rememberUpdatedState {
             canTriggerHardwareFormatShortcut(actualMode, state.editorFocused, nativeSurface, state.readerOverlay, modalOpen)
@@ -1346,7 +1397,13 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
             // Its visibility must never resize/recreate the editor underneath.
             // A side navigation bar (landscape, three-button) keeps the toolbar's
             // last buttons and the page out from under it.
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)).imePadding().clipToBounds()) {
+            val reserveDp = with(density) { reserve.toDp() }
+            val lit = if (showPill) litFormats(sourceEditor, state.active.content) else emptySet()
+            Box(Modifier.fillMaxSize()) {
+            if (showPill && toolsPanel != ToolsPanel.Closed) FormattingPanel(lit, { triggerFormat.value(it) },
+                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)).height(reserveDp))
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
+                .padding(bottom = reserveDp).consumeWindowInsets(androidx.compose.foundation.layout.PaddingValues(bottom = reserveDp)).clipToBounds()) {
                     // With the toolbar slid away the status bar keeps a solid band, so the
                     // page never runs under the clock and icons.
                     // When reading tucks the bars away (as full screen does), the band
@@ -1362,6 +1419,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             state.writeNeedsAccess(state.active.id) || model.documentWriteNeedsAccess(state.active.id)
                         }
                         StudioTopBar(
+                            formatting = state.formatButtons.takeIf { actualMode != "reader" && !state.fullscreen && nativeSurface },
+                            onFormatting = { model.formatButtons(!state.formatButtons) },
                             noteName = state.active.name,
                             statusLabel = stringResource(if (activeNeedsAccess) R.string.status_restore_access else if (state.activeConflicted) R.string.status_conflict else if (state.active.dirty) R.string.status_draft_recovered else if (state.active.uri != null) R.string.status_saved else R.string.status_local_draft),
                             onRestoreAccess = if (activeNeedsAccess) ({ model.requestWriteAccessIfBlocked(state.active.id, explicit = true) }) else null,
@@ -1774,10 +1833,12 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                             }
                         }
                     }
-                    if (showPill) EditorFormattingPill(sourceEditor, state.active.content, state.formatButtons, model::formatButtons, { triggerFormat.value(it) },
-                        Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                    if (showPill) FormattingPill(toolsPanel == ToolsPanel.Open, { if (toolsPanel == ToolsPanel.Open) showKeyboard() else openTools() },
+                        lit, { triggerFormat.value(it) },
+                        Modifier.align(Alignment.BottomStart).padding(bottom = with(density) { (navBottom - reserve).coerceAtLeast(0).toDp() })
                             // Split: over the Source half, where the writing is.
                             .fillMaxWidth(if (split) .5f else 1f))
+                    BackHandler(showPill && toolsPanel == ToolsPanel.Open) { toolsPanel = ToolsPanel.Closed }
                     EditorSuggestionMenu(menuRequest != null && nativeEditor, suggestions, motion, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (showPill) PILL_HEIGHT + PILL_GAP else 0.dp), onPick = { picked ->
                         val editor = sourceEditor
                         val request = editorMenu
@@ -1805,6 +1866,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                     if (state.busy) PreparingOverlay(palette, motion)
                 }
                 }
+            }
             }
         }
         // Tablets keep the folder sidebar docked beside the page (as desktop);
@@ -2542,6 +2604,9 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
     onNewTab: () -> Unit = {},
     conflictedTabIds: Set<String> = emptySet(),
     onShowConflict: (() -> Unit)? = null,
+    /** The formatting buttons' switch: null where no note is being written. */
+    formatting: Boolean? = null,
+    onFormatting: () -> Unit = {},
 ) {
     val palette = MaterialTheme.colorScheme
     var tabMenu by remember { mutableStateOf(false) }
@@ -2619,7 +2684,13 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
             if (!tinyBar) StudyIcon(stringResource(R.string.find_in_note), R.drawable.symbol_search, enabled = readerReady, action = onFind)
             if (!narrowBar) {
                 IconButton(onClick = onSave, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.symbol_save), stringResource(R.string.save_note)) }
-                IconButton(onClick = onExport, enabled = exportReady && !busy, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.symbol_export), stringResource(R.string.export)) }
+                if (formatting != null) FilledIconToggleButton(formatting, { onFormatting() }, Modifier.size(48.dp).testTag("formatting_toggle"),
+                    colors = IconButtonDefaults.filledIconToggleButtonColors(containerColor = Color.Transparent, contentColor = palette.onSurface,
+                        checkedContainerColor = palette.secondaryContainer, checkedContentColor = palette.onSecondaryContainer)) {
+                    Icon(Icons.Rounded.TextFormat, stringResource(if (formatting) R.string.hide_formatting else R.string.show_formatting))
+                }
+                // While writing, Export waits under More; Read keeps it here.
+                else IconButton(onClick = onExport, enabled = exportReady && !busy, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.symbol_export), stringResource(R.string.export)) }
             }
             if (fullscreen || (wide && actualMode != "reader")) {
                 FullscreenAndCenterLockActions(fullscreen = fullscreen, centerLock = centerLock, onToggleFullscreen = onToggleFullscreen, onToggleCenterLock = onToggleCenterLock)
@@ -2634,6 +2705,10 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
                         onClick = { onMenuExpandedChange(false); onFind() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_search), null) })
                     if (narrowBar) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.save_note)) }, onClick = { onMenuExpandedChange(false); onSave() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_save), null) })
+                        if (formatting != null) DropdownMenuItem(text = { Text(stringResource(if (formatting) R.string.hide_formatting else R.string.show_formatting)) },
+                            onClick = { onMenuExpandedChange(false); onFormatting() }, leadingIcon = { Icon(Icons.Rounded.TextFormat, null) })
+                    }
+                    if (narrowBar || formatting != null) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.export)) }, enabled = exportReady && !busy, onClick = { onMenuExpandedChange(false); onExport() }, leadingIcon = { Icon(painterResource(R.drawable.symbol_export), null) })
                         HorizontalDivider()
                     }

@@ -565,4 +565,12 @@
     <string name="more_formatting">Więcej formatowania</string>
     <string name="fmt_paragraph">Akapit</string>
     <string name="fmt_insert">Wstaw</string>
+    <string name="tool_strike">Przekreśl</string>
+    <string name="tool_code">Kod</string>
+    <string name="tool_note_link">Link do notatki</string>
+    <string name="tool_numbered">Numerowana</string>
+    <string name="tool_maths">Wzór</string>
+    <string name="tool_quote">Cytat</string>
+    <string name="show_keyboard">Pokaż klawiaturę</string>
+    <string name="tool_image">Wstaw obraz lub plik…</string>
 </resources>

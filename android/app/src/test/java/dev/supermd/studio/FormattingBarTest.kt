@@ -37,16 +37,24 @@ class FormattingBarTest {
         assertFalse(shouldShowFormattingPill("live", editorReady = true, readerOverlay = false, fullscreen = true))
     }
 
-    @Test fun narrowPanesKeepTheMostUsedAndLoseNothing() {
-        for (width in listOf(280f, 360f, 393f, 411f, 600f, 1000f)) {
-            val (shown, rest) = fitPill(width)
-            assertEquals(PILL_BUTTONS.toSet(), (shown + rest).toSet())
-            assertTrue("bold" in shown && "italic" in shown)
-            // Buttons, "more" and hide fit the width.
-            if (width >= 320f) assertTrue((shown.size + (if (rest.isEmpty()) 1 else 2)) * PILL_SLOT_DP <= width - 24)
-        }
-        assertEquals(listOf("heading", "bold", "italic", "list", "task"), fitPill(360f).first)
-        assertTrue(fitPill(800f).second.isEmpty())
+    @Test fun everyToolIsInThePillOrThePanelOnce() {
+        val all = PILL_BUTTONS + PANEL_TILES
+        assertEquals(all.size, all.toSet().size)
+        assertTrue(all.containsAll(MARKDOWN_FORMAT_SPECS.map { it.id }))
+        assertEquals(12, PANEL_TILES.size)
+    }
+
+    @Test fun thePanelStaysOnlyForTogglesOnASelection() {
+        assertTrue(panelStaysOpen("highlight", hasSelection = true))
+        assertFalse(panelStaysOpen("highlight", hasSelection = false))
+        for (block in listOf("table", "callout", "codeblock", "mathblock", "divider")) assertFalse(panelStaysOpen(block, hasSelection = true))
+    }
+
+    @Test fun thePageHoldsStillWhileKeyboardAndPanelSwap() {
+        for (ime in listOf(800, 400, 0)) assertEquals(800, toolsReserve(ToolsPanel.Open, ime, 800))
+        for (ime in listOf(0, 400, 800)) assertEquals(800, toolsReserve(ToolsPanel.Returning, ime, 800))
+        assertEquals(0, toolsReserve(ToolsPanel.Closed, 0, 800))
+        assertEquals(800, toolsReserve(ToolsPanel.Closed, 800, 800))
     }
 
     @Test fun knowsTheInsideOfCodeAndMaths() {

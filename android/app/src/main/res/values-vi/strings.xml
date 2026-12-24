@@ -556,4 +556,12 @@
     <string name="more_formatting">Định dạng khác</string>
     <string name="fmt_paragraph">Đoạn văn</string>
     <string name="fmt_insert">Chèn</string>
+    <string name="tool_strike">Gạch ngang</string>
+    <string name="tool_code">Mã</string>
+    <string name="tool_note_link">Liên kết ghi chú</string>
+    <string name="tool_numbered">Đánh số</string>
+    <string name="tool_maths">Công thức</string>
+    <string name="tool_quote">Trích dẫn</string>
+    <string name="show_keyboard">Hiện bàn phím</string>
+    <string name="tool_image">Chèn ảnh hoặc tệp…</string>
 </resources>

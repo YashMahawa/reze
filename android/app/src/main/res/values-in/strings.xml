@@ -556,4 +556,12 @@
     <string name="more_formatting">Format lainnya</string>
     <string name="fmt_paragraph">Paragraf</string>
     <string name="fmt_insert">Sisipkan</string>
+    <string name="tool_strike">Coret</string>
+    <string name="tool_code">Kode</string>
+    <string name="tool_note_link">Tautan catatan</string>
+    <string name="tool_numbered">Bernomor</string>
+    <string name="tool_maths">Matematika</string>
+    <string name="tool_quote">Kutipan</string>
+    <string name="show_keyboard">Tampilkan keyboard</string>
+    <string name="tool_image">Sisipkan gambar atau berkas…</string>
 </resources>

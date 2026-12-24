@@ -556,4 +556,12 @@
     <string name="more_formatting">更多格式</string>
     <string name="fmt_paragraph">段落</string>
     <string name="fmt_insert">插入</string>
+    <string name="tool_strike">刪除線</string>
+    <string name="tool_code">程式碼</string>
+    <string name="tool_note_link">筆記連結</string>
+    <string name="tool_numbered">編號清單</string>
+    <string name="tool_maths">公式</string>
+    <string name="tool_quote">引用</string>
+    <string name="show_keyboard">顯示鍵盤</string>
+    <string name="tool_image">插入圖片或檔案…</string>
 </resources>

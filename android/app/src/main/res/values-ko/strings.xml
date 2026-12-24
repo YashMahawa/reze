@@ -556,4 +556,12 @@
     <string name="more_formatting">서식 더 보기</string>
     <string name="fmt_paragraph">단락</string>
     <string name="fmt_insert">삽입</string>
+    <string name="tool_strike">취소선</string>
+    <string name="tool_code">코드</string>
+    <string name="tool_note_link">노트 링크</string>
+    <string name="tool_numbered">번호 목록</string>
+    <string name="tool_maths">수식</string>
+    <string name="tool_quote">인용</string>
+    <string name="show_keyboard">키보드 표시</string>
+    <string name="tool_image">이미지 또는 파일 삽입…</string>
 </resources>

@@ -1862,6 +1862,7 @@ internal class NativeLiveEditor(
                 "bold", "calloutTitle" -> paint.typeface = Faces.styled(face, if (face.isItalic) Typeface.BOLD_ITALIC else Typeface.BOLD)
                 "italic" -> paint.typeface = Faces.styled(face, if (face.isBold) Typeface.BOLD_ITALIC else Typeface.ITALIC)
                 "strike" -> paint.isStrikeThruText = true
+                "highlight" -> paint.bgColor = highlightWash(look.dark)
                 "link" -> { paint.color = ink.link; paint.isUnderlineText = true }
                 "math" -> paint.color = if (level == 1) ink.command else ink.math
                 "code" -> paint.color = ink.code
@@ -1889,6 +1890,7 @@ internal class NativeLiveEditor(
                 "heading" -> if (source) paint.color = look.accent else look.theme.heading?.let { paint.color = it }
                 "code" -> if (!source && level == 0) paint.color = look.theme.codeText
                 "link" -> { paint.color = look.theme.link; paint.isUnderlineText = true }
+                "highlight" -> paint.bgColor = highlightWash(look.dark)
                 "math", "calloutTitle" -> paint.color = look.accent
                 // Inline code's tint is drawn in onDraw, as tall as the text
                 // only (a background colour fills the line and card padding).
@@ -2166,7 +2168,7 @@ internal class NativeLiveEditor(
         private val FOOTNOTE = Regex("\\[\\^[^\\]\\s]+\\]")
         /** Characters beyond the screen within which a card gets its view. */
         const val DECK_AHEAD = 1_500
-        private val INLINE_STYLES = setOf("bold", "italic", "strike", "code", "math", "link")
+        private val INLINE_STYLES = setOf("bold", "italic", "strike", "highlight", "code", "math", "link")
         /** What Source colours; the rest (indents, rules, pictures) belongs to Live. */
         /** How far a callout card reaches past the text column, and its text's inset (dp). */
         const val CARD_OUT = 0f
@@ -2180,7 +2182,7 @@ internal class NativeLiveEditor(
         /** Read's callout padding (12 dp above the title, 14 dp plus 0.3 em below). */
         fun cardPadTop(density: Float): Int = (12 * density).toInt()
         fun cardPadBottom(density: Float, textSize: Float): Int = (14 * density + 0.3f * textSize).toInt()
-        val SOURCE_STYLES = setOf("heading", "bold", "italic", "strike", "code", "math", "link", "calloutTitle", "properties")
+        val SOURCE_STYLES = setOf("heading", "bold", "italic", "strike", "highlight", "code", "math", "link", "calloutTitle", "properties")
         // Measuring calls style spans constantly; create each face once.
         var BOLD: Typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); private set
         var EXTRA_BOLD: Typeface = BOLD; private set

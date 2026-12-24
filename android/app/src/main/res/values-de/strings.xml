@@ -559,4 +559,12 @@
     <string name="more_formatting">Weitere Formatierung</string>
     <string name="fmt_paragraph">Absatz</string>
     <string name="fmt_insert">Einfügen</string>
+    <string name="tool_strike">Durchstr.</string>
+    <string name="tool_code">Code</string>
+    <string name="tool_note_link">Notizlink</string>
+    <string name="tool_numbered">Nummeriert</string>
+    <string name="tool_maths">Formel</string>
+    <string name="tool_quote">Zitat</string>
+    <string name="show_keyboard">Tastatur einblenden</string>
+    <string name="tool_image">Bild oder Datei einfügen…</string>
 </resources>

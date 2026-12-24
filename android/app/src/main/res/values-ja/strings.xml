@@ -556,4 +556,12 @@
     <string name="more_formatting">その他の書式</string>
     <string name="fmt_paragraph">段落</string>
     <string name="fmt_insert">挿入</string>
+    <string name="tool_strike">打ち消し</string>
+    <string name="tool_code">コード</string>
+    <string name="tool_note_link">ノートリンク</string>
+    <string name="tool_numbered">番号付き</string>
+    <string name="tool_maths">数式</string>
+    <string name="tool_quote">引用</string>
+    <string name="show_keyboard">キーボードを表示</string>
+    <string name="tool_image">画像またはファイルを挿入…</string>
 </resources>

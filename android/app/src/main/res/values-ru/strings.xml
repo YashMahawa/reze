@@ -565,4 +565,12 @@
     <string name="more_formatting">Другое форматирование</string>
     <string name="fmt_paragraph">Абзац</string>
     <string name="fmt_insert">Вставить</string>
+    <string name="tool_strike">Зачеркнуть</string>
+    <string name="tool_code">Код</string>
+    <string name="tool_note_link">Ссылка</string>
+    <string name="tool_numbered">Нумерация</string>
+    <string name="tool_maths">Формула</string>
+    <string name="tool_quote">Цитата</string>
+    <string name="show_keyboard">Показать клавиатуру</string>
+    <string name="tool_image">Вставить изображение или файл…</string>
 </resources>

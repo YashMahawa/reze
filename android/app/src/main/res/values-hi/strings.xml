@@ -559,4 +559,12 @@
     <string name="more_formatting">और फ़ॉर्मैटिंग</string>
     <string name="fmt_paragraph">अनुच्छेद</string>
     <string name="fmt_insert">डालें</string>
+    <string name="tool_strike">काटें</string>
+    <string name="tool_code">कोड</string>
+    <string name="tool_note_link">नोट लिंक</string>
+    <string name="tool_numbered">क्रमांकित</string>
+    <string name="tool_maths">गणित</string>
+    <string name="tool_quote">उद्धरण</string>
+    <string name="show_keyboard">कीबोर्ड दिखाएँ</string>
+    <string name="tool_image">छवि या फ़ाइल डालें…</string>
 </resources>

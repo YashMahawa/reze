@@ -562,4 +562,12 @@
     <string name="more_formatting">Mais formatação</string>
     <string name="fmt_paragraph">Parágrafo</string>
     <string name="fmt_insert">Inserir</string>
+    <string name="tool_strike">Tachado</string>
+    <string name="tool_code">Código</string>
+    <string name="tool_note_link">Link de nota</string>
+    <string name="tool_numbered">Numerada</string>
+    <string name="tool_maths">Fórmula</string>
+    <string name="tool_quote">Citação</string>
+    <string name="show_keyboard">Mostrar teclado</string>
+    <string name="tool_image">Inserir imagem ou arquivo…</string>
 </resources>

@@ -571,4 +571,12 @@
     <string name="more_formatting">مزيد من التنسيق</string>
     <string name="fmt_paragraph">فقرة</string>
     <string name="fmt_insert">إدراج</string>
+    <string name="tool_strike">يتوسطه خط</string>
+    <string name="tool_code">شفرة</string>
+    <string name="tool_note_link">رابط ملاحظة</string>
+    <string name="tool_numbered">مرقّمة</string>
+    <string name="tool_maths">معادلة</string>
+    <string name="tool_quote">اقتباس</string>
+    <string name="show_keyboard">إظهار لوحة المفاتيح</string>
+    <string name="tool_image">إدراج صورة أو ملف…</string>
 </resources>
