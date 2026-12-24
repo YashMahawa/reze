@@ -11,6 +11,7 @@ const ALLOWED_LATEST_RELEASE_URLS = new Set([
 const RELEASE_PAGE = new RegExp(`^${RELEASES_BASE.replace(/[.]/g, "\\.")}/tag/v\\d+\\.\\d+\\.\\d+(?:-(?:alpha|beta|rc)\\.\\d+)?$`);
 const DEFAULT_ALLOWED_PINNED_RELEASE_URLS = new Set([
   `${RELEASES_BASE}/download/v0.5.1/super-md-demo.mp4`,
+  `${RELEASES_BASE}/download/v1.0.0/Reze-1.0-launch.mp4`,
 ]);
 
 export function versionFromTag(tag) {

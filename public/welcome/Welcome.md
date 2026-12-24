@@ -122,7 +122,7 @@ On a Mac, use `Cmd` for `Ctrl`.
 
 This note is yours now. Change it, keep it or throw it overboard. When you're ready, start a new one and write the first line badly; that's what the second line is for.
 
-More to explore: [the Reze website](https://reze.agichaos.dev) · [the source code](https://github.com/YashMahawa/reze) · [back to the folding](#fold-your-own)
+More to explore: [the Reze website](https://reze.vexlor.dev) · [the source code](https://github.com/YashMahawa/reze) · [back to the folding](#fold-your-own)
 
 One last thing. Every crew needs a sea shanty, and this is the captain's favourite:
 

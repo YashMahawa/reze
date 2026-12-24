@@ -189,7 +189,8 @@
     "This is an ARM64 build of Reze made for the test. Released Windows builds are x64 and have not been measured.",
     "A virtual machine with software rendering: not a measure of smoothness or of a real PC."
    ],
-   "raw": "https://github.com/YashMahawa/reze/blob/main/benchmarks/results/2026-12-24-windows-arm64.json"
+   "raw": "https://github.com/YashMahawa/reze/blob/main/benchmarks/results/2026-12-24-windows-arm64.json",
+   "pending": "Not measured yet with a graphics card. The figures will appear here."
   }
  ]
 }

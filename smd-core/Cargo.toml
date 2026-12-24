@@ -1,6 +1,6 @@
 [package]
 name = "smd-core"
-version = "0.9.0-beta.1"
+version = "1.0.0"
 edition = "2021"
 authors = ["Yash Mahawar", "Super MD contributors"]
 license = "MIT"

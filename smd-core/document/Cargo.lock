@@ -355,7 +355,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
 name = "smd-document"
-version = "0.9.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "compiler",
@@ -373,7 +373,7 @@ dependencies = [
 
 [[package]]
 name = "smd-portable"
-version = "0.9.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64",

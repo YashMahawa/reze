@@ -19,8 +19,8 @@
   <a href="LICENSE">MIT License</a>
 </p>
 
-<a href="https://github.com/YashMahawa/reze/releases/download/v0.9.0-beta.1/Reze-0.9-launch.mp4"><img src="docs/assets/readme/launch-video.webp" width="100%" alt="Play the one-minute Reze 0.9 video"></a>
-<p align="center"><a href="https://github.com/YashMahawa/reze/releases/download/v0.9.0-beta.1/Reze-0.9-launch.mp4"><b>▶ Watch Reze 0.9 in one minute</b></a></p>
+<a href="https://github.com/YashMahawa/reze/releases/download/v1.0.0/Reze-1.0-launch.mp4"><img src="docs/assets/readme/launch-video.webp" width="100%" alt="Play the one-minute Reze 1.0 video"></a>
+<p align="center"><a href="https://github.com/YashMahawa/reze/releases/download/v1.0.0/Reze-1.0-launch.mp4"><b>▶ Watch Reze 1.0 in one minute</b></a></p>
 
 <img src="docs/assets/readme/read-light.webp" width="100%" alt="Reze in its light theme: a Diffraction grating note with a callout, an equation, a diagram, a table and Python code, beside the folder of notes">
 
@@ -129,7 +129,7 @@ The installer adds the signed package repository for your distribution, or
 installs an AppImage in `~/.local` elsewhere. Uninstall with
 `curl -fsSL https://yashmahawa.github.io/reze/install.sh | sh -s -- --uninstall`.
 
-The native Linux app ([0.9.0 beta.1](https://github.com/YashMahawa/reze/releases/tag/v0.9.0-beta.1), x86-64)
+The native Linux app ([1.0.0](https://github.com/YashMahawa/reze/releases/tag/v1.0.0), x86-64)
 needs glibc 2.31 and a Vulkan or GL driver: Ubuntu 22.04, Debian 11, Fedora,
 AlmaLinux 9, Arch, or newer.
 
@@ -217,9 +217,9 @@ Reze installs as a new app; see the release notes.
 ### Android
 
 Download
-[`Reze-0.9.0-beta.1-arm64-release.apk`](https://github.com/YashMahawa/reze/releases/tag/v0.9.0-beta.1)
+[`Reze-1.0.0-arm64-release.apk`](https://github.com/YashMahawa/reze/releases/tag/v1.0.0)
 for most phones (Android 8 or newer, ARM64), or
-`Reze-0.9.0-beta.1-armeabi-v7a-release.apk` from the same release for older
+`Reze-1.0.0-armeabi-v7a-release.apk` from the same release for older
 32-bit ARM phones.
 
 <img src="docs/assets/readme/android-reading.webp" width="240" alt="Reze on Android: Read mode in the Reze red palette, with a callout, a display equation and a chart"> <img src="docs/assets/readme/android-reading-dark.webp" width="240" alt="Reze on Android: Read mode in dark Marigold, with a callout, a display equation and a table">
@@ -227,7 +227,7 @@ for most phones (Android 8 or newer, ARM64), or
 ### Windows
 
 Download
-[`Reze-0.9.0-beta.1-windows-x64.zip`](https://github.com/YashMahawa/reze/releases/tag/v0.9.0-beta.1),
+[`Reze-1.0.0-windows-x64.zip`](https://github.com/YashMahawa/reze/releases/tag/v1.0.0),
 unzip it anywhere and run `Reze.exe`, or use the installer
 `Reze-<version>-windows-x64-setup.exe` from the same release. Windows 10 or 11, x64. The app is
 the same native GPUI app as on Linux and macOS
@@ -236,7 +236,7 @@ and is not code-signed yet, so SmartScreen may ask you to confirm.
 ### macOS
 
 Download
-[`Reze-0.9.0-beta.1-macos-universal.dmg`](https://github.com/YashMahawa/reze/releases/tag/v0.9.0-beta.1),
+[`Reze-1.0.0-macos-universal.dmg`](https://github.com/YashMahawa/reze/releases/tag/v1.0.0),
 one native app (GPUI, on the same Rust engine) for Apple silicon and Intel,
 macOS 11 or newer. Drag Reze to Applications. It is not notarized yet, so open
 it the first time with right-click → Open.
@@ -249,12 +249,12 @@ see [updates](docs/UPDATES.md).
 
 ## Platform status
 
-| Platform | Interface | Version | Status |
-|---|---|---|---|
-| Linux x86-64 | GPUI + Rust, Material 3 Expressive | 0.9.0 beta | Public beta |
-| Android 8+ ARM64 | Kotlin + Jetpack Compose | 0.9.0 beta | Public beta |
-| Windows 10/11 x64 | GPUI + Rust, Material 3 Expressive | 0.9.0 beta | Public beta |
-| macOS 11+ (Apple silicon, Intel) | GPUI + Rust | 0.9.0 beta | Early public beta |
+| Platform | Interface | Version |
+|---|---|---|
+| Linux x86-64 | GPUI + Rust, Material 3 Expressive | 1.0.0 |
+| Android 8+ ARM64 | Kotlin + Jetpack Compose | 1.0.0 |
+| Windows 10/11 x64 | GPUI + Rust, Material 3 Expressive | 1.0.0 |
+| macOS 11+ (Apple silicon, Intel) | GPUI + Rust | 1.0.0 |
 
 The interface is available in 20 languages.
 

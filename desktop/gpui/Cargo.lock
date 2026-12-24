@@ -6458,7 +6458,7 @@ dependencies = [
 
 [[package]]
 name = "reze-gpui"
-version = "0.9.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -6520,7 +6520,7 @@ dependencies = [
 
 [[package]]
 name = "reze-services"
-version = "0.9.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.4",
@@ -7163,7 +7163,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "smd-core"
-version = "0.9.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -7192,7 +7192,7 @@ dependencies = [
 
 [[package]]
 name = "smd-document"
-version = "0.9.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "compiler",
@@ -7210,7 +7210,7 @@ dependencies = [
 
 [[package]]
 name = "smd-portable"
-version = "0.9.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

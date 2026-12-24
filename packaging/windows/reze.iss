@@ -1,5 +1,5 @@
 ; Reze for Windows installer (Inno Setup 6). Built by the release workflow:
-;   ISCC /DVersion=0.9.0-beta.1 /DSource=<folder with Reze.exe, LICENSE.txt, install-kind> /O<out> reze.iss
+;   ISCC /DVersion=1.0.0 /DSource=<folder with Reze.exe, LICENSE.txt, install-kind> /O<out> reze.iss
 ; Per-user by default (no administrator prompt); "Install for all users" is
 ; offered when the person can elevate.
 
@@ -16,7 +16,7 @@ AppName=Reze
 AppVersion={#Version}
 AppVerName=Reze {#Version}
 AppPublisher=Reze
-AppPublisherURL=https://reze.agichaos.dev
+AppPublisherURL=https://reze.vexlor.dev
 AppSupportURL=https://github.com/YashMahawa/reze/issues
 DefaultDirName={autopf}\Reze
 DefaultGroupName=Reze
