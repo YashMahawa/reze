@@ -66,9 +66,9 @@ Description: Reze — beautiful, fast native Markdown notes (formerly Super MD)
  AI agents (Claude, Codex, Gemini, Cursor…) can work with the notes you
  have open.
 Filename: pool/main/r/reze/reze_0.9.0-beta.1_amd64.deb
-Size: 33022988
-MD5sum: 0ae66d145b8df594ccb5b7b240e1a7a7
-SHA256: 80bdd411b96f0169132ffd42398fe0fe5a2cfaa24f594b407d3abdf39d9873ad
+Size: 33024592
+MD5sum: c23a10f46977904cd553a4005bf593e0
+SHA256: d7483991f50038a256eeeb4d459983976a041260312978e71c93fd7fe42d913d
 
 Package: super-md
 Version: 0.9.0~beta.1
@@ -82,5 +82,5 @@ Description: transitional package: Super MD is now Reze
  This empty package installs reze and can be removed afterwards.
 Filename: pool/main/r/reze/super-md_0.9.0-beta.1_all.deb
 Size: 808
-MD5sum: a6a3b9ca4efe6b9a6d5703100ed654ad
-SHA256: f1bfb7b64f4d4cd3c7d7cf2df8324e7aa6e5b76cbe8733da1e51fe39e6a3041e
+MD5sum: 65457088eddc52ff8efe1b05e7539e96
+SHA256: 715638f97c1537235e95bae6508e6335940fb35b6063094e1be2b8b81f324437

@@ -8,14 +8,14 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: Reze — beautiful, fast native Markdown notes (formerly Super MD)
-Date: Thu, 24 Dec 2026 00:02:06 GMT
+Date: Thu, 24 Dec 2026 00:27:23 GMT
 SHA256:
- 31184fa26eac8ec331f0f534c10ed89ced8e9710af13ab80e1a304dc7d206908       3725 main/binary-amd64/Packages
- 220470523e831a6ed10f548293acfecc8cf586868226bd1a786ffa1e8c78a04e       1181 main/binary-amd64/Packages.gz
+ c1fdd6cc2b831390b8258c3865ea5e94afc39c385c814e082f0354d6e5a11b26       3725 main/binary-amd64/Packages
+ 753cfa51bcd1b1326272a346bce48062b6920d0898b1d4ecd6e9d6cc3741d7ed       1184 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQR/L03gdJ/LbPJY9XHhA2MIbZNL9AUCayxg/gAKCRDhA2MIbZNL
-9FE8AQDFc58taitDWKosG5kUbnGwObZOyR4mm8BcgqXHw1uSKQD/T1jcBbe/a6ab
-0QUMMSWbZYdCVBWNIUbjwsRO+mwZmwE=
-=0c40
+iHUEARYKAB0WIQR/L03gdJ/LbPJY9XHhA2MIbZNL9AUCayxm6wAKCRDhA2MIbZNL
+9DxfAP4sVPNFHAgeLYTMzEth9FsFhj840z7FV28iM1wssDJSaAD/YQAYSaYKlvZD
+UP0uFmBtqveoii2bY9yo4sECpu3HMQo=
+=rva4
 -----END PGP SIGNATURE-----
