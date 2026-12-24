@@ -8,14 +8,14 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: Reze — beautiful, fast native Markdown notes (formerly Super MD)
-Date: Thu, 24 Dec 2026 00:27:23 GMT
+Date: Thu, 24 Dec 2026 02:06:01 GMT
 SHA256:
- c1fdd6cc2b831390b8258c3865ea5e94afc39c385c814e082f0354d6e5a11b26       3725 main/binary-amd64/Packages
- 753cfa51bcd1b1326272a346bce48062b6920d0898b1d4ecd6e9d6cc3741d7ed       1184 main/binary-amd64/Packages.gz
+ 461b4922bb70ce748059744a49c71dc7939b4981e3aad0b6aac786f510874f2e       3601 main/binary-amd64/Packages
+ f4201ce8df5ef1d1f3769cf1703744e4729d3244d62e6b1dfc58406bfd2f07ff       1179 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQR/L03gdJ/LbPJY9XHhA2MIbZNL9AUCayxm6wAKCRDhA2MIbZNL
-9DxfAP4sVPNFHAgeLYTMzEth9FsFhj840z7FV28iM1wssDJSaAD/YQAYSaYKlvZD
-UP0uFmBtqveoii2bY9yo4sECpu3HMQo=
-=rva4
+iHUEARYKAB0WIQR/L03gdJ/LbPJY9XHhA2MIbZNL9AUCayx+CQAKCRDhA2MIbZNL
+9N/RAQDoE2ka8RJ2S7B4tvuO229SgrvjxGb3NwWT1DUjjlpVxAEAplnZvIdHiMNI
+ux7yv+O8ugJ8dGLaUc2j6oUICXwrlAg=
+=traW
 -----END PGP SIGNATURE-----
