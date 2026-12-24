@@ -395,9 +395,10 @@ internal fun buildAgentTabJson(
 internal fun validateAgentSavePrecheck(
     note: Note?, requestedFormat: String?, expectedRevision: String,
     currentRevision: String = note?.let { agentContentRevision(it.content) }.orEmpty(), saveAs: Boolean,
+    filename: String = "",
 ): AgentSavePrecheckFailure? {
     if (note == null) return AgentSavePrecheckFailure("The requested tab is not open on this device")
-    val actualFormat = if (note.portable) "reze" else "md"
+    val actualFormat = if (note.portable || saveAs && isPortableFilename(filename)) "reze" else "md"
     if (requestedFormat != null && requestedFormat != actualFormat)
         return AgentSavePrecheckFailure("Android ${if (saveAs) "Save As" else "save"} preserves this note's $actualFormat format; converting formats is not supported")
     if (!currentRevision.equals(expectedRevision, ignoreCase = true))
@@ -854,7 +855,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                         val requestedFormat = request.optString("format").takeIf { it.isNotBlank() }
                         val note = model.state.value.tabs.firstOrNull { it.id == target }
                         val precheck = validateAgentSavePrecheck(note, requestedFormat, request.optString("expectedRevision"),
-                            note?.let { activity.agentRevision(it.content) }.orEmpty(), saveAs)
+                            note?.let { activity.agentRevision(it.content) }.orEmpty(), saveAs, request.optString("filename"))
                         if (precheck != null) {
                             if (precheck.revisionConflict) sendAgentReply(target, null, precheck.message)
                             else reply(null, precheck.message)

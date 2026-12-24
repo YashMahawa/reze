@@ -38,6 +38,10 @@ internal class PhoneMcpServer(
     private val workers = Executors.newFixedThreadPool(4)
     private var socket: ServerSocket? = null
 
+    /** A finished export a download link may fetch; the random token in the link is its only key. */
+    private class Lease(val jobId: String, val filename: String, val mime: String, val bytes: Long, val sha256: String, val expiresAt: Long)
+    private val leases = java.util.concurrent.ConcurrentHashMap<String, Lease>()
+
     val port: Int get() = socket?.localPort ?: 0
 
     fun start(): Int {
@@ -64,13 +68,16 @@ internal class PhoneMcpServer(
         client.soTimeout = 30_000
         val input = BufferedInputStream(client.getInputStream())
         val request = runCatching { read(input) }.getOrNull() ?: return reply(client, 400, null)
+        val target = request.path.substringBefore('?')
+        if (target.startsWith("/download/") && request.method in setOf("GET", "HEAD"))
+            return download(client, target.removePrefix("/download/"), headOnly = request.method == "HEAD")
         val path = authorized(request) ?: return reply(client, 401, JSONObject().put("error", "Unauthorized"))
         if (path != "/mcp") return reply(client, 404, null)
         when (request.method) {
             "POST" -> {
                 val message = runCatching { JSONObject(String(request.body, Charsets.UTF_8)) }.getOrNull()
                     ?: return reply(client, 400, rpcError(null, -32700, "Parse error"))
-                val answer = handle(message)
+                val answer = handle(message, origin(request.headers["host"]))
                 if (answer == null) reply(client, 202, null) else reply(client, 200, answer)
             }
             // No server-initiated stream: a stateless server says so with 405.
@@ -78,6 +85,72 @@ internal class PhoneMcpServer(
             "DELETE" -> reply(client, 200, null)
             else -> reply(client, 405, null)
         }
+    }
+
+    /** The address the client reached this server by: the tunnel's, over HTTPS. */
+    private fun origin(host: String?): String {
+        if (host == null || !HOST.matches(host)) return "http://127.0.0.1:$port"
+        val local = host.substringBefore(':').let { it == "127.0.0.1" || it == "localhost" }
+        return (if (local) "http://" else "https://") + host
+    }
+
+    private fun download(client: Socket, token: String, headOnly: Boolean) {
+        val lease = leases[token]?.takeIf { it.expiresAt > System.currentTimeMillis() }
+            ?: return reply(client, 404, JSONObject().put("error", "This export download expired; check the job again."))
+        fun chunk(offset: Long): ByteArray? {
+            val limit = minOf(CHUNK.toLong(), lease.bytes - offset).toInt()
+            val answer = rpc(JSONObject().put("action", "document_action").put("documentAction", "export_chunk")
+                .put("jobId", lease.jobId).put("offset", offset).put("limit", limit))
+            val item = answer.result as? JSONObject ?: return null
+            if (item.optString("sha256") != lease.sha256 || item.optLong("offset", -1) != offset) return null
+            return runCatching { java.util.Base64.getDecoder().decode(item.getString("body")) }.getOrNull()?.takeIf { it.size == limit }
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        var data = if (headOnly || lease.bytes == 0L) ByteArray(0)
+            else chunk(0) ?: return reply(client, 404, JSONObject().put("error", "The export is no longer available; create it again."))
+        val encoded = java.net.URLEncoder.encode(lease.filename, "UTF-8").replace("+", "%20").replace("*", "%2A")
+        runCatching {
+            val output = client.getOutputStream()
+            output.write(("HTTP/1.1 200 OK\r\nContent-Type: ${lease.mime}\r\nContent-Length: ${lease.bytes}\r\n" +
+                "Content-Disposition: attachment; filename*=UTF-8''$encoded\r\nX-Content-Type-Options: nosniff\r\n" +
+                "Connection: close\r\nCache-Control: no-store\r\n\r\n").toByteArray(Charsets.ISO_8859_1))
+            var offset = 0L
+            while (!headOnly && offset < lease.bytes) {
+                digest.update(data)
+                offset += data.size
+                // The last chunk waits for the checksum, so a damaged file never looks complete.
+                if (offset == lease.bytes) check(digest.digest().joinToString("") { "%02x".format(it) } == lease.sha256)
+                output.write(data)
+                if (offset < lease.bytes) data = chunk(offset) ?: error("The export changed while downloading")
+            }
+            output.flush()
+        }
+    }
+
+    /** A completed export's job status, with the link its file downloads from. */
+    private fun exportResponse(reply: Reply, origin: String): JSONObject {
+        val job = reply.result as? JSONObject
+        if (reply.error != null || job == null || !job.optBoolean("downloadable") || job.optString("phase") != "completed") return toolResponse(reply)
+        val now = System.currentTimeMillis()
+        leases.values.removeAll { it.expiresAt <= now }
+        val jobId = job.optString("jobId")
+        val sha256 = job.optString("sha256")
+        val token = leases.entries.firstOrNull { it.value.jobId == jobId && it.value.sha256 == sha256 }?.key ?: run {
+            if (leases.size >= MAX_LEASES) leases.entries.minByOrNull { it.value.expiresAt }?.let { leases.remove(it.key) }
+            val bytes = ByteArray(24).also(java.security.SecureRandom()::nextBytes)
+            java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes).also {
+                leases[it] = Lease(jobId, job.optString("filename"), job.optString("mimeType"), job.optLong("bytes"), sha256, now + LEASE_MILLIS)
+            }
+        }
+        val lease = leases.getValue(token)
+        val url = "$origin/download/$token"
+        val expires = java.time.Instant.ofEpochMilli(lease.expiresAt).toString()
+        val metadata = JSONObject(job.toString()).put("download", JSONObject().put("url", url).put("expiresAt", expires)
+            .put("mimeType", lease.mime).put("bytes", lease.bytes).put("sha256", sha256))
+        return JSONObject().put("content", JSONArray()
+            .put(JSONObject().put("type", "resource_link").put("uri", url).put("name", lease.filename).put("mimeType", lease.mime)
+                .put("size", lease.bytes).put("description", "Private exported file; expires in ten minutes. Keep Reze open on the phone."))
+            .put(text(metadata).getJSONArray("content").getJSONObject(0)))
     }
 
     /** The path after a valid token, or null when the request carries none that matches. */
@@ -166,7 +239,7 @@ internal class PhoneMcpServer(
     // --- MCP ---
 
     /** The JSON-RPC answer to [message], or null for a notification. */
-    internal fun handle(message: JSONObject): JSONObject? {
+    internal fun handle(message: JSONObject, origin: String = "http://127.0.0.1:$port"): JSONObject? {
         val id = message.opt("id")
         val method = message.optString("method")
         if (id == null || id == JSONObject.NULL) return null
@@ -183,7 +256,7 @@ internal class PhoneMcpServer(
                 "tools/list" -> rpcResult(id, JSONObject().put("tools", tools))
                 "tools/call" -> {
                     val params = message.optJSONObject("params") ?: JSONObject()
-                    rpcResult(id, call(params.optString("name"), params.optJSONObject("arguments") ?: JSONObject()))
+                    rpcResult(id, call(params.optString("name"), params.optJSONObject("arguments") ?: JSONObject(), origin))
                 }
                 "resources/list" -> rpcResult(id, JSONObject().put("resources", JSONArray()))
                 "prompts/list" -> rpcResult(id, JSONObject().put("prompts", JSONArray()))
@@ -257,7 +330,7 @@ internal class PhoneMcpServer(
     private fun capture(fields: JSONObject, quality: String): Reply =
         rpc(fields.apply { if (quality != "high") put("imageFormat", "jpeg") })
 
-    private fun call(name: String, args: JSONObject): JSONObject {
+    private fun call(name: String, args: JSONObject, origin: String): JSONObject {
         fun opt(key: String): Any? = args.opt(key)?.takeIf { it != JSONObject.NULL }
         fun pass(action: String, vararg keys: String) = JSONObject().put("action", action).apply { keys.forEach { key -> opt(key)?.let { put(key, it) } } }
         return when (name) {
@@ -301,7 +374,7 @@ internal class PhoneMcpServer(
                         .put(JSONObject().put("type", "text").put("text", JSONObject(value.toString()).apply { remove("body") }.toString())))
                 else toolResponse(reply)
             }
-            "document_action" -> documentAction(args)
+            "document_action" -> documentAction(args, origin)
             else -> text(JSONObject().put("error", "Unknown tool $name"), true)
         }
     }
@@ -331,7 +404,7 @@ internal class PhoneMcpServer(
         return JSONObject().put("content", content.put(JSONObject().put("type", "text").put("text", body)))
     }
 
-    private fun documentAction(args: JSONObject): JSONObject {
+    private fun documentAction(args: JSONObject, origin: String): JSONObject {
         val action = args.optString("documentAction")
         val options = args.optJSONObject("options")
         var tab: String? = args.optString("tabId").ifEmpty { null }
@@ -351,12 +424,17 @@ internal class PhoneMcpServer(
         tab?.let { request.put("tabId", it) }
         for (key in listOf("expectedRevision", "content")) args.opt(key)?.takeIf { it != JSONObject.NULL }?.let { request.put(key, it) }
         options?.let { request.put("options", it); it.optString("jobId").ifEmpty { null }?.let { job -> request.put("jobId", job) } }
-        return toolResponse(rpc(request))
+        val reply = rpc(request)
+        return if (action == "job_status") exportResponse(reply, origin) else toolResponse(reply)
     }
 
     companion object {
         private const val MAX_BODY = 3 * 1024 * 1024
         private const val MAX_TEXT_BYTES = 64 * 1024
+        private const val CHUNK = 512 * 1024
+        private const val MAX_LEASES = 16
+        private const val LEASE_MILLIS = 10 * 60_000L
+        private val HOST = Regex("[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?")
         private const val RPC_TIMEOUT_SECONDS = 90L
         private val PROTOCOLS = listOf("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
     }

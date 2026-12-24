@@ -2377,12 +2377,20 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
         require(performReaderBarrier(id) { }) { "The note draft could not be synchronized before saving" }
         val note = mutable.value.tabs.firstOrNull { it.id == id } ?: error("The note is no longer open")
         require(agentContentRevision(note.content).equals(expectedRevision, ignoreCase = true)) { "The note changed since the supplied revision; no changes were saved" }
-        val format = if (note.portable) NativeExportFormat.PORTABLE_REZE else NativeExportFormat.MARKDOWN
+        // A .reze filename turns a Markdown note into a portable copy with its pictures.
+        val portable = note.portable || isPortableFilename(requestedFilename)
+        val format = if (portable) NativeExportFormat.PORTABLE_REZE else NativeExportFormat.MARKDOWN
         val filename = ExportFilename.suggestedName(requestedFilename, format)
         val mime = format.mimeType
         val location = noteLocation()
         val locationTree = location.takeIf { it.isNotBlank() }?.let(Uri::parse)?.takeIf { DocumentsContract.isTreeUri(it) }
-        val assets = if (note.portable) media.portableAssets(note.assetDirectory) else JSONObject()
+        val assets: JSONObject
+        var content = note.content
+        if (note.portable) assets = media.portableAssets(note.assetDirectory)
+        else if (portable) {
+            assets = nativeExportAssets(note)
+            content = withContext(Dispatchers.IO) { embedExternalImages(note, note.content, assets) }
+        } else assets = JSONObject()
         return documentWrites.withLock {
             val current = mutable.value.tabs.firstOrNull { it.id == id } ?: error("The note is no longer open")
             require(current == note && agentContentRevision(current.content).equals(expectedRevision, ignoreCase = true)) {
@@ -2390,25 +2398,32 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
             }
             val (destination, savedName) = withContext(Dispatchers.IO) {
                 media.writeAgentDocument(filename, mime, location) { uri, output ->
-                    if (note.portable) media.writeFmd(output, note.content, assets, savedPortableAssets[note.id])
+                    if (portable) media.writeFmd(output, content, assets, savedPortableAssets[note.id])
                     else {
                         copyAttachments(note, uri, locationTree)
                         output.write(note.content.toByteArray(Charsets.UTF_8))
                     }
                 }
             }
+            var newDirectory: String? = null
             try {
+                val directory = if (portable && !note.portable) {
+                    withContext(Dispatchers.IO) { media.materializePortableDirectory(assets) }.also { newDirectory = it }
+                } else note.assetDirectory
                 withContext(Dispatchers.Main) {
                     val latest = mutable.value.tabs.firstOrNull { it.id == id }
                     require(latest == note && latest?.let { agentContentRevision(it.content).equals(expectedRevision, ignoreCase = true) } == true) {
                         "The note changed while Save As was writing; the new copy was removed"
                     }
-                    if (note.portable) recordPortableBaseline(id, note.assetDirectory)
-                    change { state -> state.copy(tabs = state.tabs.map { if (it.id == id) it.copy(uri = destination.toString(), name = savedName, saved = note.content, assetsDirty = false, assetDirectory = note.assetDirectory) else it }, conflictedTabIds = state.conflictedTabIds - id, pendingSaveConflictNoteId = state.pendingSaveConflictNoteId?.takeUnless { it == id }, busy = false, message = "Saved as $savedName") }
+                    if (portable) recordPortableBaseline(id, directory)
+                    change { state -> state.copy(tabs = state.tabs.map { if (it.id == id) it.copy(uri = destination.toString(), name = savedName, content = content, saved = content, assetsDirty = false, assetDirectory = directory) else it }, conflictedTabIds = state.conflictedTabIds - id, pendingSaveConflictNoteId = state.pendingSaveConflictNoteId?.takeUnless { it == id }, busy = false, message = "Saved as $savedName") }
                     mutable.value.tabs.firstOrNull { it.id == id }?.let(::remember)
                 }
             } catch (error: Exception) {
-                withContext(Dispatchers.IO) { runCatching { media.deleteAgentDocument(destination) } }
+                withContext(Dispatchers.IO) {
+                    runCatching { media.deleteAgentDocument(destination) }
+                    newDirectory?.let { File(getApplication<Application>().filesDir, "portable-assets/$it").deleteRecursively() }
+                }
                 throw error
             }
             destination.toString() to savedName
@@ -2437,7 +2452,7 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
                     val safe = JSONObject()
                     listOf("pageSize", "margin", "fontSize", "lineHeight", "paragraphSpacing", "fontFamily", "pageNumbers", "themed", "themeAccent")
                         .forEach { key -> if (provided.has(key)) safe.put(key, provided.get(key)) }
-                    export(content, safe.toString(), assets, destination = Uri.fromFile(staged))
+                    export(content, safe.toString(), assets, destination = Uri.fromFile(staged), announce = false)
                 }
                 NativeExportFormat.PORTABLE_REZE -> withContext(Dispatchers.IO) {
                     staged.outputStream().use { media.writeFmd(it, content, assets) }
@@ -2450,6 +2465,9 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
                 media.writeAgentDocument(filename, nativeFormat.mimeType, noteLocation()) { _, output ->
                     staged.inputStream().use { it.copyTo(output) }
                 }
+            }
+            if (nativeFormat == NativeExportFormat.PDF) withContext(Dispatchers.Main) {
+                mutable.value = mutable.value.copy(exported = ExportedFile(uri.toString(), savedName, nativeFormat.mimeType, null))
             }
             return uri to savedName
         } finally { staged.delete() }
@@ -4009,6 +4027,7 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
         destination: Uri? = outputUri,
         job: PdfExportJob? = null,
         onPublishing: (suspend (PdfExportJob) -> Unit)? = null,
+        announce: Boolean = true,
     ) = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
         val target = destination ?: error("Choose a PDF destination first")
         val created = target == outputUri && pdfDestinationIsNew
@@ -4032,7 +4051,7 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
             }
             resolver.openGuardedOutputStream(outputTarget, "wt")?.use { stream -> output.inputStream().use { it.copyTo(stream) } } ?: error("Cannot write PDF destination")
             job?.succeed()
-            withContext(Dispatchers.Main) { if (!finishShare(outputTarget)) mutable.value = mutable.value.copy(busy = false, exported = ExportedFile(outputTarget.toString(), exportName(outputTarget), "application/pdf", null)); outputUri = null; pdfDestinationIsNew = false }
+            withContext(Dispatchers.Main) { if (!finishShare(outputTarget)) mutable.value = mutable.value.copy(busy = false, exported = if (announce) ExportedFile(outputTarget.toString(), exportName(outputTarget), "application/pdf", null) else mutable.value.exported); outputUri = null; pdfDestinationIsNew = false }
         } catch (error: Exception) {
             job?.fail()
             // Never leave an empty or half-written PDF behind: the picker (or the

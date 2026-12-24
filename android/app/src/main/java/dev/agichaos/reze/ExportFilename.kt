@@ -23,6 +23,10 @@ internal enum class NativeExportFormat(val extension: String, val mimeType: Stri
     }
 }
 
+/** Whether a requested filename asks for a portable note. */
+internal fun isPortableFilename(name: String): Boolean =
+    name.trim().let { it.endsWith(".reze", ignoreCase = true) || it.endsWith(".smd", ignoreCase = true) }
+
 internal object ExportFilename {
     // Older Super MD releases and generic text editors used these names. Strip
     // them as format suffixes instead of turning e.g. `draft.fmd` into
