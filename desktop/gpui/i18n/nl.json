@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "Kan het thema niet exporteren. {error}",
  "Python plot appearance": "Weergave van Python-plots",
  "Theme": "Thema",
- "Plot": "Plot"
+ "Plot": "Plot",
+ "Heading": "Kop",
+ "Paragraph": "Alinea",
+ "Bold": "Vet",
+ "Italic": "Cursief",
+ "Strikethrough": "Doorhalen",
+ "Highlight": "Markeren",
+ "Inline code": "Inline code",
+ "Link": "Link",
+ "List": "Lijst",
+ "Inline maths": "Inline formule",
+ "Insert": "Invoegen",
+ "More formatting": "Meer opmaak",
+ "Formatting": "Opmaak",
+ "Formatting buttons": "Opmaakknoppen",
+ "Shown in the toolbar while you write in Live, Source and Split.": "Zichtbaar in de werkbalk terwijl je schrijft in Live, Bron en Gesplitst."
 }

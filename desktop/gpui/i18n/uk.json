@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "Не вдалося експортувати тему. {error}",
  "Python plot appearance": "Вигляд графіків Python",
  "Theme": "Тема",
- "Plot": "Графік"
+ "Plot": "Графік",
+ "Heading": "Заголовок",
+ "Paragraph": "Абзац",
+ "Bold": "Жирний",
+ "Italic": "Курсив",
+ "Strikethrough": "Закреслений",
+ "Highlight": "Виділення",
+ "Inline code": "Код у рядку",
+ "Link": "Посилання",
+ "List": "Список",
+ "Inline maths": "Формула в рядку",
+ "Insert": "Вставити",
+ "More formatting": "Інше форматування",
+ "Formatting": "Форматування",
+ "Formatting buttons": "Кнопки форматування",
+ "Shown in the toolbar while you write in Live, Source and Split.": "Показуються на панелі інструментів, коли ви пишете в режимах «Наживо», «Джерело» та «Розділений»."
 }

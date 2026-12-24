@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "Nie udało się wyeksportować motywu. {error}",
  "Python plot appearance": "Wygląd wykresów Pythona",
  "Theme": "Motyw",
- "Plot": "Wykres"
+ "Plot": "Wykres",
+ "Heading": "Nagłówek",
+ "Paragraph": "Akapit",
+ "Bold": "Pogrubienie",
+ "Italic": "Kursywa",
+ "Strikethrough": "Przekreślenie",
+ "Highlight": "Wyróżnienie",
+ "Inline code": "Kod w tekście",
+ "Link": "Odnośnik",
+ "List": "Lista",
+ "Inline maths": "Wzór w tekście",
+ "Insert": "Wstaw",
+ "More formatting": "Więcej formatowania",
+ "Formatting": "Formatowanie",
+ "Formatting buttons": "Przyciski formatowania",
+ "Shown in the toolbar while you write in Live, Source and Split.": "Widoczne na pasku narzędzi podczas pisania w trybach Na żywo, Źródło i Podział."
 }

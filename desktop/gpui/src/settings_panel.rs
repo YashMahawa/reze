@@ -913,6 +913,14 @@ fn writing(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
             cx,
         ))
         .child(tile(
+            "writing-format-buttons",
+            crate::settings::FORMAT_BUTTONS,
+            crate::i18n::tr("Formatting buttons"),
+            crate::i18n::tr("Shown in the toolbar while you write in Live, Source and Split."),
+            crate::settings::format_buttons(),
+            cx,
+        ))
+        .child(tile(
             "writing-typewriter",
             "typewriter",
             crate::i18n::tr("Typewriter scrolling"),

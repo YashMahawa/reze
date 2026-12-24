@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "Tema dışa aktarılamadı. {error}",
  "Python plot appearance": "Python grafiği görünümü",
  "Theme": "Tema",
- "Plot": "Grafik"
+ "Plot": "Grafik",
+ "Heading": "Başlık",
+ "Paragraph": "Paragraf",
+ "Bold": "Kalın",
+ "Italic": "İtalik",
+ "Strikethrough": "Üstü çizili",
+ "Highlight": "Vurgula",
+ "Inline code": "Satır içi kod",
+ "Link": "Bağlantı",
+ "List": "Liste",
+ "Inline maths": "Satır içi matematik",
+ "Insert": "Ekle",
+ "More formatting": "Diğer biçimlendirme",
+ "Formatting": "Biçimlendirme",
+ "Formatting buttons": "Biçimlendirme düğmeleri",
+ "Shown in the toolbar while you write in Live, Source and Split.": "Canlı, Kaynak ve Bölünmüş modlarda yazarken araç çubuğunda gösterilir."
 }

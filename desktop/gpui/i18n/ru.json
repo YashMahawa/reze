@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "Не удалось экспортировать тему. {error}",
  "Python plot appearance": "Вид графиков Python",
  "Theme": "Тема",
- "Plot": "График"
+ "Plot": "График",
+ "Heading": "Заголовок",
+ "Paragraph": "Абзац",
+ "Bold": "Полужирный",
+ "Italic": "Курсив",
+ "Strikethrough": "Зачёркнутый",
+ "Highlight": "Выделение",
+ "Inline code": "Код в строке",
+ "Link": "Ссылка",
+ "List": "Список",
+ "Inline maths": "Формула в строке",
+ "Insert": "Вставить",
+ "More formatting": "Другое форматирование",
+ "Formatting": "Форматирование",
+ "Formatting buttons": "Кнопки форматирования",
+ "Shown in the toolbar while you write in Live, Source and Split.": "Показываются на панели инструментов, когда вы пишете в режимах «Вживую», «Исходник» и «Разделённый»."
 }

@@ -36,6 +36,7 @@ pub const KEYS: &[(&str, &str, &str, Kind)] = &[
     ("spellCheck", "Writing", "SpellCheck", Kind::Bool),
     ("grammarCheck", "Writing", "GrammarCheck", Kind::Bool),
     ("autoPair", "Writing", "AutoPair", Kind::Bool),
+    ("formatButtons", "Writing", "FormatButtons", Kind::Bool),
     ("youtubeCards", "Writing", "YouTubeCards", Kind::Bool),
     ("splitScrollSync", "Writing", "SplitScrollSync", Kind::Bool),
     ("webPreviews", "Writing", "LoadWebPreviews", Kind::Bool),

@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "থিম এক্সপোর্ট করা যায়নি। {error}",
  "Python plot appearance": "Python প্লটের চেহারা",
  "Theme": "থিম",
- "Plot": "প্লট"
+ "Plot": "প্লট",
+ "Heading": "শিরোনাম",
+ "Paragraph": "অনুচ্ছেদ",
+ "Bold": "গাঢ়",
+ "Italic": "তির্যক",
+ "Strikethrough": "মাঝ-কাটা",
+ "Highlight": "হাইলাইট",
+ "Inline code": "ইনলাইন কোড",
+ "Link": "লিংক",
+ "List": "তালিকা",
+ "Inline maths": "ইনলাইন গণিত",
+ "Insert": "সন্নিবেশ",
+ "More formatting": "আরও ফরম্যাটিং",
+ "Formatting": "ফরম্যাটিং",
+ "Formatting buttons": "ফরম্যাটিং বোতাম",
+ "Shown in the toolbar while you write in Live, Source and Split.": "লাইভ, সোর্স ও স্প্লিটে লেখার সময় টুলবারে দেখানো হয়।"
 }

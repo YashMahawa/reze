@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "Das Design konnte nicht exportiert werden. {error}",
  "Python plot appearance": "Darstellung von Python-Plots",
  "Theme": "Design",
- "Plot": "Plot"
+ "Plot": "Plot",
+ "Heading": "Überschrift",
+ "Paragraph": "Absatz",
+ "Bold": "Fett",
+ "Italic": "Kursiv",
+ "Strikethrough": "Durchgestrichen",
+ "Highlight": "Hervorheben",
+ "Inline code": "Inline-Code",
+ "Link": "Link",
+ "List": "Liste",
+ "Inline maths": "Inline-Formel",
+ "Insert": "Einfügen",
+ "More formatting": "Weitere Formatierung",
+ "Formatting": "Formatierung",
+ "Formatting buttons": "Formatierungsknöpfe",
+ "Shown in the toolbar while you write in Live, Source and Split.": "Werden in der Werkzeugleiste angezeigt, während du in Live, Quelltext und Geteilt schreibst."
 }

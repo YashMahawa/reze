@@ -270,6 +270,10 @@ fn unwrap_span(text: &str, start: usize, end: usize, marker: &str) -> Option<Edi
     let options = Options::ENABLE_MATH | Options::ENABLE_STRIKETHROUGH;
     let byte = |at| text.char_indices().nth(at).map_or(text.len(), |(i, _)| i);
     let selected = byte(start)..byte(end);
+    // The parser knows neither highlights nor note links.
+    if marker == "==" {
+        return delimited(text, "==", "==").into_iter().find(|range| holds(text, range, start, end)).map(|range| unwrapped(text, range.start + 2..range.end - 2, range, start, end));
+    }
     let mut found = None;
     for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
         if range.start > selected.start || range.end < selected.end { continue; }
@@ -316,6 +320,320 @@ fn unwrap_span(text: &str, start: usize, end: usize, marker: &str) -> Option<Edi
         });
     }
     found
+}
+
+/// The `open`…`close` pairs of one line at a time, outside inline code, as
+/// byte ranges that include the markers.
+fn delimited(text: &str, open: &str, close: &str) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    let mut base = 0;
+    for line in text.split_inclusive('\n') {
+        let (mut at, mut from, mut code) = (0, None, false);
+        while at < line.len() {
+            let rest = &line[at..];
+            if let Some(escaped) = rest.strip_prefix('\\') {
+                at += 1 + escaped.chars().next().map_or(0, char::len_utf8);
+                continue;
+            }
+            if rest.starts_with('`') {
+                code = !code;
+            }
+            match from {
+                None if !code && rest.starts_with(open) => {
+                    from = Some(at);
+                    at += open.len();
+                    continue;
+                }
+                Some(start) if !code && rest.starts_with(close) => {
+                    found.push(base + start..base + at + close.len());
+                    from = None;
+                    at += close.len();
+                    continue;
+                }
+                _ => at += rest.chars().next().map_or(1, char::len_utf8),
+            }
+        }
+        base += line.len();
+    }
+    found
+}
+
+/// Whether the characters `start..end` lie inside the span at bytes `range`;
+/// a bare caret at either outer edge is outside it.
+fn holds(text: &str, range: &Range<usize>, start: usize, end: usize) -> bool {
+    let from = text[..range.start].chars().count();
+    let to = from + text[range.clone()].chars().count();
+    from <= start && end <= to && !(start == end && (start == from || start == to))
+}
+
+/// The span at bytes `range` replaced by its `body`, keeping the selection.
+fn unwrapped(text: &str, body: Range<usize>, range: Range<usize>, start: usize, end: usize) -> Edit {
+    let from = text[..range.start].chars().count();
+    let to = from + text[range.clone()].chars().count();
+    let left = text[range.start..body.start].chars().count();
+    let len = text[body.clone()].chars().count();
+    let offset = |pos: usize| from + pos.saturating_sub(from + left).min(len);
+    Edit { start: from, end: to, text: text[body].into(), select: (offset(start), offset(end)) }
+}
+
+/// Link to note: `[[selection or word]]`, or the link's own words again
+/// when the selection is already inside one.
+pub fn toggle_wikilink(text: &str, start: usize, end: usize) -> Edit {
+    let chars: Vec<char> = text.chars().collect();
+    let (start, end) = (start.min(end).min(chars.len()), start.max(end).min(chars.len()));
+    if let Some(range) = delimited(text, "[[", "]]").into_iter().find(|range| holds(text, range, start, end)) {
+        let inner = range.start + 2..range.end - 2;
+        let body = text[inner.clone()].find('|').map_or(inner.clone(), |bar| inner.start + bar + 1..inner.end);
+        return unwrapped(text, body, range, start, end);
+    }
+    let prefix = line_prefix(text).len;
+    let (start, end) = if start == end { word_at(&chars, start) } else { (start.max(prefix.min(end)), end) };
+    let inner: String = chars[start..end].iter().collect();
+    let length = inner.chars().count();
+    Edit { start, end, text: format!("[[{inner}]]"), select: (start + 2, start + 2 + length) }
+}
+
+/// A kind of line the toolbar turns on and off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Block {
+    Bullet,
+    Numbered,
+    Task,
+    Quote,
+}
+
+fn is_numbered(marker: &str) -> bool {
+    marker.starts_with(|c: char| c.is_ascii_digit())
+}
+
+fn is_kind(prefix: &LinePrefix, kind: Block) -> bool {
+    match kind {
+        Block::Bullet => !prefix.task && prefix.marker.starts_with(['-', '*', '+']),
+        Block::Numbered => !prefix.task && is_numbered(&prefix.marker),
+        Block::Task => prefix.task,
+        Block::Quote => !prefix.quote.is_empty(),
+    }
+}
+
+/// Make every line of `lines` a list item, task or quote, or plain again
+/// when they all are one already. Blank lines stay out of lists.
+pub fn toggle_block(lines: &str, kind: Block) -> String {
+    let all_blank = lines.split('\n').all(|line| line.trim().is_empty());
+    let skip = |line: &str| !all_blank && line.trim().is_empty();
+    let on = !all_blank && lines.split('\n').filter(|line| !skip(line)).all(|line| is_kind(&line_prefix(line), kind)) || all_blank && is_kind(&line_prefix(lines), kind);
+    // The number reached at each depth of a numbered list.
+    let mut counts: Vec<(usize, usize)> = Vec::new();
+    let change = |line: &str| {
+        if kind == Block::Quote {
+            return match on {
+                true => {
+                    let prefix = line_prefix(line);
+                    let at = prefix.indent.len();
+                    let rest = line.get(at + 1..).unwrap_or_default();
+                    format!("{}{}", &line[..at], rest.strip_prefix([' ', '\t']).unwrap_or(rest))
+                }
+                false if line.is_empty() && !all_blank => ">".into(),
+                false => format!("> {line}"),
+            };
+        }
+        if skip(line) {
+            return line.to_owned();
+        }
+        let prefix = line_prefix(line);
+        let start = prefix.indent.len() + prefix.quote.len();
+        let head = &line[..start];
+        let body = &line[start + prefix.marker.len()..];
+        if on {
+            return format!("{head}{body}");
+        }
+        match kind {
+            Block::Bullet => format!("{head}- {body}"),
+            Block::Numbered => {
+                let depth = prefix.indent.len();
+                counts.retain(|(at, _)| *at <= depth);
+                if counts.last().is_none_or(|(at, _)| *at < depth) {
+                    counts.push((depth, 0));
+                }
+                let number = counts.last_mut().map_or(1, |(_, count)| {
+                    *count += 1;
+                    *count
+                });
+                format!("{head}{number}. {body}")
+            }
+            _ if !prefix.marker.is_empty() => format!("{head}{}[ ] {body}", prefix.marker),
+            _ => format!("{head}- [ ] {body}"),
+        }
+    };
+    lines.split('\n').map(change).collect::<Vec<_>>().join("\n")
+}
+
+/// A block with lines of its own around its words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fence {
+    Code,
+    Maths,
+    Callout,
+}
+
+/// The fence holding line number `line`, as its first and last lines.
+pub fn enclosing_fence(text: &str, line: usize) -> Option<(Fence, usize, usize)> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut at = 0;
+    while at < lines.len() && at <= line {
+        let trimmed = lines[at].trim_start();
+        let tick = ["```", "~~~"].into_iter().find(|tick| trimmed.starts_with(tick));
+        let kind = if tick.is_some() { Some(Fence::Code) } else if lines[at].trim() == "$$" { Some(Fence::Maths) } else { None };
+        if let Some(kind) = kind {
+            let close = tick.unwrap_or("$$");
+            let end = (at + 1..lines.len()).find(|i| lines[*i].trim_start().starts_with(close)).unwrap_or(lines.len() - 1);
+            if line <= end {
+                return Some((kind, at, end));
+            }
+            at = end + 1;
+            continue;
+        }
+        at += 1;
+    }
+    let quoted = |i: usize| lines.get(i).is_some_and(|l| l.trim_start().starts_with('>'));
+    if !quoted(line) {
+        return None;
+    }
+    let first = (0..=line).rev().take_while(|i| quoted(*i)).last()?;
+    let last = (line..lines.len()).take_while(|i| quoted(*i)).last()?;
+    lines[first].trim_start().trim_start_matches('>').trim_start().starts_with("[!").then_some((Fence::Callout, first, last))
+}
+
+/// Code block, maths block and callout: put the selected lines in one, or
+/// take the lines around the caret out of theirs. A blank line gets an
+/// empty block with the caret in it.
+pub fn toggle_fence(text: &str, start: usize, end: usize, fence: Fence) -> Edit {
+    let total = text.chars().count();
+    let (start, end) = (start.min(end).min(total), start.max(end).min(total));
+    let lines: Vec<&str> = text.split('\n').collect();
+    let starts: Vec<usize> = lines.iter().scan(0, |at, line| {
+        let start = *at;
+        *at += line.chars().count() + 1;
+        Some(start)
+    }).collect();
+    let line_of = |at: usize| starts.partition_point(|start| *start <= at).saturating_sub(1);
+    let (first, mut last) = (line_of(start), line_of(end));
+    if last > first && end == starts[last] {
+        last -= 1;
+    }
+    let span = |a: usize, b: usize| (starts[a], starts[b] + lines[b].chars().count());
+    if let Some((kind, open, close)) = enclosing_fence(text, first) {
+        if kind == fence {
+            let (from, to) = span(open, close);
+            let body: Vec<String> = match kind {
+                Fence::Callout => lines[open..=close].iter().enumerate().filter_map(|(i, line)| {
+                    let rest = line.trim_start().strip_prefix('>').unwrap_or(line);
+                    let rest = rest.strip_prefix(' ').unwrap_or(rest);
+                    // The header goes; a title on it stays as a line.
+                    if i > 0 { return Some(rest.to_owned()); }
+                    let title = rest.split_once(']').map_or("", |(_, title)| title.trim_start_matches(['+', '-']).trim());
+                    (!title.is_empty()).then(|| title.to_owned())
+                }).collect(),
+                _ => {
+                    let inner = if close > open && lines[close].trim_start().starts_with(['`', '~', '$']) { close } else { close + 1 };
+                    lines[open + 1..inner].iter().map(|line| (*line).to_owned()).collect()
+                }
+            };
+            let text = body.join("\n");
+            let caret = from + text.chars().count();
+            return Edit { start: from, end: to, text, select: (caret, caret) };
+        }
+    }
+    let (from, to) = span(first, last);
+    let body = lines[first..=last].join("\n");
+    let blank = body.trim().is_empty();
+    let before = if first > 0 && !lines[first - 1].trim().is_empty() { "\n" } else { "" };
+    let after = if lines.get(last + 1).is_some_and(|line| !line.trim().is_empty()) { "\n" } else { "" };
+    let (open, inner, close) = match fence {
+        Fence::Code => ("```\n", body.clone(), "\n```"),
+        Fence::Maths => ("$$\n", body.clone(), "\n$$"),
+        Fence::Callout => ("> [!note]\n> ", body.split('\n').collect::<Vec<_>>().join("\n> "), ""),
+    };
+    let inner = if blank { String::new() } else { inner };
+    let head = from + before.len() + open.chars().count();
+    let tail = head + inner.chars().count();
+    let select = if blank || start == end { (tail, tail) } else { (head, tail) };
+    Edit { start: from, end: to, text: format!("{before}{open}{inner}{close}{after}"), select }
+}
+
+/// Table and divider: a block of its own at the caret's line (in place of
+/// it when blank), `‸` marking where the caret goes.
+pub fn insert_snippet(text: &str, caret: usize, snippet: &str) -> Edit {
+    let chars: Vec<char> = text.chars().collect();
+    let caret = caret.min(chars.len());
+    let start = chars[..caret].iter().rposition(|c| *c == '\n').map_or(0, |at| at + 1);
+    let end = chars[caret..].iter().position(|c| *c == '\n').map_or(chars.len(), |at| caret + at);
+    let blank = chars[start..end].iter().all(|c| c.is_whitespace());
+    let (from, to) = if blank { (start, end) } else { (end, end) };
+    let head: String = chars[..from].iter().collect();
+    let tail: String = chars[to..].iter().collect();
+    let before = if head.is_empty() || head.ends_with("\n\n") { "" } else if head.ends_with('\n') { "\n" } else { "\n\n" };
+    let after = if tail.starts_with("\n\n") || tail.is_empty() || snippet.ends_with("\n‸") { "" } else { "\n" };
+    let at = snippet.find('‸').map_or(snippet.chars().count(), |at| snippet[..at].chars().count());
+    let body = snippet.replacen('‸', "", 1);
+    let select = from + before.len() + at;
+    Edit { start: from, end: to, text: format!("{before}{body}{after}"), select: (select, select) }
+}
+
+/// What the toolbar lights: the formats around the selection, `context`
+/// being its whole lines and `start..end` characters into them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Formats {
+    pub bold: bool,
+    pub italic: bool,
+    pub strike: bool,
+    pub highlight: bool,
+    pub code: bool,
+    pub math: bool,
+    pub link: bool,
+    pub note: bool,
+    pub heading: u8,
+    pub bullet: bool,
+    pub numbered: bool,
+    pub task: bool,
+    pub quote: bool,
+}
+
+pub fn formats_at(context: &str, start: usize, end: usize) -> Formats {
+    let first = context.split('\n').next().unwrap_or_default();
+    let prefix = line_prefix(first);
+    let chars: Vec<char> = context.chars().collect();
+    let (start, end) = (start.min(end).min(chars.len()), start.max(end).min(chars.len()));
+    let inside = |marker: &str| unwrap_span(context, start, end, marker).is_some();
+    // A pair just put in, the caret between its halves.
+    let empty = |marker: &str| {
+        let run = |mut chars: Box<dyn Iterator<Item = &char> + '_>| {
+            let first = marker.chars().next().unwrap_or(' ');
+            let mut count = 0;
+            while chars.next() == Some(&first) {
+                count += 1;
+            }
+            count
+        };
+        let (left, right) = (run(Box::new(chars[..start].iter().rev())), run(Box::new(chars[end..].iter())));
+        let n = left.min(right);
+        start == end && if marker == "*" { n == 1 || n == 3 } else { n >= marker.len() }
+    };
+    let holds_one = |ranges: Vec<Range<usize>>| ranges.iter().any(|range| holds(context, range, start, end));
+    Formats {
+        bold: inside("**") || inside("__") || empty("**"),
+        italic: inside("*") || inside("_") || empty("*"),
+        strike: inside("~~") || empty("~~"),
+        highlight: inside("==") || empty("=="),
+        code: inside("`") || empty("`"),
+        math: inside("$") || empty("$"),
+        link: inside("[]()"),
+        note: holds_one(delimited(context, "[[", "]]")),
+        heading: HEADING.captures(first).map_or(0, |caps| caps[1].len() as u8),
+        bullet: is_kind(&prefix, Block::Bullet),
+        numbered: is_kind(&prefix, Block::Numbered),
+        task: prefix.task,
+        quote: !prefix.quote.is_empty(),
+    }
 }
 
 /// Bold, italic, code, strike, maths, highlight: wrap the selection (or the
@@ -386,6 +704,9 @@ pub fn toggle_inline(text: &str, start: usize, end: usize, marker: &str) -> Edit
         return Edit { start: start - k, end: end + k, text: inner, select };
     }
     if let Some(edit) = unwrap_span(text, caret.unwrap_or(start), caret.unwrap_or(end), marker) { return edit; }
+    // Bold and italic written with underscores come off too.
+    let other = match marker { "**" => Some("__"), "*" => Some("_"), _ => None };
+    if let Some(edit) = other.and_then(|other| unwrap_span(text, caret.unwrap_or(start), caret.unwrap_or(end), other)) { return edit; }
     let selected = &chars[start..end];
     if selected.len() >= 2 * k
         && selected[..k].iter().all(|c| *c == first)
@@ -1635,5 +1956,62 @@ mod tests {
         assert_eq!(link_excerpt(note, "Nowhere"), "");
         let long = format!("{}\n", "word ".repeat(200));
         assert!(link_excerpt(&long, "").ends_with('…'));
+    }
+
+    fn apply(text: &str, edit: &Edit) -> String {
+        let chars: Vec<char> = text.chars().collect();
+        format!("{}{}{}", chars[..edit.start].iter().collect::<String>(), edit.text, chars[edit.end..].iter().collect::<String>())
+    }
+
+    #[test]
+    fn highlights_and_note_links_toggle_from_anywhere_inside() {
+        assert_eq!(apply("a ==two words== b", &toggle_inline("a ==two words== b", 6, 6, "==")), "a two words b");
+        assert_eq!(apply("a word b", &toggle_inline("a word b", 3, 3, "==")), "a ==word== b");
+        assert_eq!(apply("a __b__ c", &toggle_inline("a __b__ c", 4, 4, "**")), "a b c");
+        assert_eq!(apply("see Plans now", &toggle_wikilink("see Plans now", 6, 6)), "see [[Plans]] now");
+        assert_eq!(apply("see [[Plans|the plan]].", &toggle_wikilink("see [[Plans|the plan]].", 8, 8)), "see the plan.");
+        assert_eq!(toggle_wikilink("", 0, 0).select, (2, 2));
+    }
+
+    #[test]
+    fn lists_tasks_and_quotes_go_on_and_off() {
+        for (kind, on) in [(Block::Bullet, "- a\n\n- b"), (Block::Numbered, "1. a\n\n2. b"), (Block::Task, "- [ ] a\n\n- [ ] b"), (Block::Quote, "> a\n>\n> b")] {
+            assert_eq!(toggle_block("a\n\nb", kind), on);
+            assert_eq!(toggle_block(on, kind), "a\n\nb");
+        }
+        assert_eq!(toggle_block("- a\n  - b", Block::Numbered), "1. a\n  1. b");
+        assert_eq!(toggle_block("1. a", Block::Task), "1. [ ] a");
+        assert_eq!(toggle_block("- [x] a", Block::Bullet), "- a");
+        assert_eq!(toggle_block("", Block::Bullet), "- ");
+        assert_eq!(toggle_block("", Block::Quote), "> ");
+        assert_eq!(toggle_block("> ", Block::Quote), "");
+    }
+
+    #[test]
+    fn fenced_blocks_wrap_and_unwrap() {
+        for (fence, on) in [(Fence::Code, "```\nx\n```"), (Fence::Maths, "$$\nx\n$$"), (Fence::Callout, "> [!note]\n> x")] {
+            let edit = toggle_fence("x", 0, 0, fence);
+            assert_eq!(apply("x", &edit), on);
+            let back = toggle_fence(on, edit.select.0, edit.select.0, fence);
+            assert_eq!(apply(on, &back), "x");
+        }
+        assert_eq!(apply("a\n\nb", &toggle_fence("a\n\nb", 2, 2, Fence::Code)), "a\n\n```\n\n```\n\nb");
+    }
+
+    #[test]
+    fn snippets_stand_on_their_own() {
+        assert_eq!(apply("text", &insert_snippet("text", 2, "---\n‸")), "text\n\n---\n");
+        assert_eq!(apply("a\n\nb", &insert_snippet("a\n\nb", 2, "| ‸ |")), "a\n\n|  |\n\nb");
+    }
+
+    #[test]
+    fn the_formats_around_the_caret() {
+        let at = |text: &str, caret: usize| formats_at(text, caret, caret);
+        assert!(at("a **bold** b", 6).bold && !at("a **bold** b", 6).italic && !at("a **bold** b", 11).bold);
+        assert!(at("==x y==", 4).highlight && at("[[Note]]", 4).note && at("[a](b)", 1).link);
+        assert!(at("****", 2).bold && !at("****", 2).italic);
+        let line = at("> - [ ] a", 9);
+        assert!(line.quote && line.task && !line.bullet);
+        assert_eq!(at("## Title", 4).heading, 2);
     }
 }

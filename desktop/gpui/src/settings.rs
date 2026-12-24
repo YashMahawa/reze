@@ -130,6 +130,13 @@ pub fn set_flag(key: &'static str, on: bool) {
     }
 }
 
+/// Settings › Writing: the toolbar's formatting buttons.
+pub const FORMAT_BUTTONS: &str = "formatButtons";
+
+pub fn format_buttons() -> bool {
+    flag(FORMAT_BUTTONS, true)
+}
+
 /// Typed brackets, quotes, backticks and $ get their partner (GTK's AutoPair).
 pub fn auto_pair() -> bool {
     flag("autoPair", true)

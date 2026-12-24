@@ -82,6 +82,63 @@ pub fn heading_lines(text: &str, selection: Range<usize>, level: usize) -> TextE
     TextEdit { range: span, text: new, select }
 }
 
+/// Link to note on or off.
+pub fn wikilink(text: &str, selection: Range<usize>) -> TextEdit {
+    let (from, to) = ordered(text, &selection);
+    let span = line_span(text, from, to);
+    let context = &text[span.clone()];
+    let chars = |at: usize| context[..at - span.start].chars().count();
+    let edit = smd_document::editing::toggle_wikilink(context, chars(from), chars(to));
+    from_chars(span.start, context, edit)
+}
+
+/// Lists, tasks and quotes on or off for the selected lines; the selection
+/// stays on the same words.
+pub fn block_lines(text: &str, selection: Range<usize>, kind: smd_document::editing::Block) -> TextEdit {
+    let (from, mut to) = ordered(text, &selection);
+    // A selection ending at a line's start does not take that line.
+    if to > from && text[..to].ends_with('\n') {
+        to -= 1;
+    }
+    let span = line_span(text, from, to);
+    let old = &text[span.clone()];
+    let new = smd_document::editing::toggle_block(old, kind);
+    let moved = |offset: usize| {
+        let (mut before, mut after) = (0, 0);
+        for (was, is) in old.split('\n').zip(new.split('\n')) {
+            if offset <= before + was.len() {
+                // Only the line's start changed: what follows kept its place.
+                let kept = was.bytes().rev().zip(is.bytes().rev()).take_while(|(a, b)| a == b).count();
+                let (old_head, new_head) = (was.len() - kept, is.len() - kept);
+                let column = offset - before;
+                let mut column = if column >= old_head { column - old_head + new_head } else { new_head };
+                while !is.is_char_boundary(column) {
+                    column -= 1;
+                }
+                return after + column;
+            }
+            before += was.len() + 1;
+            after += is.len() + 1;
+        }
+        new.len()
+    };
+    let select = span.start + moved(from - span.start)..span.start + moved(to - span.start);
+    TextEdit { range: span, text: new, select }
+}
+
+/// Code block, maths block and callout on or off.
+pub fn fence(text: &str, selection: Range<usize>, fence: smd_document::editing::Fence) -> TextEdit {
+    let (from, to) = ordered(text, &selection);
+    let edit = smd_document::editing::toggle_fence(text, text[..from].chars().count(), text[..to].chars().count(), fence);
+    from_chars(0, text, edit)
+}
+
+/// A block put in at the caret's line.
+pub fn snippet(text: &str, caret: usize, snippet: &str) -> TextEdit {
+    let (caret, _) = ordered(text, &(caret..caret));
+    from_chars(0, text, smd_document::editing::insert_snippet(text, text[..caret].chars().count(), snippet))
+}
+
 /// The link the caret is on, as GTK's `editor_href`: Ctrl+Enter follows it
 /// instead of ticking a task. Only the caret's line is parsed.
 pub fn link_at_caret(text: &str, caret: usize) -> Option<String> {
@@ -101,6 +158,16 @@ mod tests {
         next.replace_range(edit.range.clone(), &edit.text);
         let selected = next[edit.select.clone()].to_owned();
         (next, selected)
+    }
+
+    #[test]
+    fn list_toggles_keep_the_selection_on_its_words() {
+        let text = "intro\none two\nthree\nend";
+        let on = block_lines(text, 10..19, smd_document::editing::Block::Bullet);
+        let (next, selected) = apply(text, &on);
+        assert_eq!((next.as_str(), selected.as_str()), ("intro\n- one two\n- three\nend", "two\n- three"));
+        let off = block_lines(&next, on.select.clone(), smd_document::editing::Block::Bullet);
+        assert_eq!(apply(&next, &off).0, text);
     }
 
     #[test]

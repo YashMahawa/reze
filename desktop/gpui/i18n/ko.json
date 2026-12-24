@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "테마를 내보낼 수 없습니다. {error}",
  "Python plot appearance": "Python 플롯 모양",
  "Theme": "테마",
- "Plot": "플롯"
+ "Plot": "플롯",
+ "Heading": "제목",
+ "Paragraph": "단락",
+ "Bold": "굵게",
+ "Italic": "기울임꼴",
+ "Strikethrough": "취소선",
+ "Highlight": "형광펜",
+ "Inline code": "인라인 코드",
+ "Link": "링크",
+ "List": "목록",
+ "Inline maths": "인라인 수식",
+ "Insert": "삽입",
+ "More formatting": "서식 더 보기",
+ "Formatting": "서식",
+ "Formatting buttons": "서식 버튼",
+ "Shown in the toolbar while you write in Live, Source and Split.": "라이브, 소스, 분할 모드에서 글을 쓰는 동안 도구 모음에 표시됩니다."
 }

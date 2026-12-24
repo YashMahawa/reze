@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "無法匯出主題。{error}",
  "Python plot appearance": "Python 繪圖外觀",
  "Theme": "主題",
- "Plot": "繪圖"
+ "Plot": "繪圖",
+ "Heading": "標題",
+ "Paragraph": "段落",
+ "Bold": "粗體",
+ "Italic": "斜體",
+ "Strikethrough": "刪除線",
+ "Highlight": "螢光標示",
+ "Inline code": "行內程式碼",
+ "Link": "連結",
+ "List": "清單",
+ "Inline maths": "行內公式",
+ "Insert": "插入",
+ "More formatting": "更多格式",
+ "Formatting": "格式",
+ "Formatting buttons": "格式按鈕",
+ "Shown in the toolbar while you write in Live, Source and Split.": "在即時、原始碼和分割模式下寫作時顯示在工具列中。"
 }

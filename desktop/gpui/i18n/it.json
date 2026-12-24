@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "Impossibile esportare il tema. {error}",
  "Python plot appearance": "Aspetto dei grafici Python",
  "Theme": "Tema",
- "Plot": "Grafico"
+ "Plot": "Grafico",
+ "Heading": "Titolo",
+ "Paragraph": "Paragrafo",
+ "Bold": "Grassetto",
+ "Italic": "Corsivo",
+ "Strikethrough": "Barrato",
+ "Highlight": "Evidenzia",
+ "Inline code": "Codice in linea",
+ "Link": "Collegamento",
+ "List": "Elenco",
+ "Inline maths": "Formula in linea",
+ "Insert": "Inserisci",
+ "More formatting": "Altra formattazione",
+ "Formatting": "Formattazione",
+ "Formatting buttons": "Pulsanti di formattazione",
+ "Shown in the toolbar while you write in Live, Source and Split.": "Mostrati nella barra degli strumenti mentre scrivi in Dal vivo, Sorgente e Diviso."
 }

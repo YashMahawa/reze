@@ -27,6 +27,7 @@ use crate::text_field::{FieldEvent, TextField};
 mod bars;
 mod entry_menu;
 mod folder_tree;
+mod format_bar;
 mod outline;
 mod parts;
 mod placement;
@@ -110,6 +111,7 @@ pub struct Workspace {
     /// Whether the note has anything for Fix LaTeX, the note and revision
     /// that was last looked at, and the pending look.
     repairable: bool,
+    format_bar: format_bar::FormatBar,
     repair_seen: Option<(gpui::EntityId, u64)>,
     repair_check: Option<gpui::Task<()>>,
     /// The picture and diagram viewer, while open.
@@ -340,6 +342,7 @@ impl Workspace {
             more_anchor: Default::default(),
             repair: None,
             repairable: true,
+            format_bar: format_bar::FormatBar::new(cx),
             repair_seen: None,
             repair_check: None,
             export_error: None,
@@ -2065,6 +2068,7 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &InsertMedia, window, cx| this.insert_media(window, cx)))
+            .on_action(cx.listener(|this, _: &crate::actions::FocusFormatting, window, cx| this.focus_formatting(window, cx)))
             .on_action(cx.listener(|this, _: &ShareNote, window, cx| this.open_export(true, window, cx)))
             .on_action(cx.listener(|this, _: &ToggleTheme, window, cx| this.toggle_theme(window, cx)))
             .on_action(cx.listener(|this, _: &TypewriterScroll, window, cx| {
@@ -2579,6 +2583,12 @@ impl Workspace {
         }
         if !layout.fullscreen {
             items.push(Item::new("more-fullscreen", tr("Study fullscreen (F11)"), |_, window, _| window.toggle_fullscreen()).icon("Fullscreen"));
+        }
+        if !layout.percent {
+            let percent = self.current().map(|view| crate::zoom::label(view.read(cx).shown_zoom())).unwrap_or_default();
+            items.push(Item::new("more-zoom-in", tr("Zoom in"), |_, window, cx| window.dispatch_action(Box::new(ZoomIn), cx)).icon("Plus").keys(keys("zoom_in")));
+            items.push(Item::new("more-zoom-out", tr("Zoom out"), |_, window, cx| window.dispatch_action(Box::new(ZoomOut), cx)).icon("Minus").keys(keys("zoom_out")));
+            items.push(Item::new("more-zoom-reset", format!("{} ({percent})", tr("Actual size")), |this, window, cx| this.zoom_reset(window, cx)).icon("MagnifyingGlass").keys(keys("zoom_reset")));
         }
         if !layout.lock {
             items.push(Item::new("more-lock", tr("Lock document to centre"), |this, window, cx| {

@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "Không thể xuất chủ đề. {error}",
  "Python plot appearance": "Giao diện biểu đồ Python",
  "Theme": "Chủ đề",
- "Plot": "Biểu đồ"
+ "Plot": "Biểu đồ",
+ "Heading": "Tiêu đề",
+ "Paragraph": "Đoạn văn",
+ "Bold": "Đậm",
+ "Italic": "Nghiêng",
+ "Strikethrough": "Gạch ngang",
+ "Highlight": "Tô sáng",
+ "Inline code": "Mã trong dòng",
+ "Link": "Liên kết",
+ "List": "Danh sách",
+ "Inline maths": "Công thức trong dòng",
+ "Insert": "Chèn",
+ "More formatting": "Định dạng khác",
+ "Formatting": "Định dạng",
+ "Formatting buttons": "Nút định dạng",
+ "Shown in the toolbar while you write in Live, Source and Split.": "Hiển thị trên thanh công cụ khi bạn viết ở chế độ Trực tiếp, Nguồn và Chia đôi."
 }

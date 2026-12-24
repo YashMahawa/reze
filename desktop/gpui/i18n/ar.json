@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "تعذّر تصدير السمة. {error}",
  "Python plot appearance": "مظهر رسوم Python",
  "Theme": "السمة",
- "Plot": "رسم بياني"
+ "Plot": "رسم بياني",
+ "Heading": "عنوان",
+ "Paragraph": "فقرة",
+ "Bold": "غامق",
+ "Italic": "مائل",
+ "Strikethrough": "يتوسطه خط",
+ "Highlight": "تمييز",
+ "Inline code": "شيفرة مضمنة",
+ "Link": "رابط",
+ "List": "قائمة",
+ "Inline maths": "معادلة مضمنة",
+ "Insert": "إدراج",
+ "More formatting": "مزيد من التنسيق",
+ "Formatting": "التنسيق",
+ "Formatting buttons": "أزرار التنسيق",
+ "Shown in the toolbar while you write in Live, Source and Split.": "تظهر في شريط الأدوات أثناء الكتابة في أوضاع المباشر والمصدر والمقسوم."
 }

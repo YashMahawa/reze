@@ -31,6 +31,8 @@ use crate::read::{self, Context as BuildContext};
 mod autoscroll;
 mod charts;
 mod decks;
+mod format;
+pub use format::Tool;
 mod history;
 pub(crate) use decks::hold_heights;
 mod momentum;
@@ -364,6 +366,8 @@ pub enum NoteEvent {
 impl EventEmitter<NoteEvent> for NoteView {}
 
 pub struct NoteView {
+    /// The formats last found, by revision and selection.
+    formats: std::cell::Cell<Option<((u64, usize, usize), smd_document::editing::Formats)>>,
     pub path: Option<PathBuf>,
     /// Shared with the writer thread while a save is on its way.
     pub container: Option<Arc<Container>>,
@@ -647,6 +651,7 @@ impl NoteView {
             find: None,
             caret_visible: true,
             // A blank note is there to be typed in.
+            formats: Default::default(),
             caret_shown: false,
             blink_epoch: 0,
             _blink: None,
@@ -4284,6 +4289,10 @@ impl NoteView {
     }
 
     fn link(&mut self, _: &InsertLink, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_link(cx);
+    }
+
+    fn toggle_link(&mut self, cx: &mut Context<Self>) {
         if !self.editable() {
             return;
         }
@@ -4982,6 +4991,11 @@ impl Render for NoteView {
                     .on_action(cx.listener(Self::paragraph_action))
                     .on_action(cx.listener(Self::toggle_task))
                     .on_action(cx.listener(Self::inline_math))
+                    .on_action(cx.listener(|view, _: &Highlight, window, cx| view.format_key(Tool::Highlight, window, cx)))
+                    .on_action(cx.listener(|view, _: &NoteLink, window, cx| view.format_key(Tool::NoteLink, window, cx)))
+                    .on_action(cx.listener(|view, _: &BulletList, window, cx| view.format_key(Tool::Block(smd_document::editing::Block::Bullet), window, cx)))
+                    .on_action(cx.listener(|view, _: &TaskList, window, cx| view.format_key(Tool::Block(smd_document::editing::Block::Task), window, cx)))
+                    .on_action(cx.listener(|view, _: &QuoteLines, window, cx| view.format_key(Tool::Block(smd_document::editing::Block::Quote), window, cx)))
                     .on_action(cx.listener(Self::paste_plain_action))
             })
             .on_action(cx.listener(Self::undo_action))

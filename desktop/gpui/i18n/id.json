@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "Tidak dapat mengekspor tema. {error}",
  "Python plot appearance": "Tampilan plot Python",
  "Theme": "Tema",
- "Plot": "Plot"
+ "Plot": "Plot",
+ "Heading": "Judul",
+ "Paragraph": "Paragraf",
+ "Bold": "Tebal",
+ "Italic": "Miring",
+ "Strikethrough": "Coret",
+ "Highlight": "Sorot",
+ "Inline code": "Kode sebaris",
+ "Link": "Tautan",
+ "List": "Daftar",
+ "Inline maths": "Rumus sebaris",
+ "Insert": "Sisipkan",
+ "More formatting": "Format lainnya",
+ "Formatting": "Pemformatan",
+ "Formatting buttons": "Tombol pemformatan",
+ "Shown in the toolbar while you write in Live, Source and Split.": "Ditampilkan di bilah alat saat Anda menulis di mode Langsung, Sumber, dan Terbagi."
 }

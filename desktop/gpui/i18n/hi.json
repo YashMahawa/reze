@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "थीम निर्यात नहीं हो सकी। {error}",
  "Python plot appearance": "Python प्लॉट का रूप",
  "Theme": "थीम",
- "Plot": "प्लॉट"
+ "Plot": "प्लॉट",
+ "Heading": "शीर्षक",
+ "Paragraph": "अनुच्छेद",
+ "Bold": "बोल्ड",
+ "Italic": "इटैलिक",
+ "Strikethrough": "काटा हुआ",
+ "Highlight": "हाइलाइट",
+ "Inline code": "इनलाइन कोड",
+ "Link": "लिंक",
+ "List": "सूची",
+ "Inline maths": "इनलाइन गणित",
+ "Insert": "डालें",
+ "More formatting": "और फ़ॉर्मैटिंग",
+ "Formatting": "फ़ॉर्मैटिंग",
+ "Formatting buttons": "फ़ॉर्मैटिंग बटन",
+ "Shown in the toolbar while you write in Live, Source and Split.": "लाइव, सोर्स और स्प्लिट में लिखते समय टूलबार में दिखते हैं।"
 }

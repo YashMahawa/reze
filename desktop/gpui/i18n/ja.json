@@ -817,5 +817,20 @@
  "Could not export the theme. {error}": "テーマを書き出せませんでした。{error}",
  "Python plot appearance": "Python プロットの外観",
  "Theme": "テーマ",
- "Plot": "プロット"
+ "Plot": "プロット",
+ "Heading": "見出し",
+ "Paragraph": "段落",
+ "Bold": "太字",
+ "Italic": "斜体",
+ "Strikethrough": "取り消し線",
+ "Highlight": "ハイライト",
+ "Inline code": "インラインコード",
+ "Link": "リンク",
+ "List": "リスト",
+ "Inline maths": "インライン数式",
+ "Insert": "挿入",
+ "More formatting": "その他の書式",
+ "Formatting": "書式",
+ "Formatting buttons": "書式ボタン",
+ "Shown in the toolbar while you write in Live, Source and Split.": "ライブ、ソース、分割で書いている間、ツールバーに表示します。"
 }

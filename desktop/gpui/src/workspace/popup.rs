@@ -27,12 +27,14 @@ pub(super) struct Item {
     icon: Option<&'static str>,
     keys: Option<String>,
     disabled: bool,
+    /// Lit, as the format the caret is in.
+    checked: bool,
     run: Run,
 }
 
 impl Item {
     pub(super) fn new(id: &'static str, label: impl Into<SharedString>, run: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static) -> Self {
-        Self { id, label: label.into(), section: false, icon: None, keys: None, disabled: false, run: Rc::new(run) }
+        Self { id, label: label.into(), section: false, icon: None, keys: None, disabled: false, checked: false, run: Rc::new(run) }
     }
 
     pub(super) fn section(mut self) -> Self {
@@ -47,6 +49,11 @@ impl Item {
 
     pub(super) fn keys(mut self, keys: String) -> Self {
         self.keys = Some(keys).filter(|keys| !keys.is_empty() && keys != "Disabled");
+        self
+    }
+
+    pub(super) fn checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
         self
     }
 
@@ -211,6 +218,7 @@ impl Workspace {
             }
             let run = item.run.clone();
             let row = crate::menu::row(item.id, item.label.clone(), item.icon, item.keys.clone(), !item.disabled, p);
+            let row = row.when(item.checked, |d| d.bg(Palette::alpha(p.text, 0.1)));
             let row = if item.disabled {
                 row.into_any_element()
             } else {
@@ -303,7 +311,8 @@ impl Workspace {
             }
             Body::Menu(items) => {
                 let cards = crate::menu::stack(Self::menu_cards(items, &p, cx), &p);
-                crate::menu::moving(guard(cards.id("popup")).min_w(px(260.0)), serial, leaving)
+                // Up and Down walk the rows.
+                crate::menu::moving(guard(cards.id("popup")).key_context("Menu").min_w(px(if items.iter().any(|item| item.id.starts_with("format-")) { 330.0 } else { 260.0 })), serial, leaving)
             }
             Body::Note(items, counts) => {
                 let mut groups = Self::menu_cards(items, &p, cx);

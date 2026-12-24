@@ -12,7 +12,7 @@ actions!(
         SelectWordRight, Home, End, SelectHome, SelectEnd, DocStart, DocEnd, PageUp, PageDown, SelectAll, Backspace,
         Delete, DeleteWordLeft, DeleteWordRight, Enter, Tab, Untab, Copy, Cut, Paste, Undo, Redo, Bold, Italic,
         InlineCode, Strikethrough, InsertLink, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Paragraph, ToggleTask, ZoomIn, ZoomOut,
-        ZoomReset, Escape, InlineMath, PastePlain, OpenContextMenu, SelectDocStart, SelectDocEnd
+        ZoomReset, Escape, InlineMath, Highlight, NoteLink, BulletList, TaskList, QuoteLines, PastePlain, OpenContextMenu, SelectDocStart, SelectDocEnd
     ]
 );
 
@@ -26,6 +26,9 @@ actions!(
         InsertMedia, ShareNote, ToggleTheme, HideApp, MinimizeWindow
     ]
 );
+
+// The formatting buttons from the keyboard: Alt+F10 goes to them.
+actions!(format_bar, [FocusFormatting, FormatPrevious, FormatNext, FormatFirst, FormatLast, FormatActivate, FormatLeave]);
 
 // Tab and Shift+Tab walk the window's focus stops, as GTK's focus chain;
 // the editor keeps Tab for indenting (its binding is deeper).
@@ -260,6 +263,23 @@ pub fn bind(cx: &mut App) {
         // pastes plain text. Ctrl+1…6 (the tab keys) set headings there.
         key(cx, "secondary-shift-m", InlineMath, editor),
         key(cx, "secondary-shift-v", PastePlain, editor),
+        key(cx, "secondary-shift-e", Highlight, editor),
+        key(cx, "secondary-shift-l", BulletList, editor),
+        key(cx, "secondary-shift-c", TaskList, editor),
+        key(cx, "secondary-shift-k", NoteLink, editor),
+        // ⇧⌘Q logs a Mac out, so Quote is ⇧⌘. there.
+        key(cx, if mac { "cmd->" } else { "ctrl-shift-q" }, QuoteLines, editor),
+        key(cx, "alt-f10", FocusFormatting, Some("Workspace")),
+        key(cx, "left", FormatPrevious, Some("FormatBar")),
+        key(cx, "right", FormatNext, Some("FormatBar")),
+        key(cx, "home", FormatFirst, Some("FormatBar")),
+        key(cx, "end", FormatLast, Some("FormatBar")),
+        key(cx, "enter", FormatActivate, Some("FormatBar")),
+        key(cx, "space", FormatActivate, Some("FormatBar")),
+        key(cx, "down", FormatActivate, Some("FormatBar")),
+        key(cx, "escape", FormatLeave, Some("FormatBar")),
+        key(cx, "up", FocusPrevious, Some("Menu")),
+        key(cx, "down", FocusNext, Some("Menu")),
         key(cx, "secondary-shift-1", Heading1, editor),
         key(cx, "secondary-shift-2", Heading2, editor),
         key(cx, "secondary-shift-0", Paragraph, editor),
