@@ -631,7 +631,8 @@ pub fn apply(source: &str, operations: &Value) -> Result<(String, Vec<Value>)> {
                 if !text.is_empty() && !text.ends_with(['\n', '\r']) && last <= parts.len()
                     && parts[first - 1..to].last().is_some_and(|line| line.ends_with('\n'))
                 {
-                    text.push('\n');
+                    let crlf = parts[first - 1..to].last().is_some_and(|line| line.ends_with("\r\n"));
+                    text.push_str(if crlf { "\r\n" } else { "\n" });
                 }
                 let next = [parts[..first - 1].concat(), text, parts[to..].concat()].concat();
                 (offset_of(first - 1), offset_of(to), next)

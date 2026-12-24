@@ -126,6 +126,10 @@ pub struct Entry {
 }
 
 pub fn read_limited(path: &Path, limit: usize, what: &str) -> Result<Vec<u8>> {
+    // Opening a pipe or device would wait forever.
+    if fs::metadata(path).is_ok_and(|meta| !meta.is_file()) {
+        return Err(bad(format!("{what} is not a regular file")));
+    }
     let file = fs::File::open(path).map_err(|error| bad(format!("Could not read {what}: {error}")))?;
     let mut data = Vec::new();
     file.take(limit as u64 + 1).read_to_end(&mut data).map_err(|error| bad(format!("Could not read {what}: {error}")))?;
@@ -206,6 +210,10 @@ fn staged(path: &Path, data: &[u8]) -> Result<tempfile::NamedTempFile> {
 /// Replace `path`, keeping its permissions but never execute bits: an agent
 /// edit must not leave a runnable program behind.
 pub fn replace_file(path: &Path, data: &[u8]) -> Result<()> {
+    // Renaming over it would get round the lock its owner put on it.
+    if fs::metadata(path).is_ok_and(|meta| meta.permissions().readonly()) {
+        return Err(bad("This file is read-only; no changes were saved"));
+    }
     let file = staged(path, data)?;
     #[cfg(unix)]
     {
@@ -357,6 +365,7 @@ impl Store {
         } else {
             self.roots.iter().map(|root| root.join(&raw)).collect()
         };
+        let mut missing = None;
         for candidate in candidates {
             let mut full = absolute(&candidate);
             for (supplied, root) in &self.aliases {
@@ -373,6 +382,8 @@ impl Store {
                 return Err(bad("Hidden files and directories are not allowed"));
             }
             if (must_exist && !full.exists()) || (!must_exist && !full.parent().is_some_and(Path::is_dir)) {
+                let what = if must_exist { "File not found" } else { "The folder for this file does not exist" };
+                missing.get_or_insert_with(|| format!("{what}: {value}"));
                 continue;
             }
             let resolved = if must_exist || full.exists() {
@@ -388,7 +399,7 @@ impl Store {
                 return Ok(full);
             }
         }
-        Err(bad("Path is outside the configured workspace roots or does not exist"))
+        Err(bad(missing.unwrap_or_else(|| "Path is outside the configured workspace roots".into())))
     }
 
     /// Resolve a path the agent may write a note to.

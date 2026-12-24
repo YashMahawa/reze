@@ -331,6 +331,47 @@ fn a_markdown_note_shows_its_linked_pictures_and_diagrams() {
         .find(|d| d["kind"] == "svg").unwrap_or_else(|| panic!("{listed}"))["id"].as_str().unwrap().to_owned();
     let got = call("document_action", json!({"action":"get_diagram","path":"a.md","diagram_id":id,"expected_revision":revision}));
     assert!(got["result"]["structured_content"]["text"].as_str().unwrap().contains("<rect"), "{got}");
-    let drawn = call("document_view", json!({"path":"a.md","diagram_id":id,"expected_revision":revision}));
-    assert_eq!(drawn["result"]["is_error"], false, "{drawn}");
+    let view = json!({"path":"a.md","diagram_id":id,"expected_revision":revision}).to_string();
+    let drawn = home.ok(&["call", "document_view", "--arguments-json", &view, "--output", home.path("notes/drawn.png").to_str().unwrap()]);
+    assert_eq!(drawn["is_error"], false, "{drawn}");
+    assert!(std::fs::read(home.path("notes/drawn.png")).unwrap().starts_with(&PNG[..8]));
+}
+
+#[test]
+fn awkward_input_is_refused_plainly_and_changes_nothing() {
+    let home = Home::new();
+    let message = |words: &[&str]| {
+        let (code, value) = home.agent(words);
+        assert_eq!((code, &value["ok"]), (2, &json!(false)), "{words:?}: {value}");
+        value["error"]["message"].as_str().unwrap().to_owned()
+    };
+    std::fs::write(home.path("notes/a.md"), "one\r\ntwo\r\nthree 😀").unwrap();
+    let revision = home.ok(&["inspect", "a.md"])["revision"].as_str().unwrap().to_owned();
+    assert!(message(&["inspect", "missing.md"]).starts_with("File not found"));
+    assert!(message(&["create", "no/such.md", "--content", "x"]).starts_with("The folder"));
+    assert!(message(&["inspect", "../up.md"]).contains("outside"));
+    home.refused(&["patch", "a.md", "--revision", &revision, "--operations-json", "[{"], "AgentDocumentError");
+    home.refused(&["read", "a.md", "--offset", "-1"], "AgentDocumentError");
+    home.refused(&["read", "a.md", "--offset", "999"], "AgentDocumentError");
+    // A read-only note is left alone.
+    let note = home.path("notes/a.md");
+    let mut locked = std::fs::metadata(&note).unwrap().permissions();
+    locked.set_readonly(true);
+    std::fs::set_permissions(&note, locked.clone()).unwrap();
+    let edit = json!([{"type":"lines","start_line":2,"end_line":2,"text":"TWO"}]).to_string();
+    assert!(message(&["patch", "a.md", "--revision", &revision, "--operations-json", &edit]).contains("read-only"));
+    #[allow(clippy::permissions_set_readonly_false)]
+    locked.set_readonly(false);
+    std::fs::set_permissions(&note, locked).unwrap();
+    // CRLF stays CRLF, and a missing final newline stays missing.
+    home.ok(&["patch", "a.md", "--revision", &revision, "--operations-json", &edit]);
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), "one\r\nTWO\r\nthree 😀");
+    #[cfg(unix)]
+    {
+        assert!(Command::new("mkfifo").arg(home.path("notes/pipe.md")).status().unwrap().success());
+        assert!(message(&["inspect", "pipe.md"]).contains("not a regular file"));
+    }
+    assert_eq!(home.ok(&["export", "a.md", "md", "copy.md"])["format"], "markdown");
+    let help = home.command().args(["agent", "--help"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&help.stdout).contains("diagram-image"));
 }

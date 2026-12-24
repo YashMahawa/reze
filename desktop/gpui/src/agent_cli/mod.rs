@@ -32,15 +32,49 @@ const USAGE: &str = "reze agent --root DIR [--root DIR]… [--live-sessions-dir 
   attach PATH IMAGE --revision SHA [--name NAME]
   replace-asset PATH ASSET IMAGE --revision SHA
   extract PATH ASSET OUTPUT --revision SHA
-  export PATH reze|pdf|obsidian OUTPUT [--options-json JSON] [--options-file FILE] [--font-dir DIR]
+  export PATH reze|md|pdf|obsidian OUTPUT
+         [--options-json JSON | --options-file FILE] [--font-dir DIR]   (PDF only)
   call TOOL [--arguments-json JSON] [--output NEW.png]
 
-reze agent mcp [--root DIR]… [--transport stdio|streamable-http] [--port N] [--token-file FILE]
-reze agent live --sessions-dir D COMMAND
-reze agent integrations detect|install|uninstall|sync-skills
+A `--` ends the options. Operation, option and content files must be inside a root.
+
+reze agent mcp [--root DIR]… [--live-sessions-dir D] [--transport stdio|streamable-http]
+         [--host H] [--port N] [--token-file FILE | --token T] [--path-token]
+         [--tunnel] [--quick-tunnel] [--public-host NAME]… [--allow-host NAME]…
+         [--allow-origin URL]… [--report-tunnel-port]
+reze agent live --sessions-dir D COMMAND          the notes open in Reze
+  list | context TAB [--limit N] | read TAB [--offset N] [--limit N] [--heading H] [--view V]
+  search TAB QUERY [the search options above]
+  patch TAB --revision SHA (--operations-json JSON | --operations-file FILE)
+  create --content-file FILE [--title T] [--filename N] [--format md|reze] [--background]
+  save TAB --revision SHA [--filename N] [--format md|reze] [--save-as]
+  open NAME [--background] | activate TAB | close TAB --revision SHA [--discard-changes]
+  export TAB pdf|reze|md|mdzip --revision SHA [--filename N] [--options-json JSON | --options-file FILE]
+  latex-review TAB | latex-apply TAB --revision SHA --indices 0,1
+  diagrams TAB [--offset N] [--limit N] [--revision SHA]
+  diagram TAB ID --revision SHA [--offset N] [--limit N]
+  diagram-image TAB ID OUTPUT --revision SHA [--width N]
+  assets TAB [--offset N] [--limit N] | extract TAB ASSET OUTPUT --revision SHA
+  attach TAB IMAGE --revision SHA [--name NAME] | replace-asset TAB ASSET IMAGE --revision SHA
+  snapshot TAB OUTPUT [--width N]
+reze agent integrations detect | sync-skills | uninstall [--client KEY]…
+reze agent integrations install (--client KEY… | --all-detected) [--launcher PATH] [--no-skill] [--no-mcp]
 reze agent install-skill [--agent NAME | --destination DIR] [--replace]
 reze agent cloudflared [--install] [--progress]
 reze agent runtime-status";
+
+/// `--help` or `-h` as an option, not as the value of one or after `--`.
+fn asks_for_help(words: &[String]) -> bool {
+    const TAKES_TEXT: [&str; 6] = ["--content", "--operations-json", "--name", "--arguments-json", "--filename", "--title"];
+    let mut before = "";
+    for word in words.iter().take_while(|word| *word != "--") {
+        if (word == "--help" || word == "-h") && !TAKES_TEXT.contains(&before) {
+            return true;
+        }
+        before = word;
+    }
+    false
+}
 
 #[derive(Debug)]
 pub struct Error {
@@ -182,7 +216,7 @@ pub fn report(result: Result<Value>) -> i32 {
 /// `reze agent …`; the exit code.
 pub fn run(words: &[String]) -> i32 {
     let rest = words.get(1..).unwrap_or_default();
-    let asked = words.iter().any(|word| word == "--help" || word == "-h");
+    let asked = asks_for_help(words);
     match words.first().map(String::as_str) {
         _ if asked => {
             println!("{USAGE}");
@@ -304,8 +338,8 @@ fn text_in_root(store: &store::Store, file: &str, limit: usize, what: &str) -> R
 
 fn export_command(store: &store::Store, args: &Args, at: &[String]) -> Result<Value> {
     let (note, format, output) = (&at[0], at[1].as_str(), &at[2]);
-    if !matches!(format, "reze" | "smd" | "pdf" | "obsidian") {
-        return Err(Error::usage("argument format: choose from reze, smd, pdf, obsidian"));
+    if !matches!(format, "reze" | "smd" | "md" | "pdf" | "obsidian") {
+        return Err(Error::usage("argument format: choose from reze, md, pdf, obsidian"));
     }
     if args.value("--engine").is_some() {
         eprintln!("reze: --engine is ignored; the engine is built in.");
@@ -332,6 +366,7 @@ fn export_command(store: &store::Store, args: &Args, at: &[String]) -> Result<Va
     match format {
         "obsidian" => export::obsidian(store, note, output),
         "pdf" => export::pdf(store, note, output, options.as_ref(), font_dir),
+        "md" => export::markdown(store, note, output),
         _ => export::portable(store, note, output),
     }
 }
