@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.plugin.compose
 android {
     namespace = "dev.agichaos.reze"
     compileSdk { version = release(37) }
-    defaultConfig { applicationId = "dev.agichaos.reze"; minSdk = 26; targetSdk = 36; versionCode = 1066; versionName = "1.0.0"; ndk { abiFilters += (System.getenv("REZE_ABIS") ?: "arm64-v8a").split(',') }; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"; buildConfigField("String", "UPDATE_KEY", "\"${rootProject.file("../packaging/keys/update-signing.pub").readText().trim()}\"") }
+    defaultConfig { applicationId = "dev.agichaos.reze"; minSdk = 26; targetSdk = 36; versionCode = 1067; versionName = "1.0.1"; ndk { abiFilters += (System.getenv("REZE_ABIS") ?: "arm64-v8a").split(',') }; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"; buildConfigField("String", "UPDATE_KEY", "\"${rootProject.file("../packaging/keys/update-signing.pub").readText().trim()}\"") }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     signingConfigs {

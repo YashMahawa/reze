@@ -9,7 +9,7 @@
     {
       "name": "reze",
       "description": "Write clear, well laid out Markdown notes with clean diagrams, charts and step cards, work with notes open in Reze, and make Reze themes.",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "source": "./skills",
       "strict": false,
       "skills": [

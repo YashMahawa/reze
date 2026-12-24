@@ -1,6 +1,6 @@
 [package]
 name = "reze-document"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 license = "MIT"
 description = "Reze document data for native readers and editors"

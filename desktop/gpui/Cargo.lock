@@ -6458,7 +6458,7 @@ dependencies = [
 
 [[package]]
 name = "reze-gpui"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -6521,7 +6521,7 @@ dependencies = [
 
 [[package]]
 name = "reze-services"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.4",
@@ -7164,7 +7164,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "reze-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -7193,7 +7193,7 @@ dependencies = [
 
 [[package]]
 name = "reze-document"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "compiler",
@@ -7211,7 +7211,7 @@ dependencies = [
 
 [[package]]
 name = "reze-portable"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

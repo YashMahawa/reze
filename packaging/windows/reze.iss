@@ -1,5 +1,5 @@
 ; Reze for Windows installer (Inno Setup 6). Built by the release workflow:
-;   ISCC /DVersion=1.0.0 /DSource=<folder with Reze.exe, LICENSE.txt, install-kind> /O<out> reze.iss
+;   ISCC /DVersion=1.0.1 /DSource=<folder with Reze.exe, LICENSE.txt, install-kind> /O<out> reze.iss
 ; Per-user by default (no administrator prompt); "Install for all users" is
 ; offered when the person can elevate.
 
