@@ -344,7 +344,9 @@ class MediaStorage(private val context: Context) {
         return when (uri.scheme?.lowercase()) {
             "content" -> {
                 val authority = uri.authority?.lowercase().orEmpty()
-                authority.isNotEmpty() && authority != "${context.packageName.lowercase()}.share"
+                // Of the app's own files, only a picture it copied to the clipboard.
+                authority.isNotEmpty() && (authority != "${context.packageName.lowercase()}.share" ||
+                    uri.pathSegments.let { it.size == 3 && it[0] == "shared-notes" && it[1] == "pictures" && it[2] != ".." })
             }
             "file" -> {
                 val rawPath = uri.path ?: return false

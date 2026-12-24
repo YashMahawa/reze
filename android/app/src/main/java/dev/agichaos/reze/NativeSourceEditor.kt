@@ -75,7 +75,40 @@ internal open class NativeSourceEditor(
 
     override fun onCheckIsTextEditor(): Boolean = armed
     override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? =
-        if (armed) super.onCreateInputConnection(outAttrs) else null
+        if (armed) super.onCreateInputConnection(outAttrs)?.let { connection ->
+            if (onPasteImage == null) return@let connection
+            // A keyboard offers a copied picture, a GIF or a sticker only to a field that says it takes them.
+            androidx.core.view.inputmethod.EditorInfoCompat.setContentMimeTypes(outAttrs, arrayOf("image/*"))
+            androidx.core.view.inputmethod.InputConnectionCompat.createWrapper(connection, outAttrs,
+                androidx.core.view.inputmethod.InputConnectionCompat.OnCommitContentListener { content, flags, _ ->
+                    val mime = pictureType(content.contentUri, content.description) ?: return@OnCommitContentListener false
+                    if (flags and androidx.core.view.inputmethod.InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION != 0 &&
+                        runCatching { content.requestPermission() }.isFailure) return@OnCommitContentListener false
+                    // Held, with its permission, while the picture is read.
+                    committed = content
+                    onPasteImage?.invoke(content.contentUri, mime)
+                    true
+                })
+        } else null
+
+    private var committed: androidx.core.view.inputmethod.InputContentInfoCompat? = null
+
+    /** The picture type [uri] is offered as, by its clip, its provider or its name. */
+    private fun pictureType(uri: android.net.Uri, description: android.content.ClipDescription?): String? =
+        (0 until (description?.mimeTypeCount ?: 0)).map { description!!.getMimeType(it) }.firstOrNull { it.startsWith("image/") }
+            ?: MediaStorage.resolveDroppedImageMime(uri.lastPathSegment, runCatching { context.contentResolver.getType(uri) }.getOrNull())
+
+    /** Pastes a picture on the clipboard, if that is what it holds. */
+    private fun pastePicture(): Boolean {
+        val paste = onPasteImage ?: return false
+        val clip = context.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip ?: return false
+        for (index in 0 until clip.itemCount) {
+            val uri = clip.getItemAt(index).uri ?: continue
+            paste(uri, pictureType(uri, clip.description) ?: continue)
+            return true
+        }
+        return false
+    }
 
     override fun performLongClick(): Boolean { arm(); return super.performLongClick() }
 
@@ -674,6 +707,7 @@ internal open class NativeSourceEditor(
     }
 
     override fun onTextContextMenuItem(id: Int): Boolean {
+        if ((id == android.R.id.paste || id == android.R.id.pasteAsPlainText) && pastePicture()) return true
         if (id == android.R.id.paste && smartPaste()) return true
         return super.onTextContextMenuItem(id)
     }
@@ -689,12 +723,6 @@ internal open class NativeSourceEditor(
         val clipboard = context.getSystemService(android.content.ClipboardManager::class.java) ?: return false
         val clip = clipboard.primaryClip?.takeIf { it.itemCount > 0 } ?: return false
         val item = clip.getItemAt(0)
-        val description = clip.description
-        val imageType = (0 until description.mimeTypeCount).map { description.getMimeType(it) }.firstOrNull { it.startsWith("image/") }
-        if (item.uri != null && imageType != null && onPasteImage != null) {
-            onPasteImage?.invoke(item.uri, imageType)
-            return true
-        }
         val editable = text ?: return false
         val start = minOf(selectionStart, selectionEnd).coerceAtLeast(0)
         val end = maxOf(selectionStart, selectionEnd).coerceIn(start, editable.length)
