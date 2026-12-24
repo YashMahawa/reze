@@ -11,7 +11,7 @@ actions!(
         Left, Right, Up, Down, SelectLeft, SelectRight, SelectUp, SelectDown, WordLeft, WordRight, SelectWordLeft,
         SelectWordRight, Home, End, SelectHome, SelectEnd, DocStart, DocEnd, PageUp, PageDown, SelectAll, Backspace,
         Delete, DeleteWordLeft, DeleteWordRight, Enter, Tab, Untab, Copy, Cut, Paste, Undo, Redo, Bold, Italic,
-        InlineCode, Strikethrough, InsertLink, Heading1, Heading2, Heading3, Paragraph, ToggleTask, ZoomIn, ZoomOut,
+        InlineCode, Strikethrough, InsertLink, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Paragraph, ToggleTask, ZoomIn, ZoomOut,
         ZoomReset, Escape, InlineMath, PastePlain, OpenContextMenu, SelectDocStart, SelectDocEnd
     ]
 );
@@ -297,6 +297,9 @@ pub fn bind(cx: &mut App) {
             key(cx, "ctrl-cmd-1", Heading1, editor),
             key(cx, "ctrl-cmd-2", Heading2, editor),
             key(cx, "ctrl-cmd-3", Heading3, editor),
+            key(cx, "ctrl-cmd-4", Heading4, editor),
+            key(cx, "ctrl-cmd-5", Heading5, editor),
+            key(cx, "ctrl-cmd-6", Heading6, editor),
             key(cx, "ctrl-cmd-0", Paragraph, editor),
             key(cx, "cmd-q", Quit, None),
             key(cx, "cmd-shift-o", OpenFolder, None),

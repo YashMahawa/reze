@@ -156,8 +156,11 @@ mod tests {
                 press(next, 1);
                 press(previous, 0);
             }
-            press(&format!("{number}-3"), 2);
-            press(&format!("{number}-1"), 0);
+            // While writing, Ctrl+1…6 are headings; ⌘1…9 always pick a tab.
+            if cfg!(target_os = "macos") || mode == Mode::Read {
+                press(&format!("{number}-3"), 2);
+                press(&format!("{number}-1"), 0);
+            }
         }
     }
 

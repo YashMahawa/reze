@@ -4310,7 +4310,8 @@ impl NoteView {
     /// level (GTK's `tabs.rs` routes "tab" to `editing::heading`); in Read
     /// they go on to the workspace and switch tabs.
     fn tab_heading(&mut self, level: usize, cx: &mut Context<Self>) {
-        if self.editable() {
+        // On a Mac ⌘1…9 always pick a tab, as in browsers; headings are ⌃⌘1…6.
+        if self.editable() && !cfg!(target_os = "macos") {
             self.heading(level, cx);
         } else {
             cx.propagate();
@@ -4325,6 +4326,15 @@ impl NoteView {
     }
     fn heading_3(&mut self, _: &Heading3, _: &mut Window, cx: &mut Context<Self>) {
         self.heading(3, cx);
+    }
+    fn heading_4(&mut self, _: &Heading4, _: &mut Window, cx: &mut Context<Self>) {
+        self.heading(4, cx);
+    }
+    fn heading_5(&mut self, _: &Heading5, _: &mut Window, cx: &mut Context<Self>) {
+        self.heading(5, cx);
+    }
+    fn heading_6(&mut self, _: &Heading6, _: &mut Window, cx: &mut Context<Self>) {
+        self.heading(6, cx);
     }
     fn paragraph_action(&mut self, _: &Paragraph, _: &mut Window, cx: &mut Context<Self>) {
         self.heading(0, cx);
@@ -4966,6 +4976,9 @@ impl Render for NoteView {
                     .on_action(cx.listener(Self::heading_1))
                     .on_action(cx.listener(Self::heading_2))
                     .on_action(cx.listener(Self::heading_3))
+            .on_action(cx.listener(Self::heading_4))
+            .on_action(cx.listener(Self::heading_5))
+            .on_action(cx.listener(Self::heading_6))
                     .on_action(cx.listener(Self::paragraph_action))
                     .on_action(cx.listener(Self::toggle_task))
                     .on_action(cx.listener(Self::inline_math))
