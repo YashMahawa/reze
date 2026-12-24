@@ -114,6 +114,7 @@ mod session;
 mod drafts;
 #[allow(dead_code)]
 mod recent;
+mod resize_edges;
 #[allow(dead_code)]
 mod find;
 #[allow(dead_code)]

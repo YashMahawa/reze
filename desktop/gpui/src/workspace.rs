@@ -2160,6 +2160,7 @@ impl Render for Workspace {
                 div().absolute().left_0().right_0().bottom(px(30.0)).flex().justify_center()
                     .child(div().w(px(672.0)).max_w_full().child(self.snackbars.clone())),
             )
+            .children(crate::resize_edges::zones(window))
     }
 }
 
