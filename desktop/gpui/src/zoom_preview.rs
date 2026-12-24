@@ -92,6 +92,7 @@ fn section(source: &Page, range: std::ops::Range<usize>, ratio: f32) -> Page {
                 }
             }
             ItemKind::CodeHead(head) => head.em *= ratio,
+            ItemKind::ChartControls(controls) => controls.em *= ratio,
             ItemKind::StepHead(head) => head.font_size *= ratio,
             ItemKind::StepNav(nav) => {
                 nav.font_size *= ratio;

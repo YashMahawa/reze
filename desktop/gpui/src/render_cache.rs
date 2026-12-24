@@ -735,6 +735,11 @@ fn make_svg(key: &SvgKey) -> Option<Svg> {
     Some(Svg { id: hasher.finish(), text, natural })
 }
 
+/// A fenced block's SVG made now, past the caches (a chart being moved).
+pub fn draw_block(language: &str, source: String, look: crate::visual::Look) -> Option<Svg> {
+    make_svg(&SvgKey::Block { language: language.to_owned(), source, look })
+}
+
 /// The fonts SVG labels draw with (system fonts, and outside macOS the
 /// app's own faces first) and the default family: loaded once and shared by
 /// every thread that parses an SVG, where each used to load its own copy.

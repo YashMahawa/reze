@@ -280,6 +280,8 @@ pub enum ItemKind {
     StepNav(StepNav),
     StepHead(StepHead),
     CodeHead(CodeHead),
+    /// The sliders of the chart above, which the pane draws itself.
+    ChartControls(crate::chart_controls::Controls),
 }
 
 /// A display equation's `\tag{…}` number, drawn at the column's right
@@ -406,6 +408,7 @@ pub enum Placed {
     StepNav(Box<StepNavPlaced>),
     StepHead(Box<StepHeadPlaced>),
     CodeHead(Box<CodeHeadPlaced>),
+    ChartControls,
     /// Not shaped yet: far from the screen, its height an estimate
     /// (`PageLayout::pending`).
     Pending,
@@ -483,7 +486,7 @@ impl PlacedItem {
                     }
                 }
             }
-            Placed::Figure { .. } | Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) | Placed::Pending => {}
+            Placed::Figure { .. } | Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) | Placed::ChartControls | Placed::Pending => {}
         }
     }
 }
@@ -1163,6 +1166,7 @@ fn place(item: &Item, inner: f32, k: f32, tallest: f32, window: &mut Window) -> 
             let placed = layout_code_head(head, inner, k, window);
             (Placed::CodeHead(Box::new(placed)), code_head_height(head.em))
         }
+        ItemKind::ChartControls(controls) => (Placed::ChartControls, controls.height()),
     }
 }
 
@@ -1179,6 +1183,7 @@ fn estimate(item: &Item, inner: f32, k: f32) -> f32 {
             rows + TABLE_ROW_GAP * table.scale * table.rows.len().saturating_sub(1) as f32
         }
         ItemKind::CodeHead(head) => code_head_height(head.em),
+        ItemKind::ChartControls(controls) => controls.height(),
         _ => 24.0 * k,
     }
 }
@@ -1539,7 +1544,7 @@ impl PageLayout {
                 }
             }
             Placed::Pending => item.source.start,
-            Placed::Figure { .. } | Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) => {
+            Placed::Figure { .. } | Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) | Placed::ChartControls => {
                 if local.y < placed.height / 2.0 {
                     item.source.start
                 } else {
@@ -1856,7 +1861,7 @@ impl PageLayout {
                 let x = if offset >= item.source.end { left + width } else { left };
                 (x, placed.y, *height)
             }
-            Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) => (placed.x, placed.y - 8.0, 16.0),
+            Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) | Placed::ChartControls => (placed.x, placed.y - 8.0, 16.0),
             Placed::Pending => (placed.x, placed.y, placed.height.min(24.0)),
         }
     }
@@ -1915,7 +1920,7 @@ impl PageLayout {
                         }
                     }
                 }
-                Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) | Placed::Pending => {}
+                Placed::Rule | Placed::StepNav(_) | Placed::StepHead(_) | Placed::CodeHead(_) | Placed::ChartControls | Placed::Pending => {}
             }
         }
         out

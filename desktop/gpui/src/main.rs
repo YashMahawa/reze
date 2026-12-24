@@ -15,6 +15,7 @@ mod agents_page;
 #[cfg(target_os = "linux")]
 mod app_dirs;
 mod app_pages;
+mod chart_controls;
 mod chrome;
 mod clipboard;
 mod connected;

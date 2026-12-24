@@ -136,6 +136,9 @@ pub struct Context<'a> {
     /// What of the note Live shows as source beyond the caret's own line
     /// (`None`: every widget the active range touches).
     pub reveal: Option<crate::live::Reveal>,
+    /// The charts moved from their written values, where charts have live
+    /// sliders (Read); `None` elsewhere, which shows a still picture.
+    pub charts: Option<std::rc::Rc<crate::chart_controls::Charts>>,
     /// What the drawing being built stands on (its box), else the page.
     pub figure_paper: Option<Hsla>,
     /// Building a step's body on its own, ahead of its deck.
@@ -383,6 +386,7 @@ impl<'a> Context<'a> {
             image_uses: Default::default(),
             column: 0.0,
             reveal: None,
+            charts: None,
             figure_paper: None,
             in_deck: false,
             folded: Vec::new(),
@@ -620,10 +624,15 @@ impl<'a> Context<'a> {
         self.figure_as("svg", &smd_core::plot::paint(svg, ink.as_ref()), 680.0, crate::media::Mode::Original, crate::i18n::tr("Plot"))
     }
 
+    /// The page a drawing is themed for.
+    fn figure_look(&self, mode: crate::media::Mode) -> crate::visual::Look {
+        let palette = self.palette;
+        crate::visual::Look::new(Palette::bytes(self.figure_paper.unwrap_or(palette.surface)), Palette::bytes(palette.primary), palette.dark).with_mode(mode)
+    }
+
     fn figure_as(&mut self, language: &str, source: &str, width: f32, mode: crate::media::Mode, title: &str) -> Option<(BoxContent, (f32, f32))> {
         self.viewable = None;
-        let palette = self.palette;
-        let look = crate::visual::Look::new(Palette::bytes(self.figure_paper.unwrap_or(palette.surface)), Palette::bytes(palette.primary), palette.dark).with_mode(mode);
+        let look = self.figure_look(mode);
         let pass = Some(crate::media::Look::new(look, true));
         let key = render_cache::SvgKey::Block { language: language.to_owned(), source: source.to_owned(), look };
         match render_cache::lookup_svg(&key) {
@@ -1724,17 +1733,46 @@ fn code_block(builder: &mut Builder, block: &Block) {
         let column = 720.0;
         let fill = diagram_fill(builder);
         builder.cx.figure_paper = Some(fill);
-        let figure = builder.cx.figure(&language, &body, column);
+        let live = builder.cx.charts.clone().filter(|_| language == "smd-chart").and_then(|charts| {
+            let rows = crate::chart_controls::rows(&body);
+            let written: Vec<f64> = rows.iter().map(|row| row.value).collect();
+            let source = (!rows.is_empty()).then(|| crate::chart_controls::at_values(&body, &rows, &written))??;
+            Some((charts, rows, source))
+        });
+        let look = builder.cx.figure_look(crate::media::mode(true));
+        let figure = builder.cx.figure(&language, live.as_ref().map_or(&body, |(.., source)| source), column);
         builder.cx.figure_paper = None;
-        if let Some((content, natural)) = figure {
+        if let Some((mut content, natural)) = figure {
             let label = if language == "mermaid" { "Mermaid diagram" } else { "Diagram" };
             let source = builder.push_text(&format!("{label}\n"));
-            let view = builder.cx.viewable.take();
+            let mut view = builder.cx.viewable.take();
+            let key = crate::chart_controls::key(&body);
+            if let Some(moved) = live.as_ref().and_then(|(charts, ..)| charts.get(&key)) {
+                content = BoxContent::Image(Some(moved.image.clone()));
+                view = Some(moved.view.clone());
+            }
             let outer = builder.card;
             builder.page.cards.push(diagram_card(palette, fill, outer));
             builder.card = Some(builder.page.cards.len() - 1);
-            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: None }, source, 1.2 * em, 1.2 * em, CODE_LEFT * builder.cx.zoom);
+            let below = if live.is_some() { 0.3 * em } else { 1.2 * em };
+            builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: None }, source, 1.2 * em, below, CODE_LEFT * builder.cx.zoom);
             step_in_right(builder);
+            if let Some((_, rows, _)) = live {
+                let controls = crate::chart_controls::Controls {
+                    key,
+                    language: language.clone().into(),
+                    source: body.clone().into(),
+                    rows: rows.into(),
+                    look,
+                    natural,
+                    em,
+                    text: palette.text,
+                    muted: palette.muted,
+                };
+                let at = builder.page.text.len();
+                builder.item(ItemKind::ChartControls(controls), at..at, 0.3 * em, 1.2 * em, CODE_LEFT * builder.cx.zoom);
+                step_in_right(builder);
+            }
             builder.card = outer;
             return;
         }
@@ -1972,6 +2010,7 @@ fn preload_step(cx: &mut Context, body: &str) {
     let mut scratch = Context::new(cx.palette, cx.size, cx.scale, cx.folder.clone());
     scratch.assets = cx.assets;
     scratch.zoom = cx.zoom;
+    scratch.charts = cx.charts.clone();
     scratch.preloading = true;
     scratch.in_deck = cx.presenting.is_none();
     let blocks = smd_document::rich_presentation_html(body);

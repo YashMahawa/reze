@@ -537,7 +537,24 @@ pub fn layout(paragraph: &Paragraph, width: f32, start: usize, window: &mut Wind
                 x += current.last().map_or(0.0, |f| f.width);
             }
         }
+        // A run of touching pieces (a long line of code, coloured part by
+        // part) wider than a whole line is cut the same way.
+        let cut = pending_width - hanging > limit - indent + 0.5;
         for mut atom in pending.drain(..) {
+            if cut && matches!(atom.kind, FragmentKind::Text { .. }) && x + atom.width - if atom.space { kind_trailing_space(&atom.kind) } else { 0.0 } > limit + 0.5 {
+                let level = atom.level;
+                placed += 1;
+                for piece in split_long(atom.width, atom.source, atom.kind, atom.link, limit - x, limit - indent) {
+                    if x + piece.width > limit + 0.5 && x > line_start + 0.5 {
+                        flush_line(&mut current, &mut lines);
+                        x = indent;
+                        line_start = indent;
+                    }
+                    current.push(Fragment { x, level, ..piece });
+                    x += current.last().map_or(0.0, |f| f.width);
+                }
+                continue;
+            }
             // An indivisible inline formula must stay inside its table cell.
             if let FragmentKind::Box { height, descent, .. } = &mut atom.kind {
                 let available = (limit - x).max(1.0);

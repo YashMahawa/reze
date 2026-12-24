@@ -438,7 +438,8 @@ pub fn render_svg(source: &str) -> Result<String> {
     }).collect();
     let _ = write!(svg, "</g>");
     let mut svg = svg;
-    if !sliders.is_empty() {
+    // `sliderNote: false`: the app shows live sliders under the chart.
+    if !sliders.is_empty() && spec.get("sliderNote").and_then(Value::as_bool) != Some(false) {
         let note = escape(&sliders.join(" · "));
         let extra = 22.0;
         let new_height = height + extra;

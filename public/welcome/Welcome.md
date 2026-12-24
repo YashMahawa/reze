@@ -70,12 +70,13 @@ So it sinks just far enough to move $V = m/\rho$ of water, and no further.
 
 ## Make some waves
 
-Drag the sliders. Pinch or scroll to zoom the graph.
+Drag the sliders and watch the water.
 
 ```reze-chart
 {
   "title": "The sea today",
   "x": { "min": 0, "max": 12, "label": "distance" },
+  "y": { "min": -4, "max": 4, "label": "height" },
   "series": [
     { "name": "swell", "expression": "a * Math.sin(k*x)" },
     { "name": "swell and chop", "expression": "a * Math.sin(k*x) + c * Math.sin(5*x)" }

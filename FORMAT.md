@@ -146,13 +146,11 @@ edges by node ID. The renderer draws native SVG with no executable HTML/JS.
 
 ### Mixed step cards with interactive 2D graphs
 
-Step decks can display the **same `reze-chart` model** as an inline interactive
-2D graph, complete with panning, zoom, numeric probes, grid controls and its
-own parameter sliders. Add the graph model as a `chart` object on any step.
-The outer Next/Previous/step slider is independent from each graph's controls.
-A graph you have visited stays mounted while exploring other steps, retaining
-its interactive state. Both original `reze-chart` blocks and mixed decks work
-on desktop and Android.
+A step can hold the **same `reze-chart` model** as the page: line graphs with
+their own parameter sliders. Put a `reze-chart` block in a Markdown step, or a
+`chart` object on a JSON one. In Read on the desktop and on Android, dragging a
+slider draws the curves again; the note itself keeps the values you wrote. PDF
+export and Live show the chart at those written values.
 
 ````markdown
 ```reze-steps

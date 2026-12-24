@@ -688,6 +688,7 @@ mod tests {
                     format!("table {:?} {:?} {:?} {rows:?}", table.border, table.header_fill, table.markdown)
                 }
                 ItemKind::Rule { color } => format!("rule {color:?}"),
+                ItemKind::ChartControls(controls) => format!("sliders {:?} {}", controls.rows, controls.em),
                 ItemKind::StepNav(nav) => format!("nav {} {} {} {} {} {}", nav.deck, nav.current, nav.count, nav.prev, nav.next, nav.font_size),
                 ItemKind::StepHead(head) => format!("head {} {:?} {} {} {}", head.deck, head.source, head.label, head.font_size, head.overlay),
                 ItemKind::CodeHead(head) => format!("code {} {} {} {} {} {} {} {:?} {:?} {:?} {:?}", head.number, head.language, head.lines, head.open, head.python, head.running, head.em, head.fill, head.line, head.text, head.muted),

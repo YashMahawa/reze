@@ -29,6 +29,7 @@ use crate::palette::Palette;
 use crate::read::{self, Context as BuildContext};
 
 mod autoscroll;
+mod charts;
 mod decks;
 mod history;
 pub(crate) use decks::hold_heights;
@@ -441,6 +442,9 @@ pub struct NoteView {
     read_math: Vec<(Range<usize>, String)>,
     /// The step each deck in Read shows.
     steps: std::rc::Rc<std::collections::HashMap<usize, usize>>,
+    /// Read's charts drawn at their sliders' values, and the sliders.
+    charts: std::rc::Rc<crate::chart_controls::Charts>,
+    chart_sliders: std::collections::HashMap<u64, crate::chart_controls::Moved>,
     /// Misspellings and grammar slips (byte ranges) for the revision
     /// they were found in, and the pending check.
     spelling: Vec<Range<usize>>,
@@ -661,6 +665,8 @@ impl NoteView {
             code: Vec::new(),
             read_math: Vec::new(),
             steps: Default::default(),
+            charts: Default::default(),
+            chart_sliders: Default::default(),
             spelling: Vec::new(),
             grammar: Vec::new(),
             proofread_for: None,
@@ -2711,6 +2717,7 @@ impl NoteView {
             cx.toggled = self.toggled.clone();
             cx.cells = self.cells.clone();
             cx.steps = self.steps.clone();
+            cx.charts = flavor.is_none().then(|| self.charts.clone());
             let started = Instant::now();
             // Live keeps parts, which read nothing again: an embedded note
             // that changed builds them all, listing its files afresh.
@@ -2879,6 +2886,7 @@ impl NoteView {
                 sizing.column = if key.breaks > 0 { key.breaks as f32 * self.zoom } else { width.floor().max(0.0) };
                 sizing.toggled = self.toggled.clone();
                 sizing.cells = self.cells.clone();
+                sizing.charts = flavor.is_none().then(|| self.charts.clone());
                 if let Some(Container::Portable { note: smd_portable::Note::Portable { document, .. } }) = container {
                     sizing.assets = Some(&document.assets);
                 }
@@ -5032,7 +5040,8 @@ struct PageElement {
 
 impl Element for PageElement {
     type RequestLayoutState = ();
-    type PrepaintState = ();
+    /// The sliders under the charts on screen.
+    type PrepaintState = Vec<gpui::AnyElement>;
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -5049,7 +5058,7 @@ impl Element for PageElement {
         (window.request_layout(style, [], cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> Vec<gpui::AnyElement> {
         let kind = self.kind;
         self.view.update(cx, |view, _cx| {
             // GPUI enumerates displays on lookup. Keep that out of scroll frames.
@@ -5246,9 +5255,20 @@ impl Element for PageElement {
             }
             view.bar_follow(kind, _cx);
         });
+        if kind != PaneKind::Reader {
+            return Vec::new();
+        }
+        let rows = self.view.update(cx, |view, cx| view.chart_rows(bounds, cx));
+        window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+            rows.into_iter().map(|(mut row, at)| {
+                row.layout_as_root(at.size.map(gpui::AvailableSpace::Definite), window, cx);
+                row.prepaint_at(at.origin, window, cx);
+                row
+            }).collect()
+        })
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), rows: &mut Vec<gpui::AnyElement>, window: &mut Window, cx: &mut App) {
         let kind = self.kind;
         // A pan or horizontal scrollbar drag follows the pointer anywhere
         // in the window until the button is let go.
@@ -5438,6 +5458,11 @@ impl Element for PageElement {
                 window.paint_quad(gpui::fill(bar, Palette::alpha(palette.muted, if held { 0.6 } else { 0.35 })).corner_radii(px(2.5)));
             }
         });
+        });
+        window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+            for row in rows {
+                row.paint(window, cx);
+            }
         });
     }
 }
