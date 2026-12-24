@@ -21,7 +21,11 @@ android {
     // Android extracts them at installation, rather than inflating APK size.
     packaging { jniLibs { useLegacyPackaging = true }; resources { excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/versions/9/OSGI-INF/MANIFEST.MF") } }
     lint { error += "ObsoleteSdkInt" }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // The portable-note tests build 30 MB+ files; Gradle's 512 MB default runs out.
+        unitTests.all { it.maxHeapSize = "2g" }
+    }
 }
 kotlin { jvmToolchain(17) }
 chaquopy { defaultConfig { version = System.getenv("REZE_PYTHON") ?: "3.13"; System.getenv("REZE_BUILD_PYTHON")?.let { buildPython(it) } } }
