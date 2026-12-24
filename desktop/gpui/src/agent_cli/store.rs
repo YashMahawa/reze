@@ -16,7 +16,6 @@ use super::{Error, Result};
 /// pictures): never a script that happens to sit in a workspace.
 pub const NOTE_SUFFIXES: [&str; 6] = ["md", "markdown", "reze", "smd", "fmd", "txt"];
 const MAX_MARKDOWN: usize = 20_000_000;
-pub const MARKDOWN_REPLACE: &str = "A Markdown note's pictures are ordinary files, so there is nothing to replace inside it: attach the new image with document_attach_asset, then point the note at it with document_patch";
 
 fn bad(message: impl Into<String>) -> Error {
     Error::document(message)
@@ -403,7 +402,7 @@ impl Store {
     }
 
     /// Resolve a path the agent may write a note to.
-    fn resolve_note(&self, value: &str, must_exist: bool) -> Result<PathBuf> {
+    pub fn resolve_note(&self, value: &str, must_exist: bool) -> Result<PathBuf> {
         let path = self.resolve(value, must_exist)?;
         if !is_note(&path) {
             return Err(bad("Agents can only write notes (.md, .markdown, .smd, .reze, .fmd, .txt)"));
@@ -671,7 +670,22 @@ impl Store {
         let _lock = lock(&path)?;
         let entry = self.expect(&path, revision, "Document changed since it was read; inspect again before replacing an asset")?;
         if !entry.portable {
-            return Err(bad(MARKDOWN_REPLACE));
+            // A Markdown note's picture is the file it links to.
+            let (name, file) = self.linked_pictures(&path, &entry.text).into_iter()
+                .find(|(name, _)| name == id || digest(name.as_bytes()) == id)
+                .ok_or_else(|| bad("The note links to no such picture; list them with document_assets"))?;
+            if mime_of(&file) != Some(mime) {
+                return Err(bad("Replacement image must keep the current asset MIME type and extension"));
+            }
+            if mime != "image/svg+xml" && smd_portable::sniff_image(&bytes) != Some(mime) {
+                return Err(bad("Asset contents do not match its extension; convert or rename the image first"));
+            }
+            let changed = read_limited(&file, MAX_IMAGE, "Asset")? != bytes;
+            if changed {
+                replace_file(&file, &bytes)?;
+            }
+            return Ok(json!({"path": self.display(&path), "asset": asset_record(&name, Some((mime, &bytes))),
+                "file": self.display(&file), "previous_revision": revision, "revision": revision, "saved": changed, "changed": changed}));
         }
         let name = if entry.assets.contains_key(id) {
             id.to_owned()

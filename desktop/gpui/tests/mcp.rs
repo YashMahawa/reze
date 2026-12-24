@@ -48,7 +48,7 @@ fn local_mcp_starts_without_a_display_or_open_session() {
     let list = exchange(json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}));
     for name in [
         "list_sessions", "view_current", "document_inspect", "document_read", "document_search",
-        "document_action", "document_patch", "document_assets", "document_attach_asset", "document_view",
+        "document_action", "document_patch", "document_assets", "document_attach_asset", "document_animate", "document_view",
     ] {
         assert!(list["tools"].as_array().unwrap().iter().any(|tool| tool["name"] == name), "{name}");
     }

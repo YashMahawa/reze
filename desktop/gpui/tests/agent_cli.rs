@@ -323,8 +323,8 @@ fn a_markdown_note_shows_its_linked_pictures_and_diagrams() {
     let revision = inspected["revision"].as_str().unwrap().to_owned();
     assert_eq!(home.ok(&["assets", "a.md"])["total"], 1);
     home.ok(&["extract", "a.md", "dot.png", "out.png", "--revision", &revision]);
-    let (_, replaced) = home.agent(&["replace-asset", "a.md", "dot.png", "out.png", "--revision", &revision]);
-    assert!(replaced["error"]["message"].as_str().unwrap().contains("ordinary files"), "{replaced}");
+    let replaced = home.ok(&["replace-asset", "a.md", "dot.png", "out.png", "--revision", &revision]);
+    assert_eq!(replaced["changed"], false, "{replaced}");
     let call = |tool: &str, arguments: Value| home.agent(&["call", tool, "--arguments-json", &arguments.to_string()]).1;
     let listed = call("document_action", json!({"action":"list_diagrams","path":"a.md"}));
     let id = listed["result"]["structured_content"]["diagrams"].as_array().unwrap().iter()
@@ -374,4 +374,44 @@ fn awkward_input_is_refused_plainly_and_changes_nothing() {
     assert_eq!(home.ok(&["export", "a.md", "md", "copy.md"])["format"], "markdown");
     let help = home.command().args(["agent", "--help"]).output().unwrap();
     assert!(String::from_utf8_lossy(&help.stdout).contains("diagram-image"));
+}
+
+#[test]
+fn agents_make_animations_and_look_at_them() {
+    let home = Home::new();
+    std::fs::write(home.path("notes/a.md"), "# A\n").unwrap();
+    std::fs::write(home.path("notes/b.md"), "# B\n").unwrap();
+    home.ok(&["export", "b.md", "reze", "b.reze"]);
+    let frame = |x: u32, fill: &str| format!("<svg xmlns='http://www.w3.org/2000/svg' width='120' height='60'><rect x='{x}' y='20' width='20' height='20' fill='{fill}'/></svg>");
+    std::fs::write(home.path("notes/end.svg"), frame(90, "#2255aa")).unwrap();
+    let spec = |fill: &str| json!({"frames": [{"svg": frame(10, fill), "tween": 6, "delay_ms": 600}, {"svg_path": "end.svg", "delay_ms": 600}]});
+    std::fs::write(home.path("notes/move.json"), spec("#cc3344").to_string()).unwrap();
+    for note in ["a.md", "b.reze"] {
+        let revision = || home.ok(&["inspect", note])["revision"].as_str().unwrap().to_owned();
+        let sheet = home.path(&format!("notes/{note}.sheet.png"));
+        let made = home.ok(&["animate", note, "move.json", "--revision", &revision(), "--name", "move", "--preview", sheet.to_str().unwrap()]);
+        assert_eq!((&made["width"], &made["frames"]), (&json!(240), &json!(8)), "{made}");
+        assert!(made["markdown"].as_str().unwrap().contains("assets/move.gif") && sheet.is_file(), "{made}");
+        let listed = home.ok(&["assets", note]);
+        let seen = note.ends_with(".reze") || std::fs::read_to_string(home.path(&format!("notes/{note}"))).unwrap().contains("move.gif");
+        assert_eq!(listed["assets"].as_array().unwrap().len(), usize::from(seen), "{listed}");
+    }
+    // A Markdown note lists what it links to; then it is looked at and replaced.
+    std::fs::write(home.path("notes/a.md"), "# A\n\n![move](assets/move.gif)\n").unwrap();
+    std::fs::write(home.path("notes/other.json"), spec("#118833").to_string()).unwrap();
+    for note in ["a.md", "b.reze"] {
+        let revision = || home.ok(&["inspect", note])["revision"].as_str().unwrap().to_owned();
+        let call = json!({"path": note, "action": "preview", "asset_name": "assets/move.gif", "expected_revision": revision()}).to_string();
+        let out = home.path(&format!("notes/{note}.look.png"));
+        let looked = home.ok(&["call", "document_assets", "--arguments-json", &call, "--output", out.to_str().unwrap()]);
+        assert_eq!(looked["is_error"], false, "{looked}");
+        let made = home.ok(&["render-gif", "other.json", &format!("{note}.other.gif")]);
+        assert_eq!(made["frames"], 8, "{made}");
+        let replaced = home.ok(&["replace-asset", note, "assets/move.gif", &format!("{note}.other.gif"), "--revision", &revision()]);
+        assert_eq!(replaced["changed"], true, "{replaced}");
+        let extracted = home.path(&format!("notes/{note}.out.gif"));
+        home.ok(&["extract", note, "assets/move.gif", extracted.to_str().unwrap(), "--revision", &revision()]);
+        assert_eq!(std::fs::read(extracted).unwrap(), std::fs::read(home.path(&format!("notes/{note}.other.gif"))).unwrap());
+    }
+    home.ok(&["export", "a.md", "pdf", "a.pdf"]);
 }

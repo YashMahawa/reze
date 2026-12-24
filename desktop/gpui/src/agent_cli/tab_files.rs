@@ -75,10 +75,8 @@ pub fn attach(roots: &[PathBuf], note: &TabNote, asset: &str, revision: &str, na
 pub fn replace(roots: &[PathBuf], note: &TabNote, id: &str, asset: &str, revision: &str) -> Result<Value> {
     current(note, revision)?;
     let (store, entry) = opened(roots, note)?;
-    if !entry.portable {
-        return Err(bad(store::MARKDOWN_REPLACE));
-    }
-    let mut result = store.replace_file_asset(note.path.clone(), id, Path::new(asset), &entry.revision)?;
+    let file = if entry.portable { entry.revision } else { store::load(&note.path)?.revision };
+    let mut result = store.replace_file_asset(note.path.clone(), id, Path::new(asset), &file)?;
     result["revision"] = note.revision.clone().into();
     result["previous_revision"] = note.revision.clone().into();
     Ok(result)

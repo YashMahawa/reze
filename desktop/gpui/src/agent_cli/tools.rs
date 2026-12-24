@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use super::live::{params, Live, UNAVAILABLE_REASON};
 use super::source::{self, object};
 use super::store::{self, Store};
-use super::{export, tab_files, Error, Result};
+use super::{animate, export, tab_files, Error, Result};
 
 pub const INSTRUCTIONS: &str = "Use bounded reads and search before editing. Every edit requires the current SHA-256 revision; inspect again after a revision conflict.";
 const MAX_IMAGE: usize = 8 * 1024 * 1024;
@@ -59,12 +59,18 @@ fn definitions() -> Vec<(&'static str, &'static str, &'static [&'static str], Va
         ("document_patch", "Apply exact-text or 1-based line edits atomically against a SHA-256 revision.", &["path", "expected_revision", "operations"],
             json!({"path": path(), "expected_revision": text(), "operations": {"type": "array", "items": {"type": "object"},
                 "description": "{type:'replace',old,new,count?:1|'all',expectedCount?}, {type:'lines',start_line,end_line,text} or {type:'insert',line,text}"}})),
-        ("document_assets", "List/replace assets; extract SVG as paginated XML text, raster as MCP image.", &["path"],
-            json!({"path": path(), "offset": number(), "limit": number(), "action": {"type": "string", "enum": ["list", "replace", "extract"]},
+        ("document_assets", "List/replace a note's pictures; extract SVG as paginated XML text, raster as MCP image; preview shows one as a PNG (a GIF as a sheet of its frames).", &["path"],
+            json!({"path": path(), "offset": number(), "limit": number(), "action": {"type": "string", "enum": ["list", "replace", "extract", "preview"]},
                 "asset_name": text(), "expected_revision": text(), "asset_id": text(), "asset_path": text(),
                 "source_offset": number(), "source_limit": number()})),
         ("document_attach_asset", "Attach an image file (PNG, JPEG, SVG, GIF incl. animated, WebP, AVIF) to a note. .reze: embedded as assets/<name>. .md: copied into the assets/ folder beside the note. Either way the result's `markdown` is the reference to insert with document_patch; the note text is not changed here.", &["path", "asset_path", "expected_revision"],
             json!({"path": path(), "asset_path": text(), "expected_revision": text(), "name": text()})),
+        ("document_animate", "Make an animated GIF from SVG frames with Reze's own renderer and attach it to a note (like document_attach_asset: the result's `markdown` still has to be inserted with document_patch). Draw key poses only and set tween on a frame to glide to the next one (same markup, differing only in numbers and #rrggbb colours). Returns a sheet of the frames: look at it.", &["path", "expected_revision", "frames"],
+            json!({"path": path(), "expected_revision": text(), "name": text(), "replace": flag(),
+                "width": {"type": "integer", "description": "Pixels; default twice the SVG's width, at most 1280"}, "loop": flag(), "background": text(),
+                "frames": {"type": "array", "maxItems": 120, "items": {"type": "object", "properties": {
+                    "svg": text(), "svg_path": text(), "delay_ms": number(), "tween": number(), "tween_delay_ms": number(),
+                    "ease": {"type": "string", "enum": ["in-out", "linear", "in", "out"]}, "hidden": flag()}}}})),
         ("document_view", "Return a current viewport or one requested rendered diagram as MCP image content.", &["path"],
             json!({"path": path(), "width": number(), "diagram_id": text(), "expected_revision": text()})),
     ]
@@ -323,6 +329,7 @@ impl Toolbox {
             "document_assets" => self.assets(args),
             "document_attach_asset" => Self::value(self.attach(args)?),
             "document_view" => self.view(args),
+            "document_animate" => self.animate(args),
             _ => Err(bad(format!("Unknown tool: {name}"))),
         }
     }
@@ -520,6 +527,49 @@ impl Toolbox {
         Ok(store::absolute(&store::expand(raw)).to_string_lossy().into_owned())
     }
 
+    /// Draw the frames, then attach the GIF by the ordinary road.
+    fn animate(&self, args: &Args) -> Result<Reply> {
+        let path = args.required("path")?;
+        let revision = args.revision("document_animate requires expected_revision from document_inspect")?;
+        let name = animate::file_name(args.text("name")?)?;
+        let replace = args.flag("replace", false)?;
+        let read = |file: &str| {
+            let file = self.live_asset_path(file)?;
+            let data = store::read_limited(std::path::Path::new(&file), 512 * 1024, "Frame file")?;
+            String::from_utf8(data).map_err(|_| bad("A frame file must be SVG text"))
+        };
+        let made = animate::render(args.0, &read)?;
+        let (_folder, file) = animate::staged(&made, &name)?;
+        let link = format!("assets/{name}");
+        let mut result = match Self::live_id(path)? {
+            Some(tab) => {
+                let note = self.guard(tab, Use::Edit)?.note(tab)?;
+                let file = file.to_string_lossy();
+                let mut result = if replace {
+                    tab_files::replace(&self.store.roots, &note, &link, &file, revision)?
+                } else {
+                    tab_files::attach(&self.store.roots, &note, &file, revision, Some(&name))?
+                };
+                result["target"] = path.into();
+                result
+            }
+            None => {
+                let note = self.store.resolve_note(path, true)?;
+                if replace {
+                    self.store.replace_file_asset(note, &link, &file, revision)?
+                } else {
+                    self.store.attach_file(note, &file, revision, Some(&name))?
+                }
+            }
+        };
+        for (key, value) in made.facts() {
+            result[key] = value;
+        }
+        let (png, facts) = animate::sheet(&name, &made.gif)?;
+        result["shown"] = facts.get("shown").cloned().unwrap_or_default();
+        image_reply(&png, "image/png", bounded(result, 64_000)?)
+    }
+
     fn assets(&self, args: &Args) -> Result<Reply> {
         let path = args.required("path")?;
         let action = args.text("action")?.unwrap_or("list");
@@ -552,8 +602,20 @@ impl Toolbox {
             result["target"] = path.into();
             return Self::value(bounded(result, 64_000)?);
         }
+        if action == "preview" {
+            let which = name.or(id).ok_or_else(|| bad("preview requires asset_name from document_assets"))?;
+            let revision = args.revision("preview requires the SHA-256 from document_inspect")?;
+            let data = match tab {
+                Some(tab) => tab_files::picture(&self.store.roots, &self.guard(tab, Use::Picture)?.note(tab)?, which, revision)?.1,
+                None => self.store.read_asset(path, which, revision)?.1,
+            };
+            let (png, mut facts) = animate::sheet(which, &data)?;
+            facts.insert("asset".into(), which.into());
+            facts.insert("target".into(), path.into());
+            return image_reply(&png, "image/png", facts.into());
+        }
         let name = name.filter(|_| action == "extract")
-            .ok_or_else(|| bad("action must be 'list', 'replace', or 'extract' with an asset_id/name"))?;
+            .ok_or_else(|| bad("action must be 'list', 'replace', 'extract' or 'preview' with an asset_id/name"))?;
         let (offset, limit) = (args.number("source_offset", 0)?, args.number("source_limit", 12_000)?);
         if let Some(tab) = tab {
             let revision = args.revision("Image extraction requires the SHA-256 from document_inspect")?;

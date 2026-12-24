@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use gpui::{App, EntityId, RenderImage, Window};
 
 /// Decoded frames of one GIF (width × height × 4 bytes each) at most.
-pub const MAX_FRAMES_BYTES: usize = 48 << 20;
+pub const MAX_FRAMES_BYTES: usize = 128 << 20;
 /// How long a GIF may stay off screen before its frames are freed.
 const KEEP_OFFSCREEN: Duration = Duration::from_secs(20);
 

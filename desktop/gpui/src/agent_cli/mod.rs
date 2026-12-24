@@ -11,6 +11,7 @@ mod server;
 mod source;
 mod store;
 mod tab_files;
+mod animate;
 mod tools;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -32,6 +33,11 @@ const USAGE: &str = "reze agent --root DIR [--root DIR]… [--live-sessions-dir 
   attach PATH IMAGE --revision SHA [--name NAME]
   replace-asset PATH ASSET IMAGE --revision SHA
   extract PATH ASSET OUTPUT --revision SHA
+  preview PATH ASSET OUTPUT.png --revision SHA      a GIF as a sheet of its frames
+  animate PATH SPEC.json --revision SHA [--name NAME] [--replace] [--preview OUT.png]
+  render-gif SPEC.json OUTPUT.gif [--preview OUT.png]
+         SPEC: {\"frames\":[{\"svg\"|\"svg_path\", delay_ms, tween, tween_delay_ms,
+         ease, hidden}], width, loop, background}
   export PATH reze|md|pdf|obsidian OUTPUT
          [--options-json JSON | --options-file FILE] [--font-dir DIR]   (PDF only)
   call TOOL [--arguments-json JSON] [--output NEW.png]
@@ -261,6 +267,9 @@ fn documents(words: &[String]) -> Result<i32> {
         "attach" => (&["--revision", "--name"], &[], 2),
         "replace-asset" => (&["--revision"], &[], 3),
         "extract" => (&["--revision"], &[], 3),
+        "animate" => (&["--revision", "--name", "--preview"], &["--replace"], 2),
+        "render-gif" => (&["--preview"], &[], 2),
+        "preview" => (&["--revision"], &[], 3),
         "export" => (&["--engine", "--font-dir", "--options-json", "--options-file"], &[], 3),
         "call" => (&["--arguments-json", "--output"], &[], 1),
         other => return Err(Error::usage(format!("invalid choice: '{other}' (see `reze agent --help`)"))),
@@ -324,6 +333,14 @@ fn documents(words: &[String]) -> Result<i32> {
         "attach" => store.attach(&at[0], &at[1], args.required("--revision")?, args.value("--name"))?,
         "replace-asset" => store.replace_asset(&at[0], &at[1], &at[2], args.required("--revision")?)?,
         "extract" => store.extract(&at[0], &at[1], &at[2], args.required("--revision")?)?,
+        "animate" => return animate_command(store, &args, &at[0], &at[1]),
+        "render-gif" => render_gif(&store, &args, &at[0], &at[1])?,
+        "preview" => {
+            let (_, data) = store.read_asset(&at[0], &at[1], args.required("--revision")?)?;
+            let (png, mut facts) = animate::sheet(&at[1], &data)?;
+            facts.insert("preview".into(), new_file(&store, &at[2], "png", &png)?.into());
+            facts.into()
+        }
         "export" => export_command(&store, &args, at)?,
         "call" => return call(store, &global, &args, &at[0]),
         _ => unreachable!("checked above"),
@@ -372,6 +389,77 @@ fn export_command(store: &store::Store, args: &Args, at: &[String]) -> Result<Va
 }
 
 /// Run one MCP tool once, with the same JSON arguments and result.
+/// A new file inside the roots with this ending; never over another.
+fn new_file(store: &store::Store, value: &str, ending: &str, data: &[u8]) -> Result<String> {
+    let path = output_path(store, value, ending)?;
+    store::create_once(&path, data)?;
+    Ok(path.display().to_string())
+}
+
+fn output_path(store: &store::Store, value: &str, ending: &str) -> Result<std::path::PathBuf> {
+    let path = store.resolve(value, false)?;
+    if store::extension(&path) != ending || path.exists() {
+        return Err(Error::document(format!("Choose a new .{ending} output filename")));
+    }
+    Ok(path)
+}
+
+fn specification(store: &store::Store, file: &str) -> Result<serde_json::Map<String, Value>> {
+    let text = text_in_root(store, file, 9_000_000, "Animation file")?;
+    match serde_json::from_str(&text) {
+        Ok(Value::Object(spec)) => Ok(spec),
+        Ok(_) => Err(Error::document("The animation file must hold one JSON object with frames")),
+        Err(error) => Err(Error::document(format!("Invalid animation JSON: {error}"))),
+    }
+}
+
+fn render_gif(store: &store::Store, args: &Args, spec: &str, output: &str) -> Result<Value> {
+    let read = |file: &str| text_in_root(store, file, 512 * 1024, "Frame file");
+    let made = animate::render(&specification(store, spec)?, &read)?;
+    let mut result = made.facts();
+    result.insert("path".into(), new_file(store, output, "gif", &made.gif)?.into());
+    if let Some(preview) = args.value("--preview") {
+        let (png, _) = animate::sheet("a.gif", &made.gif)?;
+        result.insert("preview".into(), new_file(store, preview, "png", &png)?.into());
+    }
+    Ok(result.into())
+}
+
+/// `animate` is the tool of the same work, with its picture written to a file.
+fn animate_command(store: store::Store, args: &Args, note: &str, spec: &str) -> Result<i32> {
+    let mut arguments = specification(&store, spec)?;
+    arguments.insert("path".into(), note.into());
+    arguments.insert("expected_revision".into(), args.required("--revision")?.into());
+    arguments.insert("replace".into(), args.has("--replace").into());
+    if let Some(name) = args.value("--name") {
+        arguments.insert("name".into(), name.into());
+    }
+    // Refused before the note changes, not after.
+    if let Some(output) = args.value("--preview") {
+        output_path(&store, output, "png")?;
+    }
+    let toolbox = tools::Toolbox { store, live: None, remote: false };
+    let reply = toolbox.call("document_animate", &Value::Object(arguments));
+    let (mut result, mut png, mut said) = (Value::Null, None, String::new());
+    for block in reply.content {
+        match block {
+            tools::Block::Text(text) => {
+                result = serde_json::from_str(&text).unwrap_or_default();
+                said = text;
+            }
+            tools::Block::Image(data, _) => png = STANDARD.decode(data).ok(),
+        }
+    }
+    if reply.is_error {
+        return Err(Error::document(said.split_once("document_animate: ").map_or(said.clone(), |(_, message)| message.to_owned())));
+    }
+    if let (Some(output), Some(png)) = (args.value("--preview"), png) {
+        result["preview"] = new_file(&toolbox.store, output, "png", &png)?.into();
+    }
+    emit(&json!({"ok": true, "result": result}))?;
+    Ok(0)
+}
+
 fn call(store: store::Store, global: &Args, args: &Args, tool: &str) -> Result<i32> {
     let arguments: Value = serde_json::from_str(args.value("--arguments-json").unwrap_or("{}"))?;
     if !arguments.is_object() {
