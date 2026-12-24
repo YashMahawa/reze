@@ -19,6 +19,9 @@
   <a href="LICENSE">MIT License</a>
 </p>
 
+<a href="https://github.com/YashMahawa/reze/releases/download/v0.9.0-beta.1/Reze-0.9-launch.mp4"><img src="docs/assets/readme/launch-video.webp" width="100%" alt="Play the one-minute Reze 0.9 video"></a>
+<p align="center"><a href="https://github.com/YashMahawa/reze/releases/download/v0.9.0-beta.1/Reze-0.9-launch.mp4"><b>▶ Watch Reze 0.9 in one minute</b></a></p>
+
 <img src="docs/assets/readme/read-light.webp" width="100%" alt="Reze in its light theme: a Diffraction grating note with a callout, an equation, a diagram, a table and Python code, beside the folder of notes">
 
 <img src="docs/assets/readme/read-dark.webp" width="100%" alt="The same note in the dark theme, with the diagram’s ink recoloured to match">
