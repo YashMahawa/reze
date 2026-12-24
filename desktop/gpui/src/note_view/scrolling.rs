@@ -76,12 +76,12 @@ impl PaneScroll {
 impl Pane {
     /// The furthest the pane scrolls.
     pub(super) fn max_scroll(&self) -> f32 {
-        (self.layout.height + 2.0 * TOP_PAD - f32::from(self.viewport.size.height)).max(0.0)
+        (self.content_height() - f32::from(self.viewport.size.height)).max(0.0)
     }
 
     /// The page's whole height, its padding included.
     fn content_height(&self) -> f32 {
-        self.layout.height + 2.0 * TOP_PAD
+        self.layout.height + 2.0 * TOP_PAD + self.cover
     }
 
     /// The scrollbar's thumb, while the page is taller than the pane.

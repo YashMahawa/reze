@@ -832,5 +832,8 @@
  "More formatting": "और फ़ॉर्मैटिंग",
  "Formatting": "फ़ॉर्मैटिंग",
  "Formatting buttons": "फ़ॉर्मैटिंग बटन",
- "Shown in the toolbar while you write in Live, Source and Split.": "लाइव, सोर्स और स्प्लिट में लिखते समय टूलबार में दिखते हैं।"
+ "Shown at the bottom of the note while you write in Live, Source and Split.": "लाइव, सोर्स और स्प्लिट में लिखते समय नोट के नीचे दिखते हैं।",
+ "Show formatting buttons": "फ़ॉर्मैटिंग बटन दिखाएँ",
+ "Hide formatting buttons": "फ़ॉर्मैटिंग बटन छिपाएँ",
+ "Show or hide formatting buttons": "फ़ॉर्मैटिंग बटन दिखाएँ या छिपाएँ"
 }

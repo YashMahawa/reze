@@ -832,5 +832,8 @@
  "More formatting": "Другое форматирование",
  "Formatting": "Форматирование",
  "Formatting buttons": "Кнопки форматирования",
- "Shown in the toolbar while you write in Live, Source and Split.": "Показываются на панели инструментов, когда вы пишете в режимах «Вживую», «Исходник» и «Разделённый»."
+ "Shown at the bottom of the note while you write in Live, Source and Split.": "Показываются внизу заметки, когда вы пишете в режимах «Вживую», «Исходник» и «Разделённый».",
+ "Show formatting buttons": "Показать кнопки форматирования",
+ "Hide formatting buttons": "Скрыть кнопки форматирования",
+ "Show or hide formatting buttons": "Показать или скрыть кнопки форматирования"
 }

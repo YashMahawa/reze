@@ -53,8 +53,6 @@ pub(super) struct Seen {
     /// The text the Contents list was read from, while it shows.
     revision: Option<u64>,
     recent: u64,
-    /// What the formatting buttons light, while they show.
-    formats: Option<smd_document::editing::Formats>,
 }
 
 pub(super) struct Parts {
@@ -96,7 +94,6 @@ impl Workspace {
             zoom: current.map_or(0, |view| (view.shown_zoom() * 1000.0).round() as i32),
             revision: current.filter(|_| self.sidebar && self.sidebar_tab == SidebarTab::Contents).map(|view| view.revision()),
             recent: crate::recent::changes(),
-            formats: self.formats_shown(cx),
         }
     }
 

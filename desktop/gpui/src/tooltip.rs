@@ -3,7 +3,8 @@
 use gpui::prelude::*;
 use gpui::{div, px, Context, SharedString, Window};
 
-pub struct Tooltip(pub SharedString);
+/// The words, and how far below the pointer they stand (negative: above).
+pub struct Tooltip(pub SharedString, pub f32);
 
 /// A path under the home folder written from `~` (GTK's `shown_tip`); any
 /// other text as it is.
@@ -62,7 +63,7 @@ impl Render for Tooltip {
         let (words, keys) = split_keys(&text);
         div()
             // Clear of the pointer.
-            .mt(px(4.0))
+            .mt(px(self.1))
             .min_h(px(38.0))
             .px(px(14.0))
             .py(px(8.0))

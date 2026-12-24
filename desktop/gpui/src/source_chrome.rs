@@ -242,7 +242,7 @@ fn toggle(
         .tooltip(move |_, cx| {
             // The wording is GTK's; this computer's key goes in its place.
             let tip = crate::i18n::tr(tip).replace("Ctrl+Alt+T", &crate::actions::keys("typewriter_scroll"));
-            cx.new(|_| crate::tooltip::Tooltip(SharedString::from(tip))).into()
+            cx.new(|_| crate::tooltip::Tooltip(SharedString::from(tip), 4.0)).into()
         })
         .on_click(click)
         .child(crate::i18n::tr(label))

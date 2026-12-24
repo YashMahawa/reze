@@ -74,6 +74,8 @@ pub(super) struct Popup {
     /// `at` is the popup's top centre (a popover below), not its top left
     /// corner (a context menu at the pointer).
     centred: bool,
+    /// `at` is its bottom left corner: it opens upward.
+    up: bool,
     body: Body,
     focus: FocusHandle,
     prior: Option<FocusHandle>,
@@ -104,6 +106,14 @@ fn valid_name(name: &str) -> bool {
 impl Workspace {
     pub(super) fn open_menu(&mut self, at: Point<Pixels>, items: Vec<Item>, window: &mut Window, cx: &mut Context<Self>) {
         self.open_popup(at, false, Body::Menu(items), window, cx);
+    }
+
+    /// A menu standing on the point, opening upward.
+    pub(super) fn open_menu_above(&mut self, at: Point<Pixels>, items: Vec<Item>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_popup(at, false, Body::Menu(items), window, cx);
+        if let Some(popup) = &mut self.popup {
+            popup.up = true;
+        }
     }
 
     /// A menu centred under the point, as a popover with no start alignment.
@@ -176,7 +186,7 @@ impl Workspace {
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.popup = Some(Popup { at, centred, body, focus, prior, serial: crate::menu::serial(), leaving: false });
+        self.popup = Some(Popup { at, centred, up: false, body, focus, prior, serial: crate::menu::serial(), leaving: false });
         cx.notify();
     }
 
@@ -240,7 +250,7 @@ impl Workspace {
     pub(super) fn popup_layer(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.palette.clone();
         let popup = self.popup.as_ref()?;
-        let (at, centred, serial, leaving) = (popup.at, popup.centred, popup.serial, popup.leaving);
+        let (at, centred, up, serial, leaving) = (popup.at, popup.centred, popup.up, popup.serial, popup.leaving);
         // A press inside is not a press outside.
         let guard = |panel: gpui::Stateful<gpui::Div>| {
             panel
@@ -337,7 +347,7 @@ impl Workspace {
                 })
                 .child(
                     anchored()
-                        .anchor(if centred { Anchor::TopCenter } else { Anchor::TopLeft })
+                        .anchor(if up { Anchor::BottomLeft } else if centred { Anchor::TopCenter } else { Anchor::TopLeft })
                         .position(at)
                         .snap_to_window_with_margin(px(8.0))
                         .child(panel),

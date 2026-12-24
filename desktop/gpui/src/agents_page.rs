@@ -486,7 +486,7 @@ impl AgentsPage {
             );
             // Say why it is greyed, as GTK's tooltip does.
             if client == Client::ClaudeDesktop && !cloud_mcp::token_in_link() {
-                copy = copy.tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(tr("Turn on “Put the access token in the link” for claude.ai and Claude Desktop").into())).into());
+                copy = copy.tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(tr("Turn on “Put the access token in the link” for claude.ai and Claude Desktop").into(), 4.0)).into());
             }
             agents = agents.child(self.row().child(self.text_block(client.name(), detail)).child(copy));
         }

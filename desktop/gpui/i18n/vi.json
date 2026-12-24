@@ -832,5 +832,8 @@
  "More formatting": "Định dạng khác",
  "Formatting": "Định dạng",
  "Formatting buttons": "Nút định dạng",
- "Shown in the toolbar while you write in Live, Source and Split.": "Hiển thị trên thanh công cụ khi bạn viết ở chế độ Trực tiếp, Nguồn và Chia đôi."
+ "Shown at the bottom of the note while you write in Live, Source and Split.": "Hiển thị ở cuối ghi chú khi bạn viết ở chế độ Trực tiếp, Nguồn và Chia đôi.",
+ "Show formatting buttons": "Hiện nút định dạng",
+ "Hide formatting buttons": "Ẩn nút định dạng",
+ "Show or hide formatting buttons": "Hiện hoặc ẩn nút định dạng"
 }

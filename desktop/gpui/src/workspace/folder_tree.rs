@@ -331,7 +331,7 @@ fn header_button(
         .size(px(36.0))
         .rounded_full()
         .child(crate::chrome::icon(name, 22.0).text_color(p.text))
-        .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(label.into())).into())
+        .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(label.into(), 4.0)).into())
         .when(!enabled, |d| d.opacity(0.4))
         .when(enabled, |d| {
             d.cursor_pointer()
@@ -587,7 +587,7 @@ impl Workspace {
             .child(crate::chrome::icon(icon, 20.0).flex_none().text_color(if is_dir || selected { p.primary } else { p.muted }))
             .child(div().flex_1().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
             .when(is_dir, |d| d.child(crate::motion::chevron(path, !open, p.muted)))
-            .when(cut, |d| d.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone())).into()))
+            .when(cut, |d| d.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone(), 4.0)).into()))
             .key_focus_keeping(p.primary)
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();

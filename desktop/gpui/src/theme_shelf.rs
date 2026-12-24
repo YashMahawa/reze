@@ -182,7 +182,7 @@ fn row_button(
         .cursor_pointer()
         .hover(|s| s.bg(Palette::alpha(p.text, 0.08)))
         .key_focus(p.primary)
-        .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone())).into())
+        .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone(), 4.0)).into())
         .child(crate::chrome::icon(icon, 20.0).text_color(p.muted))
         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
             cx.stop_propagation();

@@ -832,5 +832,8 @@
  "More formatting": "আরও ফরম্যাটিং",
  "Formatting": "ফরম্যাটিং",
  "Formatting buttons": "ফরম্যাটিং বোতাম",
- "Shown in the toolbar while you write in Live, Source and Split.": "লাইভ, সোর্স ও স্প্লিটে লেখার সময় টুলবারে দেখানো হয়।"
+ "Shown at the bottom of the note while you write in Live, Source and Split.": "লাইভ, সোর্স ও স্প্লিটে লেখার সময় নোটের নিচে দেখানো হয়।",
+ "Show formatting buttons": "ফরম্যাটিং বোতাম দেখান",
+ "Hide formatting buttons": "ফরম্যাটিং বোতাম লুকান",
+ "Show or hide formatting buttons": "ফরম্যাটিং বোতাম দেখান বা লুকান"
 }

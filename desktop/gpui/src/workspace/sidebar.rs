@@ -16,7 +16,7 @@ use crate::palette::Palette;
 pub(super) const RAIL: f32 = 80.0;
 
 fn tip(text: &'static str) -> impl Fn(&mut Window, &mut gpui::App) -> gpui::AnyView {
-    move |_, cx| cx.new(|_| crate::tooltip::Tooltip(text.into())).into()
+    move |_, cx| cx.new(|_| crate::tooltip::Tooltip(text.into(), 4.0)).into()
 }
 
 impl Workspace {

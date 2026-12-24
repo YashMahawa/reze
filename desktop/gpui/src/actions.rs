@@ -28,7 +28,7 @@ actions!(
 );
 
 // The formatting buttons from the keyboard: Alt+F10 goes to them.
-actions!(format_bar, [FocusFormatting, FormatPrevious, FormatNext, FormatFirst, FormatLast, FormatActivate, FormatLeave]);
+actions!(format_bar, [ToggleFormatBar, FocusFormatting, FormatPrevious, FormatNext, FormatFirst, FormatLast, FormatActivate, FormatLeave]);
 
 // Tab and Shift+Tab walk the window's focus stops, as GTK's focus chain;
 // the editor keeps Tab for indenting (its binding is deeper).
@@ -84,6 +84,7 @@ pub fn app_action(id: &str) -> Option<Box<dyn gpui::Action>> {
         "share" => Box::new(ShareNote),
         "toggle_theme" => Box::new(ToggleTheme),
         "insert_media" => Box::new(InsertMedia),
+        "format_buttons" => Box::new(ToggleFormatBar),
         _ => return None,
     })
 }
@@ -270,6 +271,10 @@ pub fn bind(cx: &mut App) {
         // ⇧⌘Q logs a Mac out, so Quote is ⇧⌘. there.
         key(cx, if mac { "cmd->" } else { "ctrl-shift-q" }, QuoteLines, editor),
         key(cx, "alt-f10", FocusFormatting, Some("Workspace")),
+        key(cx, "secondary-shift-d", ToggleFormatBar, None),
+        key(cx, "up", FormatActivate, Some("FormatBar")),
+        key(cx, "tab", FormatNext, Some("FormatBar")),
+        key(cx, "shift-tab", FormatPrevious, Some("FormatBar")),
         key(cx, "left", FormatPrevious, Some("FormatBar")),
         key(cx, "right", FormatNext, Some("FormatBar")),
         key(cx, "home", FormatFirst, Some("FormatBar")),

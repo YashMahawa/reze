@@ -79,7 +79,7 @@ impl Workspace {
         let p = self.palette.clone();
         let clearable = self.recent.notes.iter().any(|(_, pinned)| !pinned);
         let tooltip = |text: SharedString| {
-            move |_: &mut Window, cx: &mut gpui::App| -> gpui::AnyView { cx.new(|_| crate::tooltip::Tooltip(text.clone())).into() }
+            move |_: &mut Window, cx: &mut gpui::App| -> gpui::AnyView { cx.new(|_| crate::tooltip::Tooltip(text.clone(), 4.0)).into() }
         };
         // Only unpinned notes clear; with none left the button goes.
         let clear = clearable.then(|| {

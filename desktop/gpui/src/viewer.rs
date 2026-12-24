@@ -433,7 +433,7 @@ impl Viewer {
             None => button.px(px(14.0)).child(label.clone()),
         };
         let tip = label.clone();
-        button.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone())).into())
+        button.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone(), 4.0)).into())
     }
 
     /// The copy choices (GTK's `popup_choices`): right-click on the picture,
@@ -570,7 +570,7 @@ impl Render for Viewer {
                     .cursor_pointer()
                     .hover(|style| style.bg(Palette::alpha(p.text, 0.09)))
                     .child(gpui::svg().path("icons/X.svg").size(px(20.0)).text_color(p.text))
-                    .tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(tr("Close (Esc)").into())).into())
+                    .tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(tr("Close (Esc)").into(), 4.0)).into())
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ViewerEvent::Close))),
             )
             .on_hover(cx.listener(|this, over: &bool, _, cx| {

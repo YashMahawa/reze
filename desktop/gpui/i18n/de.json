@@ -832,5 +832,8 @@
  "More formatting": "Weitere Formatierung",
  "Formatting": "Formatierung",
  "Formatting buttons": "Formatierungsknöpfe",
- "Shown in the toolbar while you write in Live, Source and Split.": "Werden in der Werkzeugleiste angezeigt, während du in Live, Quelltext und Geteilt schreibst."
+ "Shown at the bottom of the note while you write in Live, Source and Split.": "Werden unten an der Notiz angezeigt, während du in Live, Quelltext und Geteilt schreibst.",
+ "Show formatting buttons": "Formatierungsknöpfe einblenden",
+ "Hide formatting buttons": "Formatierungsknöpfe ausblenden",
+ "Show or hide formatting buttons": "Formatierungsknöpfe ein- oder ausblenden"
 }

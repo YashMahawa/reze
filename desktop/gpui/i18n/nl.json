@@ -832,5 +832,8 @@
  "More formatting": "Meer opmaak",
  "Formatting": "Opmaak",
  "Formatting buttons": "Opmaakknoppen",
- "Shown in the toolbar while you write in Live, Source and Split.": "Zichtbaar in de werkbalk terwijl je schrijft in Live, Bron en Gesplitst."
+ "Shown at the bottom of the note while you write in Live, Source and Split.": "Zichtbaar onderaan de notitie terwijl je schrijft in Live, Bron en Gesplitst.",
+ "Show formatting buttons": "Opmaakknoppen tonen",
+ "Hide formatting buttons": "Opmaakknoppen verbergen",
+ "Show or hide formatting buttons": "Opmaakknoppen tonen of verbergen"
 }

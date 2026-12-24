@@ -180,7 +180,7 @@ impl Workspace {
                     .when(fold != Fold::Plain, |d| {
                         d.cursor_pointer()
                             .hover(|s| s.bg(Palette::alpha(p.text, 0.09)))
-                            .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(chevron_tip.clone().into())).into())
+                            .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(chevron_tip.clone().into(), 4.0)).into())
                             .child(crate::motion::chevron(("outline", index), fold == Fold::Closed, Palette::alpha(p.text, 0.7)))
                             .key_focus_keeping(p.primary)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -213,7 +213,7 @@ impl Workspace {
                     .when(depth > 0, |d| d.child(div().flex_none().w(px(2.0)).h(px(18.0)).mx(px(2.0)).rounded(px(1.0)).bg(Palette::alpha(p.text, 0.18))))
                     .child(toggle)
                     .child(div().flex_1().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(title))
-                    .when(cut, |d| d.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone())).into()))
+                    .when(cut, |d| d.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone(), 4.0)).into()))
                     .key_focus_keeping(p.primary)
                     .on_click(move |_, _, cx| view.update(cx, |view, cx| view.jump_to_offset(offset, cx)))
             })

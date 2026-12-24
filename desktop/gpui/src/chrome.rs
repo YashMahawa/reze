@@ -96,7 +96,7 @@ pub fn tipped(id: &'static str, label: &'static str, button: impl IntoElement) -
         .id(SharedString::from(format!("{id}-tip")))
         .flex_none()
         .child(button)
-        .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(text.clone())).into())
+        .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(text.clone(), 4.0)).into())
 }
 
 /// A transparent round icon button, as in the GTK header bar.

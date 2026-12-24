@@ -33,6 +33,7 @@ mod charts;
 mod decks;
 mod format;
 pub use format::Tool;
+pub mod dock;
 mod history;
 pub(crate) use decks::hold_heights;
 mod momentum;
@@ -112,6 +113,8 @@ pub struct Pane {
     /// The tallest a picture may be (`page::picture_room`; 0: no limit).
     picture_room: f32,
     pub scroll: f32,
+    /// Room kept free under the page for the formatting dock.
+    cover: f32,
     /// The scroll when drawing was last asked for (`near`).
     near_at: f32,
     /// When the scroll last moved.
@@ -359,6 +362,9 @@ pub enum NoteEvent {
     /// A step deck's Present button: show the deck (as Markdown) full
     /// screen from this step, as GTK's presenter.
     Present(SharedString, usize, usize),
+    /// A formatting button with a menu: open it with its bottom left corner
+    /// here; the last is what » holds.
+    FormatMenu(dock::Button, Point<Pixels>, Vec<dock::Button>),
     /// Notes or folders dropped on the page: the window opens them.
     Drop(Vec<PathBuf>),
 }
@@ -366,6 +372,7 @@ pub enum NoteEvent {
 impl EventEmitter<NoteEvent> for NoteView {}
 
 pub struct NoteView {
+    pub dock: dock::Dock,
     /// The formats last found, by revision and selection.
     formats: std::cell::Cell<Option<((u64, usize, usize), smd_document::editing::Formats)>>,
     pub path: Option<PathBuf>,
@@ -652,6 +659,7 @@ impl NoteView {
             caret_visible: true,
             // A blank note is there to be typed in.
             formats: Default::default(),
+            dock: dock::Dock::new(cx),
             caret_shown: false,
             blink_epoch: 0,
             _blink: None,
@@ -2994,6 +3002,8 @@ impl NoteView {
             return;
         }
         let cover = if self.find.is_some() { (self.find_cover - TOP_PAD).max(0.0) } else { 0.0 };
+        // Kept above the formatting dock, too.
+        let view = (view - (pane.cover - TOP_PAD).max(0.0)).max(h);
         if y < pane.scroll + cover {
             pane.scroll = (y - cover - 24.0).max(0.0);
         } else if y + h > pane.scroll + view {
@@ -4873,20 +4883,23 @@ impl Render for NoteView {
                 })),
             )
         });
-        let editor = |pane: gpui::AnyElement, status: Option<gpui::AnyElement>| {
+        let dock = self.dock_view(window, cx);
+        // The writing pane with the dock over its foot.
+        let writing = |pane: gpui::AnyElement, dock: Option<gpui::AnyElement>| gpui::div().relative().flex().flex_1().h_full().min_w(px(0.0)).min_h(px(0.0)).child(pane).children(dock);
+        let editor = |pane: gpui::AnyElement, status: Option<gpui::AnyElement>, dock: Option<gpui::AnyElement>| {
             gpui::div()
                 .flex()
                 .flex_col()
                 .flex_1()
                 .h_full()
                 .min_w(px(0.0))
-                .child(gpui::div().flex().flex_1().min_h(px(0.0)).child(pane))
+                .child(writing(pane, dock))
                 .children(status)
         };
         let mut body = gpui::div().ui_row().size_full();
         match self.visible_mode() {
-            Mode::Live => body = body.child(pane(PaneKind::Editor, cx)),
-            Mode::Source => body = body.child(editor(pane(PaneKind::Editor, cx).into_any_element(), status)),
+            Mode::Live => body = body.child(writing(pane(PaneKind::Editor, cx).into_any_element(), dock)),
+            Mode::Source => body = body.child(editor(pane(PaneKind::Editor, cx).into_any_element(), status, dock)),
             Mode::Read => body = body.child(pane(PaneKind::Reader, cx)),
             Mode::Split => {
                 // A hairline with a wider grab strip (GTK's Paned).
@@ -4903,7 +4916,7 @@ impl Render for NoteView {
                         cx.stop_propagation();
                     }))
                     .child(gpui::div().w(px(1.0)).h_full().bg(palette.outline));
-                let source = editor(pane(PaneKind::Editor, cx).into_any_element(), status)
+                let source = editor(pane(PaneKind::Editor, cx).into_any_element(), status, dock)
                     .flex_grow_0()
                     .flex_shrink_0()
                     .flex_basis(gpui::relative(crate::split_sync::ratio()));
@@ -4966,7 +4979,7 @@ impl Render for NoteView {
             .on_action(cx.listener(Self::select_all))
             .on_action(cx.listener(Self::copy))
             // Editing keys need a caret to act at.
-            .when(self.has_caret(), |d| {
+            .when(self.has_caret() && !self.dock.focus.is_focused(window), |d| {
                 d
                     .on_action(cx.listener(Self::backspace))
                     .on_action(cx.listener(Self::delete))
@@ -5275,9 +5288,13 @@ impl Element for PageElement {
             pane.pan_limit = limit;
             let left = bounds.origin.x + px(lead - overflow + pane.pan_x);
             pane.origin = point(left, bounds.origin.y + px(TOP_PAD));
+            // The dock is laid out to the pane's width.
+            if kind == PaneKind::Editor && pane.viewport.size.width != bounds.size.width {
+                let view = _cx.entity();
+                window.on_next_frame(move |_, cx| view.update(cx, |_, cx| cx.notify()));
+            }
             pane.viewport = bounds;
-            let max = (pane.layout.height + 2.0 * TOP_PAD - f32::from(bounds.size.height)).max(0.0);
-            pane.scroll = pane.scroll.clamp(0.0, max);
+            pane.scroll = pane.scroll.clamp(0.0, pane.max_scroll());
             if kind == PaneKind::Reader && view.visible_mode() == Mode::Split && preview.is_none() {
                 view.align_split();
             }

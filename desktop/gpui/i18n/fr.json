@@ -832,5 +832,8 @@
  "More formatting": "Plus de mise en forme",
  "Formatting": "Mise en forme",
  "Formatting buttons": "Boutons de mise en forme",
- "Shown in the toolbar while you write in Live, Source and Split.": "Affichés dans la barre d’outils pendant que vous écrivez en modes Direct, Source et Partagé."
+ "Shown at the bottom of the note while you write in Live, Source and Split.": "Affichés en bas de la note pendant que vous écrivez en modes Direct, Source et Partagé.",
+ "Show formatting buttons": "Afficher les boutons de mise en forme",
+ "Hide formatting buttons": "Masquer les boutons de mise en forme",
+ "Show or hide formatting buttons": "Afficher ou masquer les boutons de mise en forme"
 }

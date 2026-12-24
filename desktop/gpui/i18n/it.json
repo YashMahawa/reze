@@ -832,5 +832,8 @@
  "More formatting": "Altra formattazione",
  "Formatting": "Formattazione",
  "Formatting buttons": "Pulsanti di formattazione",
- "Shown in the toolbar while you write in Live, Source and Split.": "Mostrati nella barra degli strumenti mentre scrivi in Dal vivo, Sorgente e Diviso."
+ "Shown at the bottom of the note while you write in Live, Source and Split.": "Mostrati in fondo alla nota mentre scrivi in Dal vivo, Sorgente e Diviso.",
+ "Show formatting buttons": "Mostra i pulsanti di formattazione",
+ "Hide formatting buttons": "Nascondi i pulsanti di formattazione",
+ "Show or hide formatting buttons": "Mostra o nascondi i pulsanti di formattazione"
 }

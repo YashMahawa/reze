@@ -832,5 +832,8 @@
  "More formatting": "Mais formatação",
  "Formatting": "Formatação",
  "Formatting buttons": "Botões de formatação",
- "Shown in the toolbar while you write in Live, Source and Split.": "Aparecem na barra de ferramentas enquanto você escreve nos modos Ao vivo, Fonte e Dividido."
+ "Shown at the bottom of the note while you write in Live, Source and Split.": "Aparecem na parte de baixo da nota enquanto você escreve nos modos Ao vivo, Fonte e Dividido.",
+ "Show formatting buttons": "Mostrar botões de formatação",
+ "Hide formatting buttons": "Ocultar botões de formatação",
+ "Show or hide formatting buttons": "Mostrar ou ocultar botões de formatação"
 }

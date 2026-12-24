@@ -368,7 +368,9 @@ impl NoteView {
         let line = self.caret_bounds(anchor);
         let menu = self.caret_menus.open.as_ref()?;
         let height = (menu.rows.len().max(1) as f32 * ROW).min(MAX_ROWS_HEIGHT) + CHROME;
-        let (y, above) = place(f32::from(line.top()), f32::from(line.bottom()), f32::from(window.viewport_size().height), height);
+        // Never under the formatting dock.
+        let floor = f32::from(window.viewport_size().height).min(self.writing_floor());
+        let (y, above) = place(f32::from(line.top()), f32::from(line.bottom()), floor, height);
         let position: Point<Pixels> = point(line.left(), px(y));
 
         let mut rows = gpui::div().id("caret-menu-rows").role(gpui::Role::ListBox).track_scroll(&menu.scroll).max_h(px(MAX_ROWS_HEIGHT)).overflow_y_scroll().flex().flex_col();

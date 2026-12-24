@@ -51,6 +51,7 @@ pub fn commands() -> Vec<Candidate> {
         Candidate::command(crate::i18n::tr("Share note"), "share", String::new()),
         Candidate::command(crate::i18n::tr("Review LaTeX repairs"), "review_repairs", String::new()),
         Candidate::command(crate::i18n::tr("Toggle light and dark theme"), "toggle_theme", String::new()),
+        Candidate::command(crate::i18n::tr("Show or hide formatting buttons"), "format_buttons", crate::note_view::dock::toggle_keys().to_owned()),
         Candidate::command(crate::i18n::tr("Move to new window"), "detach_tab", String::new()),
         Candidate::command(crate::i18n::tr("Insert image or file…"), "insert_media", String::new()),
         Candidate::command(crate::i18n::tr("Open folder…"), "open_folder", String::new()),
@@ -285,7 +286,7 @@ impl Render for QuickSwitcher {
             // A note's full path on hover, as GTK.
             let entry = entry.when(note, |entry| {
                 let path = SharedString::from(item.path.display().to_string());
-                entry.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(path.clone())).into())
+                entry.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(path.clone(), 4.0)).into())
             });
             list = list.child(entry);
         }

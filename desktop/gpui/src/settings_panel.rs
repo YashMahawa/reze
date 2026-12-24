@@ -63,7 +63,7 @@ pub fn render(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
                     .id(("settings-page", index)).flex_none()
                     .named(gpui::Role::Tab, title)
                     .aria_selected(on)
-                    .when(compact, |d| d.justify_center().tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(title.into())).into()))
+                    .when(compact, |d| d.justify_center().tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(title.into(), 4.0)).into()))
                     .h(px(48.0))
                     .px(px(16.0))
                     .ui_row()
@@ -380,7 +380,7 @@ fn appearance(p: &Palette, workspace: &mut Workspace, cx: &mut Context<Workspace
                 .named(gpui::Role::RadioButton, crate::i18n::tr(label))
                 .key_focus(p.primary)
                 .when(!themed, |d| d.cursor_pointer())
-                .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(crate::i18n::tr(label).into())).into())
+                .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(crate::i18n::tr(label).into(), 4.0)).into())
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     if themed {
                         return;
@@ -916,7 +916,7 @@ fn writing(p: &Palette, workspace: &Workspace, cx: &mut Context<Workspace>) -> A
             "writing-format-buttons",
             crate::settings::FORMAT_BUTTONS,
             crate::i18n::tr("Formatting buttons"),
-            crate::i18n::tr("Shown in the toolbar while you write in Live, Source and Split."),
+            crate::i18n::tr("Shown at the bottom of the note while you write in Live, Source and Split."),
             crate::settings::format_buttons(),
             cx,
         ))
@@ -1053,7 +1053,7 @@ fn new_note_location(p: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
         .py(px(8.0))
         .child(div().flex_1().min_w(px(0.0)).text_size(crate::theme::ui(crate::theme::BODY)).font_weight(FontWeight(600.0)).child(crate::i18n::tr("New note location")))
         .child(div().id("new-note-location-tip").flex_none().child(button).when_some(full, |d, full| {
-            d.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(full.clone())).into())
+            d.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(full.clone(), 4.0)).into())
         }));
     Rows::new(p).child(row).done().into_any_element()
 }

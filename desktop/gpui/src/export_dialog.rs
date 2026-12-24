@@ -231,7 +231,7 @@ impl ExportDialog {
                 .id((id, 9usize))
                 .flex_none()
                 .child(control)
-                .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(about.into())).into()),
+                .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(about.into(), 4.0)).into()),
         )
     }
 }

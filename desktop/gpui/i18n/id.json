@@ -832,5 +832,8 @@
  "More formatting": "Format lainnya",
  "Formatting": "Pemformatan",
  "Formatting buttons": "Tombol pemformatan",
- "Shown in the toolbar while you write in Live, Source and Split.": "Ditampilkan di bilah alat saat Anda menulis di mode Langsung, Sumber, dan Terbagi."
+ "Shown at the bottom of the note while you write in Live, Source and Split.": "Ditampilkan di bagian bawah catatan saat Anda menulis di mode Langsung, Sumber, dan Terbagi.",
+ "Show formatting buttons": "Tampilkan tombol pemformatan",
+ "Hide formatting buttons": "Sembunyikan tombol pemformatan",
+ "Show or hide formatting buttons": "Tampilkan atau sembunyikan tombol pemformatan"
 }

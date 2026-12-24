@@ -832,5 +832,8 @@
  "More formatting": "Diğer biçimlendirme",
  "Formatting": "Biçimlendirme",
  "Formatting buttons": "Biçimlendirme düğmeleri",
- "Shown in the toolbar while you write in Live, Source and Split.": "Canlı, Kaynak ve Bölünmüş modlarda yazarken araç çubuğunda gösterilir."
+ "Shown at the bottom of the note while you write in Live, Source and Split.": "Canlı, Kaynak ve Bölünmüş modlarda yazarken notun altında gösterilir.",
+ "Show formatting buttons": "Biçimlendirme düğmelerini göster",
+ "Hide formatting buttons": "Biçimlendirme düğmelerini gizle",
+ "Show or hide formatting buttons": "Biçimlendirme düğmelerini göster veya gizle"
 }

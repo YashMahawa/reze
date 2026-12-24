@@ -101,7 +101,7 @@ impl Workspace {
                     .when(active, |d| d.bg(pill).text_color(pill_ink))
                     .when(!active, |d| d.text_color(p.muted).hover(|s| s.bg(Palette::alpha(p.text, 0.06))))
                     .cursor_pointer()
-                    .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone())).into())
+                    .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(tip.clone(), 4.0)).into())
                     .key_focus_keeping(p.primary)
                     .on_drag(drag, move |drag, grab, window, cx| {
                         let grab = f32::from(grab.x);

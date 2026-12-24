@@ -70,7 +70,7 @@ impl Workspace {
             .w(px(6.0))
             .cursor_col_resize()
             .hover(move |s| s.bg(tint))
-            .tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(crate::i18n::tr("Drag to resize the side panel").into())).into())
+            .tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(crate::i18n::tr("Drag to resize the side panel").into(), 4.0)).into())
             .on_drag(ResizeEdge, |_, _, _, cx| cx.new(|_| gpui::Empty))
     }
 

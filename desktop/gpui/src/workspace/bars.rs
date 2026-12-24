@@ -28,8 +28,6 @@ pub(super) struct BarLayout {
     pub history: bool,
     pub find: bool,
     pub lock: bool,
-    /// The zoom percentage.
-    pub percent: bool,
     pub save: bool,
     pub fullscreen: bool,
     pub wide_modes: bool,
@@ -47,7 +45,6 @@ impl BarLayout {
             history: width >= 760.0,
             find: width >= 660.0,
             lock: width >= 660.0,
-            percent: true,
             save: width >= 610.0,
             fullscreen: width >= 420.0,
             wide_modes: width >= 930.0,
@@ -68,7 +65,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .child(self.window_bar(layout, window, cx))
-            .child(self.tool_bar(layout, width, window, cx))
+            .child(self.tool_bar(layout, width, cx))
             .into_any_element()
     }
 
@@ -155,7 +152,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn tool_bar(&mut self, mut layout: BarLayout, width: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn tool_bar(&mut self, layout: BarLayout, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette.clone();
         let mode = self.current().map(|view| view.read(cx).mode).unwrap_or(Mode::Live);
         let allow_split = Mode::split_fits(width, crate::theme::text_scale() as f32);
@@ -171,11 +168,6 @@ impl Workspace {
             .items_center()
             .gap(px(connected::GAP))
             .child(connected::ground(&self.mode_group, shown.iter().map(|mode| number(*mode)).collect(), number(shown_mode), p.secondary_container, p.primary));
-        let formats = self.formats_shown(cx);
-        if formats.is_some() {
-            let labels: Vec<&str> = shown.iter().map(|mode| tr(mode.label())).collect();
-            layout = self.share_tool_bar(layout, width, &labels, window);
-        }
         let count = shown.len();
         for (index, each) in shown.into_iter().enumerate() {
             let active = each == shown_mode;
@@ -220,7 +212,7 @@ impl Workspace {
                         .single_thumb_style(gpui_material_components::SliderThumbStyle { size: Some(gpui::size(px(6.0), px(36.0))), pressed_width: Some(px(4.0)), ..Default::default() }),
                 )))
             })
-            .when(layout.percent, |d| d.child(
+            .child(
                 // The editable percentage: type 40–300 and press Enter (or
                 // leave the field); a double-click resets to 100 %.
                 div()
@@ -236,7 +228,7 @@ impl Workspace {
                     .text_size(crate::theme::ui(crate::theme::LABEL))
                     .font_weight(FontWeight(600.0))
                     .hover(|s| s.bg(Palette::alpha(p.text, 0.06)))
-                    .tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(tr("Zoom percentage").into())).into())
+                    .tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(tr("Zoom percentage").into(), 4.0)).into())
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
                         if event.click_count >= 2 {
                             this.zoom_reset(window, cx);
@@ -244,7 +236,7 @@ impl Workspace {
                     }))
                     .child(self.zoom_field.clone())
                     .child(crate::focus_ring::field(&self.zoom_field, 12.0, cx)),
-            ));
+            );
         let export = crate::chrome::act(cx, |this: &mut Self, window, cx| this.export_pdf(window, cx));
         div()
             .flex_none()
@@ -264,11 +256,8 @@ impl Workspace {
                     .child(crate::chrome::icon_button("redo", "Redo", tr("Redo"), &p, crate::chrome::act(cx, |this, _, cx| this.redo(cx))))
             })
             .when(layout.save, |d| d.child(crate::chrome::icon_button("save", "FloppyDisk", tr("Save note"), &p, crate::chrome::act(cx, |this, window, cx| this.save(window, cx)))))
-            .map(|d| match formats {
-                Some(formats) => d.child(self.format_buttons(formats, window, cx)),
-                None => d.child(div().flex_1().min_w(px(0.0))),
-            })
-            .when(layout.slider || layout.percent, |d| d.child(zoom))
+            .child(div().flex_1().min_w(px(0.0)))
+            .child(zoom)
             .when(layout.fullscreen, |d| d.child(crate::chrome::icon_button("fullscreen", "Fullscreen", tr("Study fullscreen (F11)"), &p, |window: &mut Window, _: &mut App| window.toggle_fullscreen())))
             .when(layout.lock, |d| {
                 d.child(crate::chrome::toggle_button(
@@ -297,35 +286,6 @@ impl Workspace {
             })
             .child(self.more_button(&p, layout, cx))
             .into_any_element()
-    }
-
-    /// Give the formatting buttons their room: what the rest of the bar
-    /// takes is measured, and `share` decides what stays.
-    fn share_tool_bar(&mut self, mut layout: BarLayout, width: f32, modes: &[&str], window: &mut Window) -> BarLayout {
-        let text = |label: &str| {
-            let run = gpui::TextRun { len: label.len(), font: gpui::Font { weight: FontWeight(600.0), ..crate::fonts::interface() }, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-            f32::from(window.text_system().shape_line(label.to_owned().into(), crate::theme::ui(crate::theme::LABEL), &[run], None).width)
-        };
-        let pad = if layout.wide_modes { 32.0 } else { 20.0 };
-        let modes: f32 = modes.iter().map(|label| text(label) + pad + connected::GAP).sum::<f32>() + if layout.wide_modes { 3.0 + 8.0 + 4.0 } else { 0.0 };
-        // Each thing and the 4 px before the next; the ends' padding.
-        let button = |shown: bool| if shown { 48.0 } else { 0.0 };
-        let left = 20.0 + modes + 2.0 * button(layout.history) + button(layout.save);
-        let export = if layout.export_label { text(tr("Export")) + 66.0 } else { 48.0 };
-        let right = button(layout.find) + 2.0 * button(layout.actions) + export + 44.0;
-        let percent = f32::from(crate::theme::ui(if layout.wide_modes { 62.0 } else { 54.0 })) + 9.0;
-        let divider = if layout.find || layout.lock { 21.0 } else { 0.0 };
-        let middle = percent + button(layout.fullscreen) + button(layout.lock) + divider;
-        let tiny = width / (crate::theme::text_scale() as f32) < 660.0;
-        let (slider, tucked, plan) = super::format_bar::share(width - left - right - 4.0, layout.slider, 155.0, middle, tiny);
-        layout.slider = slider;
-        if tucked {
-            layout.percent = false;
-            layout.fullscreen = false;
-            layout.lock = false;
-        }
-        self.format_bar.plan = plan;
-        layout
     }
 }
 
