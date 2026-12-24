@@ -415,7 +415,7 @@ pub fn for_viewer(path: std::path::PathBuf) -> Option<(Arc<crate::page::Viewable
         (None, Some(decode(&bytes)?))
     };
     let title = path.file_name()?.to_string_lossy().into_owned().into();
-    let view = crate::page::Viewable { title, svg, pass: None, path: Some(path), target: None };
+    let view = crate::page::Viewable { title, svg, pass: None, path: Some(path), target: None, source: None };
     Some((Arc::new(view), image))
 }
 

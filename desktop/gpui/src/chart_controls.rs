@@ -194,7 +194,7 @@ pub fn draw(language: &str, title: SharedString, source: String, look: crate::vi
     let pass = Some(crate::media::Look::new(look, true));
     let raster = crate::crisp::plan(size, [0.0, 0.0, 1.0, 1.0])?;
     let image = crate::crisp::render(&svg.text, raster, pass)?;
-    let view = crate::page::Viewable { title, svg: Some(Arc::new(svg)), pass, path: None, target: None };
+    let view = crate::page::Viewable { title, svg: Some(Arc::new(svg)), pass, path: None, target: None, source: None };
     Some(Drawn { image, view: Arc::new(view), look })
 }
 

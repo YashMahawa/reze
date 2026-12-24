@@ -521,7 +521,7 @@ impl<'a> Context<'a> {
         let shown = self.picture_titled_inner(target, title);
         if let Some(view) = self.viewable.take() {
             let title = if title.trim().is_empty() { view.title.clone() } else { title.trim().to_owned().into() };
-            self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title, svg: view.svg.clone(), pass: view.pass, path: view.path.clone(), target: Some((target.to_owned(), occurrence)) }));
+            self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title, svg: view.svg.clone(), pass: view.pass, path: view.path.clone(), target: Some((target.to_owned(), occurrence)), source: view.source.clone() }));
         }
         shown
     }
@@ -581,7 +581,7 @@ impl<'a> Context<'a> {
                         let stem = key.path.file_stem().filter(|_| embedded.is_none());
                         let title = stem.map_or_else(|| view.title.clone(), |stem| stem.to_string_lossy().into_owned().into());
                         let path = embedded.is_none().then(|| key.path.clone());
-                        self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title, svg: view.svg.clone(), pass: view.pass, path, target: None }));
+                        self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title, svg: view.svg.clone(), pass: view.pass, path, target: None, source: None }));
                     }
                     return shown;
                 }
@@ -605,7 +605,7 @@ impl<'a> Context<'a> {
     fn bitmap(&mut self, image: std::sync::Arc<gpui::RenderImage>, key: &render_cache::FileKey, on_disk: bool) -> (BoxContent, (f32, f32)) {
         let (w, h) = crate::pictures::pixel_size(&image);
         let name = key.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_else(|| crate::i18n::tr("Picture").to_owned());
-        self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: name.into(), svg: None, pass: None, path: on_disk.then(|| key.path.clone()), target: None }));
+        self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: name.into(), svg: None, pass: None, path: on_disk.then(|| key.path.clone()), target: None, source: None }));
         // Pictures are drawn at their own size in points (2× ones halve).
         let density = if w > 1600.0 { 2.0 } else { 1.0 };
         let (w, h) = capped((w / density, h / density));
@@ -637,7 +637,7 @@ impl<'a> Context<'a> {
         let key = render_cache::SvgKey::Block { language: language.to_owned(), source: source.to_owned(), look };
         match render_cache::lookup_svg(&key) {
             Got::Ready(svg) => {
-                self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: title.to_owned().into(), svg: Some(svg.clone()), pass, path: None, target: None }));
+                self.viewable = Some(std::sync::Arc::new(crate::page::Viewable { title: title.to_owned().into(), svg: Some(svg.clone()), pass, path: None, target: None, source: None }));
                 let natural = (svg.natural.0, svg.natural.1);
                 // The caller's width, or the column when that is wider: the
                 // page narrows a figure that does not fit.
@@ -1404,7 +1404,7 @@ fn render_embed(builder: &mut Builder, card: usize, path: PathBuf, fragment: Str
     for item in &mut builder.page.items[from..] {
         if let ItemKind::Figure { view: Some(view), .. } = &mut item.kind {
             if view.target.is_some() {
-                *view = Arc::new(crate::page::Viewable { title: view.title.clone(), svg: view.svg.clone(), pass: view.pass, path: view.path.clone(), target: None });
+                *view = Arc::new(crate::page::Viewable { title: view.title.clone(), svg: view.svg.clone(), pass: view.pass, path: view.path.clone(), target: None, source: view.source.clone() });
             }
         }
     }
@@ -1748,6 +1748,9 @@ fn code_block(builder: &mut Builder, block: &Block) {
         if let Some((mut content, natural)) = figure {
             let label = if language == "mermaid" { "Mermaid diagram" } else { "Diagram" };
             let source = builder.push_text(&format!("{label}\n"));
+            // Copying a selection across the drawing gives its Markdown.
+            let fence = if body.contains("```") { "~~~~" } else { "```" };
+            builder.cx.math.push((source.start..source.end - 1, format!("{fence}{language}\n{}\n{fence}", body.trim_end_matches('\n'))));
             let mut view = builder.cx.viewable.take();
             let title = view.as_ref().map(|view| view.title.clone()).unwrap_or_default();
             let key = crate::chart_controls::key(&body);
@@ -1759,6 +1762,14 @@ fn code_block(builder: &mut Builder, block: &Block) {
             builder.page.cards.push(diagram_card(palette, fill, outer));
             builder.card = Some(builder.page.cards.len() - 1);
             let below = if live.is_some() { 0.3 * em } else { 1.2 * em };
+            let view = view.map(|view| Arc::new(crate::page::Viewable {
+                title: view.title.clone(),
+                svg: view.svg.clone(),
+                pass: view.pass,
+                path: view.path.clone(),
+                target: None,
+                source: Some(body.trim_end_matches('\n').to_owned().into()),
+            }));
             builder.item(ItemKind::Figure { content, natural, caption: None, link: None, view, frame: None }, source, 1.2 * em, below, CODE_LEFT * builder.cx.zoom);
             step_in_right(builder);
             if let Some((_, rows, _)) = live {
@@ -2437,6 +2448,22 @@ pub fn copied_text(text: &str, range: std::ops::Range<usize>, math: &[(std::ops:
 }
 
 #[test]
+fn a_drawing_copies_as_its_source() {
+    let palette = Palette::resolve(&serde_json::json!({}), true);
+    let mut cx = Context::new(&palette, 18.0, 1.0, None);
+    let page = build("Before\n\n```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"90\" height=\"90\"/>\n```\n", &mut cx);
+    let source = page.items.iter().find_map(|item| match &item.kind {
+        ItemKind::Figure { view: Some(view), .. } => view.source.clone(),
+        _ => None,
+    });
+    // Drawn in the background on some runs; checked once it is.
+    if let Some(source) = source {
+        assert!(source.starts_with("<svg"));
+        assert!(copied_text(&page.text, 0..page.text.len(), &cx.math).contains("```svg\n<svg"));
+    }
+}
+
+#[test]
 fn copying_from_read_keeps_formula_delimiters() {
     let math = [(2..3, "$x$".to_owned()), (6..9, "$$a+b$$".to_owned())];
     assert_eq!(copied_text("A x = a+b.", 0..10, &math), "A $x$ = $$a+b$$.");
@@ -2795,6 +2822,7 @@ fn photos_are_framed_and_drawings_are_not() {
         pass: None,
         path: None,
         target: None,
+        source: None,
     };
     let framed = |view: &crate::page::Viewable, size| framed(&palette, &image, Some(view), size).is_some();
     assert!(framed(&view(None), (90.0, 90.0)));

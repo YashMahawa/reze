@@ -1189,6 +1189,7 @@ impl NoteView {
 
     fn copy_picture(view: &crate::page::Viewable, image: Option<&std::sync::Arc<gpui::RenderImage>>, paper: gpui::Hsla, what: crate::viewer::CopyAs, cx: &mut Context<Self>) {
         let message = match crate::viewer::copy_to_clipboard(view, image, (0.0, 0.0), paper, what, cx) {
+            true if what == crate::viewer::CopyAs::Source => "Copied the source.",
             true if what == crate::viewer::CopyAs::Svg => "Copied the SVG.",
             true => "Copied the picture.",
             false => "Could not copy the picture.",
@@ -1288,8 +1289,7 @@ impl NoteView {
         }
         if let Some((view, image)) = &menu.picture {
             let mut rows: Vec<(SharedString, String, bool, Option<Run>)> = Vec::new();
-            let gif = crate::viewer::is_gif(view, image.as_ref());
-            for &what in crate::viewer::copy_choices(view.svg.is_some(), gif) {
+            for what in crate::viewer::choices(view, image.as_ref()) {
                 let (view, image) = (view.clone(), image.clone());
                 rows.push((SharedString::from(format!("ctx-copy-{what:?}")), what.label().into(), false, Some(Box::new(move |note, _, cx| {
                     Self::copy_picture(&view, image.as_ref(), note.palette.surface, what, cx);
@@ -1311,6 +1311,8 @@ impl NoteView {
         }
 
         match menu.block.clone() {
+            // The drawing's own rows already give its source.
+            Some(reze_document::Copyable::Code(_)) if menu.picture.as_ref().is_some_and(|(view, _)| view.source.is_some()) => {}
             Some(reze_document::Copyable::Code(code)) => sections.push(vec![("ctx-code".into(), tr("Copy code").into(), false, Some(Box::new(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
                 cx.emit(NoteEvent::Notify(crate::i18n::tr("Copied the code.").into(), None));
@@ -3067,8 +3069,15 @@ impl NoteView {
             if let Some((x, y, side)) = pane.layout.figure_copy_rect(&pane.page, index) {
                 if (x..=x + side).contains(&at.x) && (y..=y + side).contains(&at.y) {
                     if let Some((view, image)) = pane.layout.figure_at(&pane.page, at) {
-                        // The button copies the plain picture: PNG for a drawing.
-                        let choices = crate::viewer::copy_choices(view.svg.is_some(), crate::viewer::is_gif(&view, image.as_ref()));
+                        // A drawn block has its source and its picture to
+                        // offer: the button asks which.
+                        if view.source.is_some() {
+                            self.ctx_menu = Some(ContextMenu { at: event.position, kind, spelling: None, selection: String::new(), link: None, picture: Some((view, image)), table: None, tools: true, block: None, steps: None, serial: crate::menu::serial() });
+                            cx.stop_propagation();
+                            cx.notify();
+                            return;
+                        }
+                        let choices = crate::viewer::choices(&view, image.as_ref());
                         Self::copy_picture(&view, image.as_ref(), self.palette.surface, choices[choices.len() - 1], cx);
                         return;
                     }

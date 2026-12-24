@@ -12,7 +12,7 @@ use windows::Win32::{
             SetClipboardData,
         },
         Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
-        Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT},
+        Ole::{CF_DIB, CF_DIBV5, CF_HDROP, CF_UNICODETEXT},
     },
     UI::Shell::{DragQueryFileW, HDROP},
 };
@@ -217,7 +217,56 @@ fn write_image(item: &Image) -> Result<()> {
             set_clipboard_bytes(&png_bytes, *CLIPBOARD_PNG_FORMAT)?;
         }
     }
+    // Reze: Paint, Word and most older apps paste only bitmaps, not "PNG".
+    if let Some(format) = gpui_to_image_format(item.format).filter(|_| item.format != ImageFormat::Svg) {
+        match image::load_from_memory_with_format(item.bytes(), format) {
+            Ok(picture) => {
+                let picture = picture.to_rgba8();
+                set_clipboard_bytes(&dib(&picture, true), CF_DIBV5.0 as u32)?;
+                set_clipboard_bytes(&dib(&picture, false), CF_DIB.0 as u32)?;
+            }
+            Err(error) => log::warn!("Failed to decode image for the bitmap formats: {error}"),
+        }
+    }
     Ok(())
+}
+
+/// A bottom-up 32-bit device-independent bitmap. With `v5` it keeps the alpha
+/// (BITMAPV5HEADER, sRGB); without, the picture is laid over white, which is
+/// what CF_DIB readers expect.
+fn dib(picture: &image::RgbaImage, v5: bool) -> Vec<u8> {
+    let (width, height) = picture.dimensions();
+    let size = width as usize * height as usize * 4;
+    let header: u32 = if v5 { 124 } else { 40 };
+    let mut out = Vec::with_capacity(header as usize + size);
+    for word in [header, width, height] {
+        out.extend_from_slice(&word.to_le_bytes());
+    }
+    out.extend_from_slice(&1u16.to_le_bytes()); // planes
+    out.extend_from_slice(&32u16.to_le_bytes()); // bits per pixel
+    let compression: u32 = if v5 { 3 } else { 0 }; // BI_BITFIELDS or BI_RGB
+    for word in [compression, size as u32, 0, 0, 0, 0] {
+        out.extend_from_slice(&word.to_le_bytes());
+    }
+    if v5 {
+        // Red, green, blue and alpha masks, then the colour space ("sRGB").
+        for word in [0x00ff_0000u32, 0x0000_ff00, 0x0000_00ff, 0xff00_0000, 0x7352_4742] {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+        out.extend_from_slice(&[0; 48]); // endpoints and gammas
+        for word in [4u32, 0, 0, 0] {
+            // intent (LCS_GM_IMAGES), no profile, reserved
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+    }
+    for row in picture.rows().rev() {
+        for pixel in row {
+            let [red, green, blue, alpha] = pixel.0;
+            let flat = |channel: u8| ((u32::from(channel) * u32::from(alpha) + 255 * (255 - u32::from(alpha))) / 255) as u8;
+            out.extend_from_slice(&if v5 { [blue, green, red, alpha] } else { [flat(blue), flat(green), flat(red), 255] });
+        }
+    }
+    out
 }
 
 fn convert_to_png(bytes: &[u8], format: ImageFormat) -> Option<Vec<u8>> {

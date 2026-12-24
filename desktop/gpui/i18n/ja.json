@@ -836,5 +836,7 @@
  "Show formatting buttons": "書式ボタンを表示",
  "Hide formatting buttons": "書式ボタンを隠す",
  "Show or hide formatting buttons": "書式ボタンの表示を切り替え",
- "Format": "書式"
+ "Format": "書式",
+ "Copy source": "ソースをコピー",
+ "Copied the source.": "ソースをコピーしました。"
 }

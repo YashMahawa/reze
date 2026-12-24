@@ -836,5 +836,7 @@
  "Show formatting buttons": "Hiện nút định dạng",
  "Hide formatting buttons": "Ẩn nút định dạng",
  "Show or hide formatting buttons": "Hiện hoặc ẩn nút định dạng",
- "Format": "Định dạng"
+ "Format": "Định dạng",
+ "Copy source": "Sao chép mã nguồn",
+ "Copied the source.": "Đã sao chép mã nguồn."
 }

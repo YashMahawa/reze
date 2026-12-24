@@ -836,5 +836,7 @@
  "Show formatting buttons": "显示格式按钮",
  "Hide formatting buttons": "隐藏格式按钮",
  "Show or hide formatting buttons": "显示或隐藏格式按钮",
- "Format": "格式"
+ "Format": "格式",
+ "Copy source": "复制源代码",
+ "Copied the source.": "已复制源代码。"
 }

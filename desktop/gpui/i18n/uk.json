@@ -836,5 +836,7 @@
  "Show formatting buttons": "Показати кнопки форматування",
  "Hide formatting buttons": "Сховати кнопки форматування",
  "Show or hide formatting buttons": "Показати або сховати кнопки форматування",
- "Format": "Формат"
+ "Format": "Формат",
+ "Copy source": "Копіювати джерело",
+ "Copied the source.": "Джерело скопійовано."
 }

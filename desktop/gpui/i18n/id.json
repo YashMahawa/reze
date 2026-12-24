@@ -836,5 +836,7 @@
  "Show formatting buttons": "Tampilkan tombol pemformatan",
  "Hide formatting buttons": "Sembunyikan tombol pemformatan",
  "Show or hide formatting buttons": "Tampilkan atau sembunyikan tombol pemformatan",
- "Format": "Format"
+ "Format": "Format",
+ "Copy source": "Salin sumber",
+ "Copied the source.": "Sumber disalin."
 }

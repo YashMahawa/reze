@@ -836,5 +836,7 @@
  "Show formatting buttons": "ফরম্যাটিং বোতাম দেখান",
  "Hide formatting buttons": "ফরম্যাটিং বোতাম লুকান",
  "Show or hide formatting buttons": "ফরম্যাটিং বোতাম দেখান বা লুকান",
- "Format": "ফরম্যাট"
+ "Format": "ফরম্যাট",
+ "Copy source": "সোর্স কপি করুন",
+ "Copied the source.": "সোর্স কপি হয়েছে।"
 }

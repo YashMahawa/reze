@@ -836,5 +836,7 @@
  "Show formatting buttons": "Показать кнопки форматирования",
  "Hide formatting buttons": "Скрыть кнопки форматирования",
  "Show or hide formatting buttons": "Показать или скрыть кнопки форматирования",
- "Format": "Формат"
+ "Format": "Формат",
+ "Copy source": "Копировать исходник",
+ "Copied the source.": "Исходник скопирован."
 }

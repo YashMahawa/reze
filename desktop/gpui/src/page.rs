@@ -322,6 +322,8 @@ pub struct Viewable {
     /// The note's own picture: its link target and which use of that
     /// target it is, for the viewer's Replace and Remove.
     pub target: Option<(String, usize)>,
+    /// A drawn block's own source, which "Copy source" gives.
+    pub source: Option<SharedString>,
 }
 
 #[derive(Clone)]

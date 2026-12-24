@@ -836,5 +836,7 @@
  "Show formatting buttons": "फ़ॉर्मैटिंग बटन दिखाएँ",
  "Hide formatting buttons": "फ़ॉर्मैटिंग बटन छिपाएँ",
  "Show or hide formatting buttons": "फ़ॉर्मैटिंग बटन दिखाएँ या छिपाएँ",
- "Format": "फ़ॉर्मेट"
+ "Format": "फ़ॉर्मेट",
+ "Copy source": "स्रोत कॉपी करें",
+ "Copied the source.": "स्रोत कॉपी हो गया।"
 }

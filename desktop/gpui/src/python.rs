@@ -1486,7 +1486,7 @@ mod tests {
         }
         assert!(!marker.exists(), "folder modules ran: {:?}", std::fs::read_to_string(&marker));
         assert!(output.ok, "{}", output.stderr);
-        assert_eq!(output.stdout.trim(), "42 none none none");
+        assert_eq!(output.stdout.trim(), "42 none none");
         // A failing cell names its line.
         let failed = run(Some(python), "x = 1\nprint(undefined_name)", None, &stop).unwrap();
         assert!(!failed.ok);

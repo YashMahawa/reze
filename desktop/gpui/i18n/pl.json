@@ -836,5 +836,7 @@
  "Show formatting buttons": "Pokaż przyciski formatowania",
  "Hide formatting buttons": "Ukryj przyciski formatowania",
  "Show or hide formatting buttons": "Pokaż lub ukryj przyciski formatowania",
- "Format": "Formatowanie"
+ "Format": "Formatowanie",
+ "Copy source": "Kopiuj źródło",
+ "Copied the source.": "Skopiowano źródło."
 }

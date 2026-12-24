@@ -294,8 +294,8 @@ impl Viewer {
     /// The Copy button (GTK's `copy_now`): the one choice at once, or a
     /// menu of them at `at`.
     fn copy(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        match copy_choices(self.vector(), is_gif(&self.view, self.image.as_ref())) {
-            [only] => self.copy_as(*only, cx),
+        match choices(&self.view, self.image.as_ref())[..] {
+            [only] => self.copy_as(only, cx),
             _ => self.open_menu(at, cx),
         }
     }
@@ -454,7 +454,7 @@ impl Viewer {
             .border_color(Palette::alpha(p.outline, 0.6))
             .text_size(crate::theme::ui(crate::theme::LABEL))
             .text_color(p.text);
-        for &what in copy_choices(self.vector(), is_gif(&self.view, self.image.as_ref())) {
+        for what in choices(&self.view, self.image.as_ref()) {
             list = list.child(
                 div()
                     .id(SharedString::from(format!("viewer-menu-{what:?}")))
@@ -749,6 +749,7 @@ const MAC_BUTTONS: f32 = 90.0;
 /// A way to copy a picture (GTK's `media_copy::choices`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CopyAs {
+    Source,
     Svg,
     Png,
     Gif,
@@ -758,6 +759,7 @@ pub enum CopyAs {
 impl CopyAs {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Source => tr("Copy source"),
             Self::Svg => tr("Copy as SVG"),
             Self::Png => tr("Copy as PNG"),
             Self::Gif => tr("Copy GIF"),
@@ -775,6 +777,14 @@ pub fn copy_choices(vector: bool, gif: bool) -> &'static [CopyAs] {
     }
 }
 
+/// What `view` offers: a drawn block gives its source as well as the drawing.
+pub fn choices(view: &Viewable, image: Option<&Arc<RenderImage>>) -> Vec<CopyAs> {
+    match view.source {
+        Some(_) => vec![CopyAs::Source, CopyAs::Svg, CopyAs::Image],
+        None => copy_choices(view.svg.is_some(), is_gif(view, image)).to_vec(),
+    }
+}
+
 fn gif_file(view: &Viewable) -> Option<&PathBuf> {
     view.path.as_ref().filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gif")))
 }
@@ -789,6 +799,7 @@ pub fn is_gif(view: &Viewable, image: Option<&Arc<RenderImage>>) -> bool {
 pub fn clipboard_item(view: &Viewable, image: Option<&Arc<RenderImage>>, natural: (f32, f32), paper: gpui::Hsla, what: CopyAs) -> Option<gpui::ClipboardItem> {
     let picture = |format, bytes| gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(format, bytes));
     match what {
+        CopyAs::Source => Some(gpui::ClipboardItem::new_string(view.source.as_ref()?.to_string())),
         CopyAs::Svg => {
             let text = view.svg.as_ref()?.text.to_string();
             let mut item = gpui::ClipboardItem::new_string(text.clone());

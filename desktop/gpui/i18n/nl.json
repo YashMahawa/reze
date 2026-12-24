@@ -836,5 +836,7 @@
  "Show formatting buttons": "Opmaakknoppen tonen",
  "Hide formatting buttons": "Opmaakknoppen verbergen",
  "Show or hide formatting buttons": "Opmaakknoppen tonen of verbergen",
- "Format": "Opmaak"
+ "Format": "Opmaak",
+ "Copy source": "Bron kopiëren",
+ "Copied the source.": "Bron gekopieerd."
 }

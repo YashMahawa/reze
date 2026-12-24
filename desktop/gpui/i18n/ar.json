@@ -836,5 +836,7 @@
  "Show formatting buttons": "إظهار أزرار التنسيق",
  "Hide formatting buttons": "إخفاء أزرار التنسيق",
  "Show or hide formatting buttons": "إظهار أزرار التنسيق أو إخفاؤها",
- "Format": "تنسيق"
+ "Format": "تنسيق",
+ "Copy source": "نسخ المصدر",
+ "Copied the source.": "تم نسخ المصدر."
 }

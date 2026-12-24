@@ -836,5 +836,7 @@
  "Show formatting buttons": "Biçimlendirme düğmelerini göster",
  "Hide formatting buttons": "Biçimlendirme düğmelerini gizle",
  "Show or hide formatting buttons": "Biçimlendirme düğmelerini göster veya gizle",
- "Format": "Biçim"
+ "Format": "Biçim",
+ "Copy source": "Kaynağı kopyala",
+ "Copied the source.": "Kaynak kopyalandı."
 }
