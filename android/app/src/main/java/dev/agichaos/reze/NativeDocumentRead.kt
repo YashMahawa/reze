@@ -1167,10 +1167,16 @@ internal object DrawingSizes {
     fun isSmall(source: String): Boolean = small[source] ?: false
 }
 
+/** The room between a photo and its box, which is as wide as the picture. */
+internal const val PHOTO_ROOM = 8f
+
+/** Whether a photo, screenshot or GIF shown at [width] by [height] dp gets a box: not an icon, as the desktop. */
+internal fun photoBoxed(width: Float, height: Float): Boolean = width > 24f && height > 24f
+
 /** A note picture (local, portable or SVG) or a Mermaid diagram, fitted to the column. */
 @Composable
 private fun ReadPicture(source: String, alt: String, context: ReadContext, mermaid: String? = null, link: String? = null, svg: String? = null,
-    htmlSize: NativeImageSize? = null, align: String = "start", webChecked: Boolean = false, boxed: Boolean = true) {
+    htmlSize: NativeImageSize? = null, align: String = "start", webChecked: Boolean = false, boxed: Boolean = true, photo: Boolean = false) {
     // A drawing sits in a box like the step cards' and tables', as on the desktop; an icon or a badge, a
     // linked picture and the presenter's stand bare.
     if (boxed && link == null && context.sizeByLabels && (mermaid != null || svg != null || isDrawing(source))) {
@@ -1195,6 +1201,14 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
             }
         }
     }
+    // A photo's box hugs it; one sized small by its `<img>` is a logo, and stands bare.
+    if (boxed && link == null && context.sizeByLabels && mermaid == null && svg == null && !isDrawing(source) &&
+        (webChecked || !WebImages.maybeWeb(source)) && (htmlSize?.widthFor(1f) ?: 200f) >= 200f) {
+        val colors = MaterialTheme.colorScheme
+        val fill = if (context.onCard) colors.surface else colors.surfaceContainerLow
+        return ReadPicture(source, alt, remember(context, fill) { context.copy(paper = fill) }, htmlSize = htmlSize, align = align,
+            webChecked = webChecked, boxed = false, photo = true)
+    }
     // A YouTube thumbnail inside a link is a video card (when the setting is on).
     val vector = mermaid ?: svg
     val video = remember(source, link) { link?.let { MarkdownEditing.youtubeThumbnailId(source) } }
@@ -1205,7 +1219,12 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         val bounds = it.boundsInWindow()
         visible = bounds.width > 0f && bounds.height > 0f
     }) {
-        val width = constraints.maxWidth
+        val density = LocalDensity.current
+        val width = (constraints.maxWidth - if (photo) with(density) { (2 * PHOTO_ROOM).dp.roundToPx() } else 0).coerceAtLeast(1)
+        val edge = MaterialTheme.colorScheme.outlineVariant
+        /** The box round a photo shown at this size, in px. */
+        fun casing(w: Float, h: Float): Modifier = if (!photo || !photoBoxed(w / density.density, h / density.density)) Modifier else
+            RoundedCornerShape(16.dp).let { Modifier.clip(it).background(context.paper).border(1.dp, edge, it).padding(PHOTO_ROOM.dp) }
         // The text size a diagram's labels are matched to, in CSS px; a picture given its own size keeps it.
         val body = if (context.sizeByLabels && htmlSize == null) with(LocalDensity.current) { context.size.sp.toDp().value } else 0f
         // Raster pictures are sized like CSS pixels (one per dp, as on Linux), up to the column.
@@ -1306,7 +1325,6 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
                 addRoundRect(androidx.compose.ui.geometry.RoundRect(x * size.width, y * size.height, (x + w) * size.width, (y + h) * size.height, 6f, 6f))
             }
         }
-        val density = LocalDensity.current
         val title = alt.ifBlank { if (source.startsWith("data:", ignoreCase = true)) "" else source.substringAfterLast('/') }
         val viewerTitle = if (mermaid != null || svg != null && alt.isEmpty()) stringResource(R.string.viewer_diagram) else title
         (fitted ?: drawn)?.let { picture ->
@@ -1349,7 +1367,8 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
             with(density) {
                 // Pictures centre in the column unless their block is aligned to its end.
                 val frame = Modifier.align(if (align == "end") Alignment.CenterEnd else Alignment.Center)
-                    .clip(RoundedCornerShape(if (asked != null && asked < 200f * density.density) 0.dp else 12.dp))
+                    .then(casing(picture.bitmap.width * scale, picture.bitmap.height * scale))
+                    .clip(RoundedCornerShape(if (asked != null && asked < 200f * density.density) 0.dp else if (photo) 8.dp else 12.dp))
                     .then(if (open != null) Modifier.clickable(onClickLabel = stringResource(R.string.viewer_open), onClick = open) else Modifier)
                     .width((picture.bitmap.width * scale).toDp()).height((picture.bitmap.height * scale).toDp())
                     .findMarks(marks, context, over = true)
@@ -1368,7 +1387,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
         } ?: PictureSizes.known(shown)?.let { (w, h) ->
             // Drawn before (then evicted): hold its exact height until it is back.
             val scale = minOf(width.toFloat() / w, if (raster) LocalDensity.current.density else 1f, context.pictureMaxHeight / h)
-            with(LocalDensity.current) { Box(Modifier.align(Alignment.Center).width((w * scale).toDp()).height((h * scale).toDp())) }
+            with(LocalDensity.current) { Box(Modifier.align(Alignment.Center).then(casing(w * scale, h * scale)).width((w * scale).toDp()).height((h * scale).toDp())) }
         } ?: Text(alt.ifBlank { if (source.startsWith("data:", ignoreCase = true)) "" else source }, color = context.ink.copy(alpha = 0.6f), fontSize = (context.size * 0.9f).sp)
     }
 }

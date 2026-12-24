@@ -117,6 +117,19 @@ internal sealed interface ViewerContent {
     class Moving(val drawable: Drawable, override val width: Int, override val height: Int) : ViewerContent
 }
 
+/** The picture as a bitmap to copy or share; of an animated one, a frame. */
+internal fun ViewerContent.frame(): Bitmap? = when (this) {
+    is ViewerContent.Still -> bitmap
+    is ViewerContent.Moving -> runCatching {
+        Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888).also { bitmap ->
+            val bounds = android.graphics.Rect(drawable.bounds)
+            drawable.setBounds(0, 0, bitmap.width, bitmap.height)
+            drawable.draw(android.graphics.Canvas(bitmap))
+            drawable.bounds = bounds
+        }
+    }.getOrNull()
+}
+
 /** A sharp redraw of the part of a zoomed vector picture on screen, for the zoom and pan it was drawn at. */
 private class SharpTile(val bitmap: Bitmap, val region: ViewerMath.SharpRegion, val box: IntSize, val zoom: Float, val panX: Float, val panY: Float)
 
@@ -375,18 +388,18 @@ internal fun ImmersiveViewer(request: ViewerRequest, motion: Boolean, onDismiss:
                     IconButton(onClick = { zoomBy(1.25f) }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Add, stringResource(R.string.viewer_zoom_in)) }
                     IconButton(onClick = { settle(1f, Offset.Zero); poke++ }, Modifier.size(48.dp)) { Icon(Icons.Rounded.FitScreen, stringResource(R.string.viewer_fit)) }
                     // Copy or share the picture (as on GTK's picture menu).
-                    (content as? ViewerContent.Still)?.let { still ->
+                    content?.let { shown ->
                         val context = androidx.compose.ui.platform.LocalContext.current
                         val scope = androidx.compose.runtime.rememberCoroutineScope()
                         val copied = stringResource(R.string.image_copied)
                         IconButton(onClick = { scope.launch {
-                            val uri = viewerPng(context, still.bitmap, request.title) ?: return@launch
+                            val uri = viewerPng(context, shown.frame() ?: return@launch, request.title) ?: return@launch
                             val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
                             clipboard.setPrimaryClip(android.content.ClipData.newUri(context.contentResolver, request.title.ifBlank { "image" }, uri))
                             android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_SHORT).show()
                         } }, Modifier.size(48.dp)) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.copy_image)) }
                         IconButton(onClick = { scope.launch {
-                            val uri = viewerPng(context, still.bitmap, request.title) ?: return@launch
+                            val uri = viewerPng(context, shown.frame() ?: return@launch, request.title) ?: return@launch
                             val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("image/png").putExtra(android.content.Intent.EXTRA_STREAM, uri)
                                 .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             runCatching { context.startActivity(android.content.Intent.createChooser(send, null)) }

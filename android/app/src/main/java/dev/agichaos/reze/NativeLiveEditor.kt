@@ -727,7 +727,7 @@ internal class NativeLiveEditor(
                 // Whole on screen, as in Read: no taller than the page under the bars.
                 val room = ((rootView.height - paddingTop) * PICTURE_SHARE).toInt().takeIf { it > 0 } ?: Int.MAX_VALUE
                 want(Picture(drawn, display(element), (column - inset).coerceAtLeast(1), room, pictureMissing,
-                    if (boxed(element)) PictureBox(look.box, look.boxEdge, resources.displayMetrics.density) else null), element.start, firstBreak)
+                    if (boxed(element)) boxOf(element) else null), element.start, firstBreak)
             }
             drawnRanges += element.start until element.end
             foldAfter(firstBreak, element.end)
@@ -1674,12 +1674,16 @@ internal class NativeLiveEditor(
     private val column get() = (width - paddingLeft - paddingRight).coerceAtLeast(1)
     private fun display(element: Element) = element.kind != "formula" || element.data.optBoolean(4)
 
-    /** Whether a picture is a drawing in a box, as Read's: an icon, a photo and a linked picture stand bare. */
+    /** Whether a picture stands in a box, as Read's: an icon, a web picture's card, a video and a linked picture stand bare. */
     private fun boxed(element: Element): Boolean = when (element.kind) {
         "diagram" -> true
-        "image" -> element.data.getString(3).let { isDrawing(it) && !DrawingSizes.isSmall(it) } && text?.let { linkAround(it, element.start, element.end) } == null
+        "image" -> element.data.getString(3).let { !DrawingSizes.isSmall(it) && YouTubeThumbnails.thumbnailId(it) == null } && text?.let { linkAround(it, element.start, element.end) } == null
         else -> false
     }
+
+    /** The box of a [boxed] picture: a photo's hugs it, a drawing's is as wide as the page. */
+    private fun boxOf(element: Element) = PictureBox(look.box, look.boxEdge, resources.displayMetrics.density,
+        photo = element.kind == "image" && !isDrawing(element.data.getString(3)))
 
     private fun pictureKey(element: Element): String = when (element.kind) {
         "formula" -> Pictures.mathKey(element.data.getString(3), element.data.getBoolean(4), pxPerPt, look.ink)
@@ -1723,10 +1727,14 @@ internal class NativeLiveEditor(
             val size = withContext(Dispatchers.IO) { runCatching { openAsset(source)?.let { drawingSize(it) } }.getOrNull() }
             if (size != null) DrawingSizes.remember(source, size.first < 120f || size.second < 60f)
         }
+        // A web picture not downloaded yet is a card of its own.
+        if (element.kind == "image") element.data.getString(3).takeIf { !isDrawing(it) && WebImages.maybeWeb(it) }?.let { source ->
+            DrawingSizes.remember(source, withContext(Dispatchers.IO) { runCatching { WebImages.state(context, source) }.getOrNull() } is WebImages.State.Card)
+        }
         // A boxed drawing is drawn at the size it shows, on the box's colour.
         val boxed = boxed(element)
         val look = if (boxed) look.copy(paper = look.box) else look
-        val column = if (boxed) (column - 2 * PictureBox(0, 0, resources.displayMetrics.density).side).toInt().coerceAtLeast(1) else column
+        val column = if (boxed) (column - 2 * boxOf(element).side).toInt().coerceAtLeast(1) else column
         val textSize = textSize; val density = resources.displayMetrics.density; val pxPerPt = pxPerPt
         // The editor's text is read here, on the main thread; only drawing moves off it.
         val table = if (element.kind == "table") tableSource(element) else null
@@ -1768,6 +1776,8 @@ internal class NativeLiveEditor(
                 }
             }.getOrNull() }
         if (drawn == null) { failed += pictureKey(element); return }
+        if (boxed && boxOf(element).photo && !photoBoxed(drawn.bitmap.width / density, drawn.bitmap.height / density))
+            DrawingSizes.remember(element.data.getString(3), true)
         Pictures.store(pictureKey(element), drawn)
         remember(pictureKey(element), drawn)
     }
@@ -2185,15 +2195,23 @@ internal class NativeLiveEditor(
             if (!display) return c.drawBitmap(bitmap, x, y - drawn.baseline, null)
             val width = drawn.width * scale
             val left = x + (column - width) / 2
-            box?.draw(c, x, (y - height).toFloat(), x + column, y.toFloat())
-            c.drawBitmap(bitmap, null, RectF(left, y - height + rim, left + width, y - rim), paint)
+            if (box?.photo == true) box.draw(c, left - side, (y - height).toFloat(), left + width + side, y.toFloat())
+            else box?.draw(c, x, (y - height).toFloat(), x + column, y.toFloat())
+            val place = RectF(left, y - height + rim, left + width, y - rim)
+            if (box?.photo == true) {
+                // Rounded inside its box, as in Read.
+                c.save()
+                c.clipPath(android.graphics.Path().apply { addRoundRect(place, 8 * box.density, 8 * box.density, android.graphics.Path.Direction.CW) })
+                c.drawBitmap(bitmap, null, place, paint)
+                c.restore()
+            } else c.drawBitmap(bitmap, null, place, paint)
         }
     }
 
-    /** The box a drawing sits in: Read's 16 dp corners, 16 by 14 dp of room and 4 dp above and below. */
-    private data class PictureBox(val fill: Int, val edge: Int, val density: Float) {
-        val side get() = 16 * density
-        val rim get() = 18 * density
+    /** The box a picture sits in: Read's 16 dp corners, 16 by 14 dp of room (a [photo]'s less) and 4 dp above and below. */
+    private data class PictureBox(val fill: Int, val edge: Int, val density: Float, val photo: Boolean) {
+        val side get() = (if (photo) PHOTO_ROOM else 16f) * density
+        val rim get() = (if (photo) PHOTO_ROOM + 4 else 18f) * density
         fun draw(c: Canvas, left: Float, top: Float, right: Float, bottom: Float) {
             val half = density / 2
             val bounds = RectF(left + half, top + 4 * density + half, right - half, bottom - 4 * density - half)

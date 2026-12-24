@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Which pictures get the box drawings sit in: SVG files that are more than an icon. */
+/** Which pictures sit in a box, and which are drawings, whose box is as wide as the page. */
 class DrawingBoxTest {
     @Test fun drawingsAreSvgFiles() {
         assertTrue(isDrawing("assets/Tree.SVG"))
@@ -14,6 +14,13 @@ class DrawingBoxTest {
         assertTrue(isDrawing("data:image/svg+xml;base64,AAAA"))
         assertFalse(isDrawing("photo.jpg"))
         assertFalse(isDrawing(""))
+    }
+
+    @Test fun photosAreBoxedButIconsAreNot() {
+        assertTrue(photoBoxed(320f, 180f))
+        assertTrue(photoBoxed(25f, 25f))
+        assertFalse(photoBoxed(24f, 24f))
+        assertFalse(photoBoxed(90f, 20f))
     }
 
     @Test fun anSvgsSizeComesFromItsOpeningTag() {
