@@ -21,7 +21,7 @@
 
 https://github.com/user-attachments/assets/3b160a16-32eb-4ab8-9af0-1fc70040aa84
 
-<img src="docs/assets/readme/read-light.webp" width="100%" alt="Reze in its light theme: a Diffraction grating note with a callout, an equation, a diagram, a table and Python code, beside the folder of notes">
+<img src="docs/assets/readme/read-light.webp" width="100%" alt="Reze in its light theme: a Diffraction grating note with a callout, an equation, a diagram, a table and a folded Python block, beside the folder of notes">
 
 <img src="docs/assets/readme/read-dark.webp" width="100%" alt="The same note in the dark theme, with the diagram’s ink recoloured to match">
 
@@ -90,15 +90,19 @@ them on your own machine.
 
 A ```` ```reze-steps ```` block becomes a deck you move through with the arrow
 keys. Each step can hold maths, an image or GIF, code, a table or a Mermaid
-diagram. See the [showcase note](docs/assets/showcase/fourier-series.md).
+diagram. Open one full screen to present it or follow along:
+
+<img src="docs/assets/readme/steps-fullscreen.gif" width="100%" alt="A step card opened full screen in the light theme: the five folds of a paper boat slide past one by one, drawing on the left, words on the right">
+
+See the [showcase note](docs/assets/showcase/fourier-series.md).
 
 ### Live, Source, Read and Split
 
-<img src="docs/assets/readme/modes.gif" width="100%" alt="Switching between Read, Live, Source and Split on a Fourier series note: Live shows the LaTeX under the caret, Source shows Markdown, Split shows both, Read is fully typeset">
+<img src="docs/assets/readme/modes.gif" width="100%" alt="Switching between Read, Live, Source and Split on a Fourier series note: Live shows the LaTeX under the caret, Source shows Markdown, Split shows both, each with the floating formatting toolbar, and Read is fully typeset">
 
 ### Live mode
 
-<img src="docs/assets/readme/live-mode.webp" width="100%" alt="Live mode: the equation under the caret shows its LaTeX source while the rest of the note stays typeset">
+<img src="docs/assets/readme/live-mode.webp" width="100%" alt="Live mode: the equation under the caret shows its LaTeX source while the rest of the note stays typeset, with the formatting toolbar floating below">
 
 ### An agent that edits the open note
 
@@ -187,7 +191,7 @@ for most phones (Android 8 or newer, ARM64), or
 `Reze-1.0.1-armeabi-v7a-release.apk` from the same release for older
 32-bit ARM phones.
 
-<img src="docs/assets/readme/android-reading.webp" width="240" alt="Reze on Android: Read mode in the Reze red palette, with a callout, a display equation and a chart"> <img src="docs/assets/readme/android-reading-dark.webp" width="240" alt="Reze on Android: Read mode in dark Marigold, with a callout, a display equation and a table">
+<img src="docs/assets/readme/android-reading.webp" width="240" alt="Reze on Android: Read mode in the Reze red palette, with a callout, a display equation and a chart"> <img src="docs/assets/readme/android-reading-dark.webp" width="240" alt="Reze on Android: Read mode in dark Reze red, with a callout, a display equation and a chart"> <img src="docs/assets/readme/android-tools.gif" width="240" alt="Editing on Android: the plus button swaps the keyboard for the formatting tools, Highlight marks the selected word, and the keyboard comes back">
 
 ### Windows
 

@@ -234,6 +234,9 @@ figcaption { margin-top: 12px; font-size: var(--step-small); color: var(--muted)
 .deck-controls { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; }
 .deck-count { font-weight: 800; font-variant-numeric: tabular-nums; font-size: var(--step-lead); }
 .steps figcaption { color: var(--muted); }
+.steps-full { grid-column: 1 / -1; margin: 0; }
+.steps-full video { width: 100%; border-radius: var(--radius); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); }
+.steps-full figcaption { margin-top: 12px; }
 @media (max-width: 1000px) { .steps { grid-template-columns: minmax(0, 1fr); } }
 
 /* Feature bands: a sentence and a switch; switched on, the band shows the proof. */
@@ -300,12 +303,12 @@ figcaption { margin-top: 12px; font-size: var(--step-small); color: var(--muted)
 .row { display: grid; grid-template-columns: 8em minmax(0, 1fr); gap: 16px; padding: 22px 24px; border-radius: 12px; background: var(--surface); }
 .row:nth-child(even) { background: var(--surface-2); }
 .android-shots { display: flex; gap: 12px; margin-top: 16px; }
-.android-shots img { width: min(180px, calc((100% - 36px) / 4)); border-radius: 16px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); }
+.android-shots :is(img, video) { width: min(180px, calc((100% - 48px) / 5)); border-radius: 16px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); }
 @media (max-width: 800px) {
   .tabs { grid-template-columns: 1fr; gap: 16px; }
   .tab-list { grid-template-columns: 1fr 1fr; }
   .row { grid-template-columns: 1fr; gap: 4px; }
-  .android-shots img { width: calc((100% - 36px) / 4); border-radius: 10px; }
+  .android-shots :is(img, video) { width: calc((100% - 48px) / 5); border-radius: 10px; }
 }
 
 .path { font-weight: 700; }
@@ -785,7 +788,8 @@ picture { display: contents; }
   .mark-row { left: 13.4%; top: 23.6%; width: 62.8%; height: 6.1%; }
   .mark-callout { left: 13.4%; top: 45.3%; width: 73.4%; height: 14.6%; }
   .android-shots { display: grid; grid-template-columns: 1fr 1fr; }
-  .android-shots img { width: 100%; border-radius: 16px; }
+  .android-shots :is(img, video) { width: 100%; border-radius: 16px; }
+  .android-shots video { grid-column: 1 / -1; width: calc((100% - 12px) / 2); margin: 0 auto; }
   .files li { padding: 16px; }
   .files .btn { padding: 0 16px; }
   .repos details > div { padding: 0 12px 16px; }

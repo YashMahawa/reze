@@ -9,6 +9,7 @@ q="-define webp:method=6 -quality 84"
 out() { name=$1 src=$2 crop=$3; shift 3
   for w in "$@"; do magick "$raw/$src.png" -crop "$crop" +repage -resize "${w}x" $q "$site/$name-$w.webp"; done; }
 full=3840x2160+0+0 phone=1520x1720+0+0
+modes=1518x1718+0+0  # shot at scale 1.85, which leaves a sliver of desktop at the right and bottom
 for s in light dark black; do
   out contrast-$s contrast-$s $full 960 1440 2160 2880
   out narrow-contrast-$s narrow-contrast-$s $phone 760 1140 1520
@@ -16,7 +17,7 @@ done
 for s in light dark; do
   for m in read live source split; do
     out $m-$s $m-$s $full 960 1440 2160 2880
-    out narrow-$m-$s narrow-$m-$s $phone 760 1140 1520
+    out narrow-$m-$s narrow-$m-$s $modes 760 1140 1520
   done
   out export-$s export-$s "${EXPORT:-1280x1592+1280+298}" 430 644 1000
   out agent-$s agent-$s $full 960 1440 2160 2880
