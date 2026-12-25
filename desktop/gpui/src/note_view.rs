@@ -5085,7 +5085,7 @@ impl Render for NoteView {
             )
             .children(self.context_menu_view(cx))
             .children(self.caret_menu_view(window, cx))
-            .children(self.link_preview_view(cx))
+            .children(self.link_preview_view(window, cx))
     }
 }
 
