@@ -15,7 +15,9 @@ out=$(mkdir -p "${SMOKE_OUT:-smoke-out}" && cd "${SMOKE_OUT:-smoke-out}" && pwd)
 seconds="${SMOKE_SECONDS:-25}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/reze-smoke.XXXXXX")
 xvfb=""
-cleanup() { [ -z "$xvfb" ] || kill "$xvfb" 2>/dev/null || true; rm -rf "$work"; }
+# Helpers Reze started (portals, caches) may still be writing under $work for a
+# moment; a leftover temporary folder must not fail the run.
+cleanup() { [ -z "$xvfb" ] || kill "$xvfb" 2>/dev/null || true; rm -rf "$work" 2>/dev/null || { sleep 2; rm -rf "$work" 2>/dev/null || true; }; }
 trap cleanup EXIT
 
 mkdir -p "$work/home/notes"
