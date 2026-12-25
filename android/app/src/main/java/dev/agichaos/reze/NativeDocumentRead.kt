@@ -1484,7 +1484,10 @@ private fun ReadCode(block: NativeReadBlock, context: ReadContext) {
 @Composable
 private fun SelectableSource(source: String, content: @Composable () -> Unit) {
     Column {
-        Text(source, Modifier.height(1.dp).clearAndSetSemantics {}, color = Color.Transparent, fontSize = 1.sp, lineHeight = 1.sp)
+        val unseen = androidx.compose.foundation.text.selection.TextSelectionColors(Color.Transparent, Color.Transparent)
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides unseen) {
+            Text(source, Modifier.height(1.dp).clearAndSetSemantics {}, color = Color.Transparent, fontSize = 1.sp, lineHeight = 1.sp)
+        }
         content()
     }
 }
