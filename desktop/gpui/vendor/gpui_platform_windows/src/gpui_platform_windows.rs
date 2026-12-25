@@ -13,6 +13,7 @@ mod keyboard;
 mod platform;
 mod system_notifications;
 mod system_settings;
+pub mod tab_ghost;
 mod util;
 mod vsync;
 mod window;

@@ -74,6 +74,9 @@ objc2-app-kit = "0.3"
 wl-clipboard-rs = "0.9.5"
 gpui_platform_linux = "0.3.0"
 
+[target.'cfg(target_os = "windows")'.dependencies]
+gpui_platform_windows = "0.3.0"
+
 
 # Vendored for `Primitive::Backdrop` (backdrop blur), which gpui 0.3.0 lacks.
 [patch.crates-io]
