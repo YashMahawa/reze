@@ -6476,6 +6476,7 @@ dependencies = [
  "gpui-material-theme",
  "gpui_platform",
  "gpui_platform_linux",
+ "gpui_platform_windows",
  "image",
  "libc",
  "log",

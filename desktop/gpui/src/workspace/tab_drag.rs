@@ -10,7 +10,7 @@
 //! there, leaving the window turns the drag into a real drag-and-drop, which
 //! the compositor draws everywhere and reports to each window it crosses.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::Instant;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -42,7 +42,7 @@ impl Render for DraggedTab {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let elsewhere = self.home.is_some_and(|home| home != window.window_handle().window_id());
         div()
-            .when(elsewhere, |d| d.invisible())
+            .when(elsewhere || GHOST.get(), |d| d.invisible())
             .flex()
             .items_center()
             .h(px(44.0))
@@ -67,6 +67,8 @@ struct Arriving {
 }
 
 thread_local! {
+    /// The picture outside the window stands in for the one drawn in it.
+    static GHOST: Cell<bool> = const { Cell::new(false) };
     static ARRIVING: RefCell<Option<Arriving>> = const { RefCell::new(None) };
 }
 
@@ -150,6 +152,11 @@ impl Workspace {
         index_at(if crate::i18n::rtl() { -x } else { x }, &middles, false)
     }
 
+    /// Whether a tab let go at `at` is meant for the strip, give or take.
+    fn by_strip(&self, at: Point<Pixels>) -> bool {
+        at.y <= self.tab_scroll.bounds().bottom() + px(40.0)
+    }
+
     /// The held tab's edges, along the strip, with the pointer at `x`.
     fn held_edges(&self, x: f32, width: f32) -> (f32, f32) {
         let left = x - self.tab_motion.grab;
@@ -194,9 +201,10 @@ impl Workspace {
     pub(super) fn tab_dragged(&mut self, event: &gpui::DragMoveEvent<DraggedTab>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.dragging.clone() else { return };
         let at = event.event.position;
-        if (Bounds { origin: Point::default(), size: window.viewport_size() }).contains(&at) {
+        // Another window in front of this one takes the drop where they overlap.
+        if (Bounds { origin: Point::default(), size: window.viewport_size() }).contains(&at) && !crate::drag_ghost::elsewhere(window) {
             self.end_drag_hints(cx);
-            if at.y <= self.tab_scroll.bounds().bottom() + px(40.0) && !self.modal_open() {
+            if self.by_strip(at) && !self.modal_open() {
                 self.follow_tab(&view, f32::from(at.x), cx);
             }
             return;
@@ -211,7 +219,8 @@ impl Workspace {
             self.drag_across(view, title, ink, fill, window, cx);
             return;
         }
-        crate::drag_ghost::show(&drag.title, drag.ink, drag.fill);
+        let shown = crate::drag_ghost::show(&drag.title, drag.ink, drag.fill, drag.grab, window.scale_factor());
+        GHOST.set(shown);
         let screen = window.bounds().origin + at;
         let me = cx.entity();
         let target = window_under(&me, screen, cx).map(|(to, _, at)| {
@@ -254,11 +263,10 @@ impl Workspace {
             return;
         }
         let from_window = window.window_handle();
-        let by_strip = |this: &Self, at: Point<Pixels>| at.y <= this.tab_scroll.bounds().bottom() + px(40.0);
         match event {
             Event::Over { window: over, position } if over == from_window => {
                 hint(&cx.entity(), None, cx);
-                if by_strip(self, position) {
+                if self.by_strip(position) {
                     self.follow_tab(&view, f32::from(position.x), cx);
                 }
             }
@@ -275,7 +283,7 @@ impl Workspace {
                 hint(&cx.entity(), None, cx);
                 cx.notify();
                 if over == from_window {
-                    if by_strip(self, position) {
+                    if self.by_strip(position) {
                         self.follow_tab(&view, f32::from(position.x), cx);
                         self.settle_tab(&view, f32::from(position.x));
                     } else {
@@ -291,15 +299,56 @@ impl Workspace {
                 hint(&cx.entity(), None, cx);
                 cx.notify();
                 if !taken {
-                    self.detach_tab(view, window, cx);
+                    cx.spawn_in(window, async move |this, cx| {
+                        // Time for the keyboard to come back and tell of Escape.
+                        cx.background_executor().timer(Duration::from_millis(200)).await;
+                        if !gpui_platform_linux::tab_drag::called_off() {
+                            let _ = this.update_in(cx, |this, window, cx| this.detach_tab(view, window, cx));
+                        }
+                    })
+                    .detach();
                 }
             }
         }
     }
 
+    /// The held tab goes back to its place.
+    pub(super) fn call_off_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dragging = None;
+        self.end_drag_hints(cx);
+        cx.stop_active_drag(window);
+        cx.notify();
+    }
+
+    /// Call the drag off if its release never comes, as when a lock screen
+    /// or another app takes the pointer: the tab would stay hidden, and its
+    /// picture on the screen.
+    pub(super) fn watch_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.dragging.clone() else { return };
+        cx.spawn_in(window, async move |this, cx| {
+            let mut up = 0;
+            // A release in the queue is dealt with before the second look.
+            while up < 2 {
+                cx.background_executor().timer(Duration::from_millis(150)).await;
+                let held = this.update(cx, |this, _| this.dragging.as_ref() == Some(&view)).unwrap_or(false);
+                match crate::drag_ghost::held() {
+                    Some(down) if held => up = if down { 0 } else { up + 1 },
+                    _ => return,
+                }
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.dragging.as_ref() == Some(&view) {
+                    this.call_off_drag(window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// The drag ended or came home: no ghost, no insertion marks.
     pub(super) fn end_drag_hints(&mut self, cx: &mut Context<Self>) {
         crate::drag_ghost::hide();
+        GHOST.set(false);
         hint(&cx.entity(), None, cx);
     }
 
@@ -338,20 +387,19 @@ impl Workspace {
     pub(super) fn tab_released(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.dragging.take() else { return };
         self.end_drag_hints(cx);
-        let inside = Bounds { origin: Point::default(), size: window.viewport_size() }.contains(&at);
-        let strip = self.tab_scroll.bounds();
-        let home = inside && at.y <= strip.bottom() + px(40.0);
+        let inside = Bounds { origin: Point::default(), size: window.viewport_size() }.contains(&at) && !crate::drag_ghost::elsewhere(window);
+        let home = inside && self.by_strip(at);
         if std::env::var_os("REZE_DEBUG_TABS").is_some() {
             eprintln!("reze: tab released at {at:?}, inside {inside}, by the strip {home}, {} tabs", self.tabs.len());
         }
         cx.notify();
-        if home || !self.movable(&view) {
+        if home || !self.movable(&view) || (inside && self.tabs.len() < 2) {
             self.settle_tab(&view, f32::from(at.x));
             return;
         }
         if inside {
             // Over this window's own page: a new window, not one behind it.
-            self.detach_tab(view, window, cx);
+            self.detach_tab_at(view, Some(window.bounds().origin + at), window, cx);
             return;
         }
         let from_window = window.window_handle();
@@ -371,7 +419,15 @@ impl Workspace {
 
     /// GTK's "Move to new window". A window's only tab is one already.
     pub(super) fn detach_tab(&mut self, view: Entity<NoteView>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.len() < 2 || !self.movable(&view) {
+        self.detach_tab_at(view, None, window, cx);
+    }
+
+    /// `detach_tab`, the new window opening under the pointer at `screen`,
+    /// where the platform lets a window choose its place. A window's only tab
+    /// goes there too, and its old window closes: as good as moving it.
+    fn detach_tab_at(&mut self, view: Entity<NoteView>, screen: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
+        let place = screen.filter(|_| cx.compositor_name() != "Wayland").and_then(|screen| torn_place(screen, window, cx));
+        if (self.tabs.len() < 2 && place.is_none()) || !self.movable(&view) {
             return;
         }
         let from_window = window.window_handle();
@@ -383,7 +439,7 @@ impl Workspace {
                 // The tab stays here until the new window has taken it, so
                 // a window that fails to open loses nothing.
                 ARRIVING.with(|slot| slot.replace(Some(Arriving { view, from, from_window, placement })));
-                crate::open_window(Vec::new(), folder, Default::default(), cx);
+                crate::open_window_at(Vec::new(), folder, Default::default(), place, cx);
             });
         })
         .detach();
@@ -467,8 +523,10 @@ fn hint(from: &Entity<Workspace>, target: Option<(Entity<Workspace>, usize)>, cx
     }
 }
 
-/// The window under a release at `screen`, other than `from`, and the
-/// pointer's place in it.
+/// The window whose strip a release at `screen` is meant for, other than
+/// `from`, and the pointer's place in it. As Chrome, let go over the rest of
+/// a window the tab gets a window of its own. Wayland, where that one could
+/// not open under the pointer, takes it anywhere in the window (`drag_event`).
 fn window_under(from: &Entity<Workspace>, screen: Point<Pixels>, cx: &mut App) -> Option<(Entity<Workspace>, AnyWindowHandle, Point<Pixels>)> {
     let wayland = cx.compositor_name() == "Wayland";
     let mut others: Vec<_> = crate::agents::workspaces()
@@ -480,7 +538,8 @@ fn window_under(from: &Entity<Workspace>, screen: Point<Pixels>, cx: &mut App) -
     if let Some(stack) = cx.window_stack() {
         others.sort_by_key(|(_, handle)| stack.iter().position(|known| known == handle).unwrap_or(usize::MAX));
     }
-    others.into_iter().find_map(|(workspace, handle)| {
+    // Only the frontmost counts, not what it covers.
+    let found = others.into_iter().find_map(|(workspace, handle)| {
         let at = handle
             .update(cx, |_, window, _| {
                 if wayland {
@@ -492,13 +551,38 @@ fn window_under(from: &Entity<Workspace>, screen: Point<Pixels>, cx: &mut App) -
             })
             .ok()??;
         Some((workspace, handle, at))
-    })
+    });
+    found.filter(|(workspace, _, at)| wayland || workspace.read(cx).by_strip(*at))
+}
+
+/// Where in a torn-off window the pointer has its tab.
+const TORN_GRAB: (f32, f32) = (380.0, 28.0);
+
+/// The torn-off window's place on `visible`, the screen's free part: its tab
+/// under the pointer, its title bar never above the screen, and its middle
+/// on it.
+fn torn_bounds(pointer: Point<Pixels>, size: gpui::Size<Pixels>, visible: Bounds<Pixels>) -> Bounds<Pixels> {
+    let half = gpui::point(size.width / 2.0, size.height / 2.0);
+    let edge = px(8.0);
+    let x = (pointer.x - px(TORN_GRAB.0).min(half.x)).min(visible.right() - half.x - edge).max(visible.left() - half.x + edge);
+    let y = (pointer.y - px(TORN_GRAB.1)).min(visible.bottom() - half.y - edge).max(visible.top());
+    Bounds { origin: gpui::point(x, y), size }
+}
+
+fn torn_place(screen: Point<Pixels>, window: &Window, cx: &App) -> Option<(Bounds<Pixels>, gpui::DisplayId)> {
+    // macOS measures a window's place from its own screen.
+    let own = window.display(cx);
+    let display = if cfg!(target_os = "macos") { own } else { cx.displays().into_iter().find(|display| display.bounds().contains(&screen)).or(own) }?;
+    let visible = display.visible_bounds();
+    let from = window.window_bounds().get_bounds().size;
+    let size = gpui::size(from.width.min(visible.size.width * 0.9), from.height.min(visible.size.height * 0.9));
+    Some((torn_bounds(screen, size, visible), display.id()))
 }
 
 fn tear_off(from: WeakEntity<Workspace>, from_window: AnyWindowHandle, view: Entity<NoteView>, screen: Point<Pixels>, cx: &mut App) {
     let Some(from) = from.upgrade() else { return };
     let Some((to, to_window, at)) = window_under(&from, screen, cx) else {
-        let _ = from_window.update(cx, |_, window, cx| from.update(cx, |from, cx| from.detach_tab(view, window, cx)));
+        let _ = from_window.update(cx, |_, window, cx| from.update(cx, |from, cx| from.detach_tab_at(view, Some(screen), window, cx)));
         return;
     };
     give_tab(from, from_window, to, to_window, at, view, cx);
@@ -544,6 +628,20 @@ mod tests {
         assert_eq!(index_at(60.0, &[50.0, 150.0], false), 1);
         assert_eq!(index_at(200.0, &[50.0, 150.0], false), 2);
         assert_eq!(index_at(200.0, &[150.0, 50.0], true), 0);
+    }
+
+    #[test]
+    fn a_torn_window_opens_under_the_pointer_and_on_the_screen() {
+        let visible = Bounds { origin: gpui::point(px(0.0), px(0.0)), size: gpui::size(px(1920.0), px(1040.0)) };
+        let size = gpui::size(px(1000.0), px(700.0));
+        let at = |x: f32, y: f32| torn_bounds(gpui::point(px(x), px(y)), size, visible);
+        for (x, y) in [(500.0, 100.0), (900.0, 400.0)] {
+            assert_eq!(at(x, y).origin, gpui::point(px(x - TORN_GRAB.0), px(y - TORN_GRAB.1)));
+        }
+        for (x, y) in [(0.0, 0.0), (1919.0, 1039.0), (1919.0, 0.0)] {
+            let bounds = at(x, y);
+            assert!(visible.contains(&bounds.center()) && bounds.top() >= visible.top(), "{bounds:?}");
+        }
     }
 
     #[test]

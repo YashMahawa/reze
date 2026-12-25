@@ -217,8 +217,14 @@ fn laptop_screens_open_maximized() {
 }
 
 pub fn open_window(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate::session::Window, cx: &mut App) {
-    let bounds = window_bounds(cx);
+    open_window_at(notes, folder, restore, None, cx);
+}
+
+/// `open_window` at a place on a screen, for a tab torn off there.
+pub fn open_window_at(notes: Vec<PathBuf>, folder: Option<PathBuf>, restore: crate::session::Window, place: Option<(Bounds<gpui::Pixels>, gpui::DisplayId)>, cx: &mut App) {
+    let bounds = place.map_or_else(|| window_bounds(cx), |(bounds, _)| WindowBounds::Windowed(bounds));
     let options = WindowOptions {
+        display_id: place.map(|(_, display)| display),
         window_bounds: Some(bounds),
         titlebar: Some(TitlebarOptions {
             title: Some("Reze".into()),

@@ -769,6 +769,19 @@ impl Platform for WindowsPlatform {
         gpui::scap_screen_capture::scap_screen_sources(&self.foreground_executor)
     }
 
+    fn window_stack(&self) -> Option<Vec<AnyWindowHandle>> {
+        // Front first, as Windows lists them.
+        let mut handles = Vec::new();
+        let mut next = unsafe { GetTopWindow(None) }.ok();
+        while let Some(hwnd) = next {
+            if self.raw_window_handles.read().iter().any(|known| known.as_raw() == hwnd) {
+                handles.extend(self.window_from_hwnd(hwnd).map(|window| window.handle));
+            }
+            next = unsafe { GetWindow(hwnd, GW_HWNDNEXT) }.ok();
+        }
+        Some(handles)
+    }
+
     fn active_window(&self) -> Option<AnyWindowHandle> {
         let active_window_hwnd = unsafe { GetActiveWindow() };
         self.window_from_hwnd(active_window_hwnd)

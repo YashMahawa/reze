@@ -108,6 +108,7 @@ impl Workspace {
                         let _ = weak.update(cx, |this, cx| {
                             this.dragging = (!this.modal_open()).then(|| drag.view.clone());
                             this.tab_motion.hold(grab);
+                            this.watch_drag(window, cx);
                             cx.notify();
                         });
                         let home = Some(window.window_handle().window_id());

@@ -14,6 +14,8 @@ mod wayland;
 mod x11;
 #[cfg(feature = "wayland")]
 pub use wayland::tab_drag;
+#[cfg(feature = "x11")]
+pub use x11::tab_ghost;
 
 #[cfg(any(feature = "wayland", feature = "x11"))]
 mod xdg_desktop_portal;
