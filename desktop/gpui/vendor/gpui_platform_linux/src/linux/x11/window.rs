@@ -154,21 +154,21 @@ impl EdgeConstraints {
 }
 
 #[derive(Copy, Clone, Debug)]
-struct Visual {
-    id: xproto::Visualid,
+pub(super) struct Visual {
+    pub(super) id: xproto::Visualid,
     colormap: u32,
-    depth: u8,
+    pub(super) depth: u8,
 }
 
-struct VisualSet {
-    inherit: Visual,
-    opaque: Option<Visual>,
-    transparent: Option<Visual>,
-    root: u32,
-    black_pixel: u32,
+pub(super) struct VisualSet {
+    pub(super) inherit: Visual,
+    pub(super) opaque: Option<Visual>,
+    pub(super) transparent: Option<Visual>,
+    pub(super) root: u32,
+    pub(super) black_pixel: u32,
 }
 
-fn find_visuals(xcb: &XCBConnection, screen_index: usize) -> VisualSet {
+pub(super) fn find_visuals(xcb: &XCBConnection, screen_index: usize) -> VisualSet {
     let screen = &xcb.setup().roots[screen_index];
     let mut set = VisualSet {
         inherit: Visual {

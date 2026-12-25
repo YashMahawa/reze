@@ -36,24 +36,33 @@ pub fn pointer_elsewhere() -> bool {
     }
 }
 
-/// Follow the pointer, drawing with `make` the first time.
-pub fn show(make: impl FnOnce() -> Option<Ghost>) {
-    let Some(at) = pointer() else { return };
+/// Whether the main mouse button is still down.
+pub fn held() -> bool {
+    unsafe {
+        let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        GetAsyncKeyState(i32::from(button.0)) < 0
+    }
+}
+
+/// Follow the pointer, drawing with `make` the first time. False when there
+/// is no picture.
+pub fn show(make: impl FnOnce() -> Option<Ghost>) -> bool {
+    let Some(at) = pointer() else { return SHOWN.get().is_some() };
     if let Some((window, grab)) = SHOWN.get() {
         unsafe {
             let _ = SetWindowPos(window, Some(HWND_TOPMOST), at.x - grab.0, at.y - grab.1, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
         }
-        return;
+        return true;
     }
-    let Some(ghost) = make() else { return };
+    let Some(ghost) = make() else { return false };
     if ghost.width <= 0 || ghost.height <= 0 || ghost.pixels.len() != (ghost.width * ghost.height * 4) as usize {
-        return;
+        return false;
     }
     unsafe {
         // Clicks and drops pass through it, and it never takes the focus.
         let style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         let Ok(window) = CreateWindowExW(style, w!("STATIC"), w!(""), WS_POPUP, 0, 0, ghost.width, ghost.height, None, None, Some(get_module_handle().into()), None) else {
-            return;
+            return false;
         };
         let origin = POINT { x: at.x - ghost.grab.0, y: at.y - ghost.grab.1 };
         if paint(window, &ghost, origin) {
@@ -63,6 +72,7 @@ pub fn show(make: impl FnOnce() -> Option<Ghost>) {
             let _ = DestroyWindow(window);
         }
     }
+    SHOWN.get().is_some()
 }
 
 unsafe fn paint(window: HWND, ghost: &Ghost, origin: POINT) -> bool {

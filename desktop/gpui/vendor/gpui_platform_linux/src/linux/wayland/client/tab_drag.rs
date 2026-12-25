@@ -3,7 +3,7 @@
 //! one has a drag icon the compositor draws over everything, and tells each
 //! window of ours that the pointer is over it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::Write as _;
 use std::os::fd::{AsFd, FromRawFd};
 
@@ -43,6 +43,7 @@ pub(super) struct Drag {
     buffer: wl_buffer::WlBuffer,
     events: mpsc::UnboundedSender<Event>,
     over: Option<(wl_data_offer::WlDataOffer, WaylandWindowStatePtr, Point<Pixels>)>,
+    dropped: bool,
 }
 
 /// Names this process: another Reze's windows cannot take the tab.
@@ -52,6 +53,59 @@ fn mime() -> String {
 
 thread_local! {
     static CLIENT: RefCell<Option<WaylandClientStatePtr>> = const { RefCell::new(None) };
+    static CALLED_OFF: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the last drag was called off with Escape, not let go. Wayland
+/// ends both with the same `cancelled`. Some compositors leave the key to us
+/// (Hyprland); others take it (GNOME, KDE) and only show it still held once
+/// the keyboard is ours again, so ask a moment after the end. Sway neither
+/// acts on the key nor passes it on.
+pub fn called_off() -> bool {
+    CALLED_OFF.get()
+}
+
+/// The keys down as a window takes the keyboard: evdev codes, native-endian.
+pub(super) fn keys_held(keys: &[u8]) {
+    const KEY_ESC: u32 = 1;
+    if keys.chunks_exact(4).any(|key| u32::from_ne_bytes([key[0], key[1], key[2], key[3]]) == KEY_ESC) {
+        CALLED_OFF.set(true);
+    }
+}
+
+/// Escape went down or up. True when it ended a drag, and is used up.
+pub(super) fn escape(state: &mut WaylandClientState, pressed: bool) -> bool {
+    CALLED_OFF.set(true);
+    if !pressed || state.tab_drag.as_ref().is_none_or(|drag| drag.dropped) {
+        return false;
+    }
+    end(state, false);
+    true
+}
+
+/// The button came up here, not in the drag: the compositor never began it.
+/// The tab stays where it was.
+pub(super) fn refused(state: &mut WaylandClientState) -> bool {
+    if state.tab_drag.as_ref().is_none_or(|drag| drag.dropped) {
+        return false;
+    }
+    log::warn!("the compositor refused a tab's drag");
+    CALLED_OFF.set(true);
+    end(state, false);
+    true
+}
+
+fn end(state: &mut WaylandClientState, taken: bool) {
+    let Some(drag) = state.tab_drag.take() else { return };
+    if let Some((offer, ..)) = drag.over {
+        offer.destroy();
+    }
+    let _ = drag.events.unbounded_send(Event::End { taken });
+    // Hyprland ends a drag still going on when its icon goes, and tidies up
+    // after it only while the source is there.
+    drag.icon.destroy();
+    drag.source.destroy();
+    drag.buffer.destroy();
 }
 
 pub(super) fn register(client: WaylandClientStatePtr) {
@@ -63,6 +117,9 @@ pub(super) fn register(client: WaylandClientStatePtr) {
 pub fn start(origin: AnyWindowHandle, icon: Icon) -> Option<mpsc::UnboundedReceiver<Event>> {
     let client = CLIENT.with(|slot| slot.borrow().clone())?.try_get_client()?;
     let mut state = client.try_borrow_mut().ok()?;
+    if state.tab_drag.is_some() {
+        return None;
+    }
     let surface = state.windows.values().find(|window| window.handle() == origin)?.surface();
     let manager = state.globals.data_device_manager.clone()?;
     let device = state.data_device.clone()?;
@@ -89,8 +146,9 @@ pub fn start(origin: AnyWindowHandle, icon: Icon) -> Option<mpsc::UnboundedRecei
 
     // The compositor keeps the release, so no button is down for us.
     state.button_pressed = None;
+    CALLED_OFF.set(false);
     let (events, receiver) = mpsc::unbounded();
-    state.tab_drag = Some(Drag { source, icon: shown, buffer, events, over: None });
+    state.tab_drag = Some(Drag { source, icon: shown, buffer, events, over: None, dropped: false });
     Some(receiver)
 }
 
@@ -164,6 +222,7 @@ pub(super) fn leave(state: &mut WaylandClientState) -> bool {
 pub(super) fn drop_here(state: &mut WaylandClientState) -> bool {
     let Some(drag) = state.tab_drag.as_mut() else { return false };
     let Some((offer, window, position)) = drag.over.take() else { return false };
+    drag.dropped = true;
     offer.finish();
     offer.destroy();
     let _ = drag.events.unbounded_send(Event::Drop { window: window.handle(), position });
@@ -175,10 +234,5 @@ pub(super) fn ended(state: &mut WaylandClientState, source: &wl_data_source::WlD
         source.destroy();
         return;
     }
-    if let Some(drag) = state.tab_drag.take() {
-        let _ = drag.events.unbounded_send(Event::End { taken });
-        drag.source.destroy();
-        drag.icon.destroy();
-        drag.buffer.destroy();
-    }
+    end(state, taken);
 }

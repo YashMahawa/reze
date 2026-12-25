@@ -560,6 +560,7 @@ impl X11Connection {
         })));
         // From here on, `Drop` removes whatever was registered if a later step fails.
         connection.register_sources(&handle, background_executor)?;
+        super::tab_ghost::register(connection.0.0.borrow().this.clone());
         let xcb_connection = connection.0.0.borrow().xcb_connection.clone();
         xcb_flush(&xcb_connection);
         Ok(connection)
@@ -2279,6 +2280,17 @@ fn detect_compositor_gpu(
     let metadata = std::fs::metadata(&path).ok()?;
 
     crate::linux::compositor_gpu_hint_from_dev_t(metadata.rdev())
+}
+
+/// Reze: only the selection a compositing manager must own (ICCCM), unlike
+/// `check_compositor_present`, which also takes any window manager for one.
+pub(super) fn has_compositing_manager(xcb: &XCBConnection, screen: usize) -> bool {
+    let name = format!("_NET_WM_CM_S{screen}");
+    let owner = || {
+        let atom = xcb.intern_atom(false, name.as_bytes()).ok()?.reply().ok()?.atom;
+        Some(xcb.get_selection_owner(atom).ok()?.reply().ok()?.owner)
+    };
+    owner().is_some_and(|owner| owner != x11rb::NONE)
 }
 
 fn check_compositor_present(xcb_connection: &XCBConnection, root: xproto::Window) -> bool {

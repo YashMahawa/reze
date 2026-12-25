@@ -2107,7 +2107,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
 
                 this.handle_keyboard_layout_change();
             }
-            wl_keyboard::Event::Enter { surface, .. } => {
+            wl_keyboard::Event::Enter { surface, keys, .. } => {
+                tab_drag::keys_held(&keys);
                 state.keyboard_focused_window = get_window(&mut state, &surface.id());
                 state.enter_token = Some(());
 
@@ -2181,6 +2182,13 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                         serial,
                         focused_surface,
                     );
+                }
+
+                let escape = state.keymap_state.as_ref().is_some_and(|keymap| {
+                    keymap.key_get_one_sym(Keycode::from(key + MIN_KEYCODE)) == xkbcommon::xkb::Keysym::Escape
+                });
+                if escape && tab_drag::escape(&mut state, key_state == wl_keyboard::KeyState::Pressed) {
+                    return;
                 }
 
                 let focused_window = state.keyboard_focused_window.clone();
@@ -2634,6 +2642,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     }
                     wl_pointer::ButtonState::Released => {
                         state.button_pressed = None;
+                        if button == MouseButton::Left && tab_drag::refused(&mut state) {
+                            return;
+                        }
 
                         if let Some(window) = state.mouse_focused_window.clone() {
                             let input = PlatformInput::MouseUp(MouseUpEvent {

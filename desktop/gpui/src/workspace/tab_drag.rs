@@ -10,7 +10,7 @@
 //! there, leaving the window turns the drag into a real drag-and-drop, which
 //! the compositor draws everywhere and reports to each window it crosses.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::Instant;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -42,7 +42,7 @@ impl Render for DraggedTab {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let elsewhere = self.home.is_some_and(|home| home != window.window_handle().window_id());
         div()
-            .when(elsewhere, |d| d.invisible())
+            .when(elsewhere || GHOST.get(), |d| d.invisible())
             .flex()
             .items_center()
             .h(px(44.0))
@@ -67,6 +67,8 @@ struct Arriving {
 }
 
 thread_local! {
+    /// The picture outside the window stands in for the one drawn in it.
+    static GHOST: Cell<bool> = const { Cell::new(false) };
     static ARRIVING: RefCell<Option<Arriving>> = const { RefCell::new(None) };
 }
 
@@ -150,6 +152,11 @@ impl Workspace {
         index_at(if crate::i18n::rtl() { -x } else { x }, &middles, false)
     }
 
+    /// Whether a tab let go at `at` is meant for the strip, give or take.
+    fn by_strip(&self, at: Point<Pixels>) -> bool {
+        at.y <= self.tab_scroll.bounds().bottom() + px(40.0)
+    }
+
     /// The held tab's edges, along the strip, with the pointer at `x`.
     fn held_edges(&self, x: f32, width: f32) -> (f32, f32) {
         let left = x - self.tab_motion.grab;
@@ -195,9 +202,9 @@ impl Workspace {
         let Some(view) = self.dragging.clone() else { return };
         let at = event.event.position;
         // Another window in front of this one takes the drop where they overlap.
-        if (Bounds { origin: Point::default(), size: window.viewport_size() }).contains(&at) && !crate::drag_ghost::elsewhere() {
+        if (Bounds { origin: Point::default(), size: window.viewport_size() }).contains(&at) && !crate::drag_ghost::elsewhere(window) {
             self.end_drag_hints(cx);
-            if at.y <= self.tab_scroll.bounds().bottom() + px(40.0) && !self.modal_open() {
+            if self.by_strip(at) && !self.modal_open() {
                 self.follow_tab(&view, f32::from(at.x), cx);
             }
             return;
@@ -212,7 +219,8 @@ impl Workspace {
             self.drag_across(view, title, ink, fill, window, cx);
             return;
         }
-        crate::drag_ghost::show(&drag.title, drag.ink, drag.fill, drag.grab, window.scale_factor());
+        let shown = crate::drag_ghost::show(&drag.title, drag.ink, drag.fill, drag.grab, window.scale_factor());
+        GHOST.set(shown);
         let screen = window.bounds().origin + at;
         let me = cx.entity();
         let target = window_under(&me, screen, cx).map(|(to, _, at)| {
@@ -255,11 +263,10 @@ impl Workspace {
             return;
         }
         let from_window = window.window_handle();
-        let by_strip = |this: &Self, at: Point<Pixels>| at.y <= this.tab_scroll.bounds().bottom() + px(40.0);
         match event {
             Event::Over { window: over, position } if over == from_window => {
                 hint(&cx.entity(), None, cx);
-                if by_strip(self, position) {
+                if self.by_strip(position) {
                     self.follow_tab(&view, f32::from(position.x), cx);
                 }
             }
@@ -276,7 +283,7 @@ impl Workspace {
                 hint(&cx.entity(), None, cx);
                 cx.notify();
                 if over == from_window {
-                    if by_strip(self, position) {
+                    if self.by_strip(position) {
                         self.follow_tab(&view, f32::from(position.x), cx);
                         self.settle_tab(&view, f32::from(position.x));
                     } else {
@@ -292,15 +299,56 @@ impl Workspace {
                 hint(&cx.entity(), None, cx);
                 cx.notify();
                 if !taken {
-                    self.detach_tab(view, window, cx);
+                    cx.spawn_in(window, async move |this, cx| {
+                        // Time for the keyboard to come back and tell of Escape.
+                        cx.background_executor().timer(Duration::from_millis(200)).await;
+                        if !gpui_platform_linux::tab_drag::called_off() {
+                            let _ = this.update_in(cx, |this, window, cx| this.detach_tab(view, window, cx));
+                        }
+                    })
+                    .detach();
                 }
             }
         }
     }
 
+    /// The held tab goes back to its place.
+    pub(super) fn call_off_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dragging = None;
+        self.end_drag_hints(cx);
+        cx.stop_active_drag(window);
+        cx.notify();
+    }
+
+    /// Call the drag off if its release never comes, as when a lock screen
+    /// or another app takes the pointer: the tab would stay hidden, and its
+    /// picture on the screen.
+    pub(super) fn watch_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.dragging.clone() else { return };
+        cx.spawn_in(window, async move |this, cx| {
+            let mut up = 0;
+            // A release in the queue is dealt with before the second look.
+            while up < 2 {
+                cx.background_executor().timer(Duration::from_millis(150)).await;
+                let held = this.update(cx, |this, _| this.dragging.as_ref() == Some(&view)).unwrap_or(false);
+                match crate::drag_ghost::held() {
+                    Some(down) if held => up = if down { 0 } else { up + 1 },
+                    _ => return,
+                }
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.dragging.as_ref() == Some(&view) {
+                    this.call_off_drag(window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// The drag ended or came home: no ghost, no insertion marks.
     pub(super) fn end_drag_hints(&mut self, cx: &mut Context<Self>) {
         crate::drag_ghost::hide();
+        GHOST.set(false);
         hint(&cx.entity(), None, cx);
     }
 
@@ -339,14 +387,13 @@ impl Workspace {
     pub(super) fn tab_released(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.dragging.take() else { return };
         self.end_drag_hints(cx);
-        let inside = Bounds { origin: Point::default(), size: window.viewport_size() }.contains(&at) && !crate::drag_ghost::elsewhere();
-        let strip = self.tab_scroll.bounds();
-        let home = inside && at.y <= strip.bottom() + px(40.0);
+        let inside = Bounds { origin: Point::default(), size: window.viewport_size() }.contains(&at) && !crate::drag_ghost::elsewhere(window);
+        let home = inside && self.by_strip(at);
         if std::env::var_os("REZE_DEBUG_TABS").is_some() {
             eprintln!("reze: tab released at {at:?}, inside {inside}, by the strip {home}, {} tabs", self.tabs.len());
         }
         cx.notify();
-        if home || !self.movable(&view) {
+        if home || !self.movable(&view) || (inside && self.tabs.len() < 2) {
             self.settle_tab(&view, f32::from(at.x));
             return;
         }
@@ -376,15 +423,16 @@ impl Workspace {
     }
 
     /// `detach_tab`, the new window opening under the pointer at `screen`,
-    /// where the platform lets a window choose its place.
+    /// where the platform lets a window choose its place. A window's only tab
+    /// goes there too, and its old window closes: as good as moving it.
     fn detach_tab_at(&mut self, view: Entity<NoteView>, screen: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.len() < 2 || !self.movable(&view) {
+        let place = screen.filter(|_| cx.compositor_name() != "Wayland").and_then(|screen| torn_place(screen, window, cx));
+        if (self.tabs.len() < 2 && place.is_none()) || !self.movable(&view) {
             return;
         }
         let from_window = window.window_handle();
         let from = cx.entity().downgrade();
         let folder = self.root.clone();
-        let place = screen.filter(|_| cx.compositor_name() != "Wayland").and_then(|screen| torn_place(screen, window, cx));
         cx.spawn(async move |_, cx| {
             let placement = cx.background_executor().spawn(async { placement::at_pointer() }).await;
             cx.update(|cx| {
@@ -475,8 +523,10 @@ fn hint(from: &Entity<Workspace>, target: Option<(Entity<Workspace>, usize)>, cx
     }
 }
 
-/// The window under a release at `screen`, other than `from`, and the
-/// pointer's place in it.
+/// The window whose strip a release at `screen` is meant for, other than
+/// `from`, and the pointer's place in it. As Chrome, let go over the rest of
+/// a window the tab gets a window of its own. Wayland, where that one could
+/// not open under the pointer, takes it anywhere in the window (`drag_event`).
 fn window_under(from: &Entity<Workspace>, screen: Point<Pixels>, cx: &mut App) -> Option<(Entity<Workspace>, AnyWindowHandle, Point<Pixels>)> {
     let wayland = cx.compositor_name() == "Wayland";
     let mut others: Vec<_> = crate::agents::workspaces()
@@ -488,7 +538,8 @@ fn window_under(from: &Entity<Workspace>, screen: Point<Pixels>, cx: &mut App) -
     if let Some(stack) = cx.window_stack() {
         others.sort_by_key(|(_, handle)| stack.iter().position(|known| known == handle).unwrap_or(usize::MAX));
     }
-    others.into_iter().find_map(|(workspace, handle)| {
+    // Only the frontmost counts, not what it covers.
+    let found = others.into_iter().find_map(|(workspace, handle)| {
         let at = handle
             .update(cx, |_, window, _| {
                 if wayland {
@@ -500,7 +551,8 @@ fn window_under(from: &Entity<Workspace>, screen: Point<Pixels>, cx: &mut App) -
             })
             .ok()??;
         Some((workspace, handle, at))
-    })
+    });
+    found.filter(|(workspace, _, at)| wayland || workspace.read(cx).by_strip(*at))
 }
 
 /// Where in a torn-off window the pointer has its tab.

@@ -2,6 +2,7 @@ mod client;
 mod clipboard;
 mod display;
 mod event;
+pub mod tab_ghost;
 mod window;
 mod xim_handler;
 

@@ -2,7 +2,8 @@
 //! drag only inside the window that began it, so over another window it
 //! seemed to slide underneath. On macOS a small panel above every window
 //! follows the pointer instead, and on Windows a layered window. On Wayland
-//! the same pill is the icon of a real drag-and-drop (`icon`). X11 has none.
+//! the same pill is the icon of a real drag-and-drop (`icon`), and on X11 an
+//! unmanaged window as on the others.
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -58,15 +59,20 @@ mod mac {
 
     /// Whether the pointer is over something other than the window dragged
     /// from, which is the one in use.
-    pub fn elsewhere() -> bool {
+    pub fn elsewhere(_: &gpui::Window) -> bool {
         let Some(mtm) = MainThreadMarker::new() else { return false };
         let Some(mine) = NSApplication::sharedApplication(mtm).keyWindow() else { return false };
         // The panel lets the mouse through, so it is never the one found.
         NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(NSEvent::mouseLocation(), 0, mtm) != mine.windowNumber()
     }
 
-    pub fn show(title: &str, ink: gpui::Hsla, fill: gpui::Hsla, _grab: f32, _scale: f32) {
-        let Some(mtm) = MainThreadMarker::new() else { return };
+    /// Whether the left button is still down.
+    pub fn held() -> Option<bool> {
+        Some(NSEvent::pressedMouseButtons() & 1 == 1)
+    }
+
+    pub fn show(title: &str, ink: gpui::Hsla, fill: gpui::Hsla, _grab: f32, _scale: f32) -> bool {
+        let Some(mtm) = MainThreadMarker::new() else { return false };
         PANEL.with(|slot| {
             let mut slot = slot.borrow_mut();
             let panel = slot.get_or_insert_with(|| make(title, ink, fill, mtm));
@@ -74,6 +80,7 @@ mod mac {
             panel.setFrameOrigin(NSPoint::new(at.x - WIDTH / 2.0, at.y - HEIGHT / 2.0));
             panel.orderFrontRegardless();
         });
+        true
     }
 
     pub fn hide() {
@@ -84,37 +91,51 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{elsewhere, hide, show};
+pub use mac::{elsewhere, held, hide, show};
 
 #[cfg(windows)]
-pub fn show(title: &str, ink: gpui::Hsla, fill: gpui::Hsla, grab: f32, scale: f32) {
+pub fn show(title: &str, ink: gpui::Hsla, fill: gpui::Hsla, grab: f32, scale: f32) -> bool {
     gpui_platform_windows::tab_ghost::show(|| {
         let icon = icon(title, ink, fill, scale)?;
         let (width, height) = (icon.width as i32, icon.height as i32);
         let held = (grab * scale) as i32;
         Some(gpui_platform_windows::tab_ghost::Ghost { width, height, grab: (held.clamp(0, width), height / 2), pixels: icon.pixels })
-    });
+    })
 }
 
 /// Whether the pointer is over something other than the window dragged from.
 #[cfg(windows)]
-pub fn elsewhere() -> bool {
+pub fn elsewhere(_: &gpui::Window) -> bool {
     gpui_platform_windows::tab_ghost::pointer_elsewhere()
+}
+
+#[cfg(windows)]
+pub fn held() -> Option<bool> {
+    Some(gpui_platform_windows::tab_ghost::held())
 }
 
 #[cfg(windows)]
 pub use gpui_platform_windows::tab_ghost::hide;
 
 #[cfg(target_os = "linux")]
-pub fn show(_: &str, _: gpui::Hsla, _: gpui::Hsla, _: f32, _: f32) {}
-
-#[cfg(target_os = "linux")]
-pub fn elsewhere() -> bool {
-    false
+pub fn show(title: &str, ink: gpui::Hsla, fill: gpui::Hsla, grab: f32, scale: f32) -> bool {
+    gpui_platform_linux::tab_ghost::show(|| {
+        let (width, height, pixels) = icon_at(title, ink, fill, scale.clamp(1.0, 4.0))?;
+        let grab = (((grab * scale) as i32).clamp(0, width as i32), height as i32 / 2);
+        Some(gpui_platform_linux::tab_ghost::Ghost { width, height, grab, pixels })
+    })
 }
 
+/// Whether another window lies between the pointer and this one. Always
+/// false on Wayland, which does not tell.
 #[cfg(target_os = "linux")]
-pub fn hide() {}
+pub fn elsewhere(window: &gpui::Window) -> bool {
+    gpui_platform_linux::tab_ghost::pointer_elsewhere(window.window_handle())
+}
+
+/// Whether the left button is still down; Wayland does not tell.
+#[cfg(target_os = "linux")]
+pub use gpui_platform_linux::tab_ghost::{held, hide};
 
 #[cfg(windows)]
 struct Icon {
