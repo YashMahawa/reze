@@ -31,28 +31,22 @@ set -eu
 
 REPO="YashMahawa/reze"
 RELEASES="https://github.com/$REPO/releases"
-# SUPERMD_TEST_PAGES / SUPERMD_TEST_REPO_KEY let CI install from a local
+# REZE_TEST_PAGES / REZE_TEST_REPO_KEY let CI install from a local
 # copy of the repositories (file://…) signed with a throwaway key.
-PAGES="${SUPERMD_TEST_PAGES:-https://yashmahawa.github.io/reze}"
+PAGES="${REZE_TEST_PAGES:-https://yashmahawa.github.io/reze}"
 APT_URL="$PAGES/apt"
 ARCH_URL="$PAGES/arch"
 RPM_URL="$PAGES/rpm/fedora/x86_64"
 # Fingerprint of the GPG key that signs the apt, pacman and dnf repositories.
-REPO_KEY="${SUPERMD_TEST_REPO_KEY:-7F2F4DE0749FCB6CF258F571E10363086D934BF4}"
+REPO_KEY="${REZE_TEST_REPO_KEY:-7F2F4DE0749FCB6CF258F571E10363086D934BF4}"
 PACMAN_CONF=/etc/pacman.conf
 YUM_REPO=/etc/yum.repos.d/reze.repo
 # The checked repository key, kept locally so dnf never fetches it again.
 RPM_KEY=/etc/pki/rpm-gpg/RPM-GPG-KEY-reze
 APP_ID="dev.agichaos.Reze"
-# Before the rename to Reze: the old repository files and package, and the
-# per-user install's names, are cleaned up or migrated when found.
-OLD_YUM_REPO=/etc/yum.repos.d/super-md.repo
-OLD_APT_SOURCES=/etc/apt/sources.list.d/super-md.sources
-OLD_APT_KEYRING=/usr/share/keyrings/super-md-archive-keyring.gpg
-OLD_APP_ID="dev.supermd.SuperMD"
 # Ed25519 release key (DER, base64): verifies SHA256SUMS-linux.sig.
-# SUPERMD_TEST_RELEASE_KEY lets CI test with a throwaway key and --from.
-UPDATE_KEY="${SUPERMD_TEST_RELEASE_KEY:-MCowBQYDK2VwAyEAn4frX4LdcGGQSjIpP+IJx2Xg0laH3xsrY9a502/dlTw=}"
+# REZE_TEST_RELEASE_KEY lets CI test with a throwaway key and --from.
+UPDATE_KEY="${REZE_TEST_RELEASE_KEY:-MCowBQYDK2VwAyEAn4frX4LdcGGQSjIpP+IJx2Xg0laH3xsrY9a502/dlTw=}"
 
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -60,17 +54,13 @@ BIN="$HOME/.local/bin"
 LIB="$HOME/.local/lib/reze"
 STATE="$DATA/reze/installer"
 APPIMAGE="$LIB/Reze.AppImage"
-OLD_LIB="$HOME/.local/lib/super-md"
-OLD_APPIMAGE="$OLD_LIB/Super-MD.AppImage"
 # .reze/.smd types this installer (or the AppImage) made Reze the default for.
 CLAIMED="$DATA/reze/desktop-claimed"
-# The line under the shebang of the launcher this installer writes (Super MD
-# installers wrote OLD_MARKER).
+# The line under the shebang of the launcher this installer writes.
 MARKER="# Installed by the Reze installer"
-OLD_MARKER="# Installed by the Super MD installer"
 # A system package (deb, rpm, pacman) installs these. Tests point
-# SUPERMD_TEST_SYSTEM_ROOT at a stand-in folder.
-SYSTEM_ROOT="${SUPERMD_TEST_SYSTEM_ROOT-}"
+# REZE_TEST_SYSTEM_ROOT at a stand-in folder.
+SYSTEM_ROOT="${REZE_TEST_SYSTEM_ROOT-}"
 
 method="" assume_yes=0 from="" action="install" purge=0 version=""
 
@@ -78,33 +68,6 @@ say() { printf '\033[1m==>\033[0m %s\n' "$*" >&2; }
 note() { printf '    %s\n' "$*" >&2; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
-
-# Super MD became Reze: ~/.config/super-md, ~/.local/share/super-md and
-# ~/.cache/super-md move to …/reze, and the old name stays as a link to the
-# new folder (the app does the same on its first start). When both exist,
-# what the new folder lacks is moved over; nothing is deleted.
-migrate_dir() { # BASE
-    old="$1/super-md" new="$1/reze"
-    [ ! -L "$old" ] || return 0
-    if [ -d "$old" ]; then
-        if [ ! -e "$new" ]; then
-            mv "$old" "$new" 2>/dev/null || return 0
-        else
-            for entry in "$old"/* "$old"/.[!.]*; do
-                [ -e "$entry" ] || [ -L "$entry" ] || continue
-                [ -e "$new/${entry##*/}" ] || [ -L "$new/${entry##*/}" ] || mv "$entry" "$new/" 2>/dev/null || true
-            done
-            rmdir "$old" 2>/dev/null ||
-                mv "$old" "$new/super-md-leftovers-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || return 0
-        fi
-    elif [ -e "$old" ]; then
-        return 0
-    fi
-    mkdir -p "$new" 2>/dev/null && ln -s reze "$old" 2>/dev/null || true
-}
-for base in "$CONFIG" "$DATA" "${XDG_CACHE_HOME:-$HOME/.cache}"; do
-    [ -d "$base" ] && migrate_dir "$base"
-done
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -190,7 +153,7 @@ version_ge() { # A B: is dotted version A at least B?
 }
 
 system_glibc_version() {
-    if [ -n "${SUPERMD_TEST_GLIBC_VERSION+set}" ]; then printf '%s\n' "$SUPERMD_TEST_GLIBC_VERSION"; return 0; fi
+    if [ -n "${REZE_TEST_GLIBC_VERSION+set}" ]; then printf '%s\n' "$REZE_TEST_GLIBC_VERSION"; return 0; fi
     getconf GNU_LIBC_VERSION 2>/dev/null | sed -n 's/^glibc \([0-9][0-9.]*\).*/\1/p'
 }
 
@@ -225,19 +188,15 @@ install_apt() {
     say "Adding the Reze apt repository"
     GNUPGHOME="$tmp" gpg --batch --yes --dearmor -o "$tmp/keyring.gpg" "$tmp/reze.asc" || return 1
     as_root install -Dm644 "$tmp/keyring.gpg" /usr/share/keyrings/reze-archive-keyring.gpg
-    # Reze's repository entry replaces Super MD's.
-    as_root rm -f "$OLD_APT_SOURCES" "$OLD_APT_KEYRING"
     printf 'Types: deb\nURIs: %s\nSuites: stable\nComponents: main\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/reze-archive-keyring.gpg\n' \
         "$APT_URL" | as_root tee /etc/apt/sources.list.d/reze.sources >/dev/null
     as_root apt-get update -o Dir::Etc::sourcelist=sources.list.d/reze.sources \
         -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 >/dev/null
-    # reze replaces the super-md package, which apt removes.
     as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y reze </dev/null || { remove_apt_repo; return 1; }
 }
 
 remove_apt_repo() {
-    as_root rm -f /etc/apt/sources.list.d/reze.sources /usr/share/keyrings/reze-archive-keyring.gpg \
-        "$OLD_APT_SOURCES" "$OLD_APT_KEYRING"
+    as_root rm -f /etc/apt/sources.list.d/reze.sources /usr/share/keyrings/reze-archive-keyring.gpg
 }
 
 install_pacman() {
@@ -249,17 +208,14 @@ install_pacman() {
     as_root pacman-key --lsign-key "$REPO_KEY" >/dev/null 2>&1 ||
         { as_root pacman-key --init >/dev/null 2>&1 && as_root pacman-key --lsign-key "$REPO_KEY" >/dev/null 2>&1; } ||
         { remove_pacman_repo; return 1; }
-    # Reze's [reze] section replaces Super MD's [super-md].
-    remove_pacman_section super-md
     if ! grep -qx '\[reze\]' "$PACMAN_CONF"; then
         printf '\n# Reze (added by install.sh; removed by install.sh --uninstall)\n[reze]\nSigLevel = Required\nServer = %s/$arch\n' \
             "$ARCH_URL" | as_root tee -a "$PACMAN_CONF" >/dev/null
     fi
-    # reze replaces the super-md package.
     as_root pacman -Sy --needed --noconfirm reze </dev/null || { remove_pacman_repo; return 1; }
 }
 
-remove_pacman_section() { # NAME (reze, or super-md from before the rename)
+remove_pacman_section() { # NAME
     if [ -f "$PACMAN_CONF" ] && grep -qx "\\[$1\\]" "$PACMAN_CONF"; then
         workdir
         # Drop the section, its comment and the blank line before it.
@@ -267,7 +223,7 @@ remove_pacman_section() { # NAME (reze, or super-md from before the rename)
              $0 == ENVIRON["SECTION"] { skip = 1; blank = 0; next }
              /^\[/ || /^$/ { skip = 0 }
              skip { next }
-             /^# (Reze|Super MD) \(added by install\.sh/ { blank = 0; next }
+             /^# Reze \(added by install\.sh/ { blank = 0; next }
              /^$/ { flush(); blank = 1; next }
              { flush(); print }
              END { flush() }' "$PACMAN_CONF" > "$tmp/pacman.conf"
@@ -277,7 +233,6 @@ remove_pacman_section() { # NAME (reze, or super-md from before the rename)
 
 remove_pacman_repo() {
     remove_pacman_section reze
-    remove_pacman_section super-md
     if have pacman-key && as_root pacman-key --list-keys "$REPO_KEY" >/dev/null 2>&1; then
         as_root pacman-key --delete "$REPO_KEY" >/dev/null 2>&1 || true
     fi
@@ -287,19 +242,16 @@ install_dnf() {
     exists "$RPM_URL/repodata/repomd.xml" || return 1
     fetch_repo_key || return 1
     say "Adding the Reze dnf repository"
-    # Reze's repository file replaces Super MD's.
-    as_root rm -f "$OLD_YUM_REPO"
     # The checked key, from a local file: a gpgkey URL is fetched again by
     # dnf at install time, without the fingerprint check.
     as_root install -Dm644 "$tmp/reze.asc" "$RPM_KEY"
     printf '[reze]\nname=Reze\nbaseurl=%s\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file://%s\nmetadata_expire=6h\n' \
         "$RPM_URL" "$RPM_KEY" | as_root tee "$YUM_REPO" >/dev/null
-    # reze obsoletes the super-md package, which dnf replaces.
     as_root dnf -y install reze </dev/null || { remove_dnf_repo; return 1; }
 }
 
 remove_dnf_repo() {
-    as_root rm -f "$YUM_REPO" "$OLD_YUM_REPO" "$RPM_KEY"
+    as_root rm -f "$YUM_REPO" "$RPM_KEY"
     have rpm || return 0
     # rpm 6 keeps keys by fingerprint; older rpm as gpg-pubkey-<short id> packages.
     as_root rpmkeys --delete "$REPO_KEY" >/dev/null 2>&1 ||
@@ -360,9 +312,6 @@ install_appimage() {
     fetch "$base/SHA256SUMS-linux.sig" "$tmp/SHA256SUMS-linux.sig"
     verify_signature "$tmp/SHA256SUMS-linux" "$tmp/SHA256SUMS-linux.sig"
     name=$(sed -n 's/^[0-9a-f]\{64\}  \(Reze-[0-9][0-9A-Za-z.+~-]*-x86_64\.AppImage\)$/\1/p' "$tmp/SHA256SUMS-linux" | head -n1)
-    # Releases from before the rename to Reze.
-    [ -n "$name" ] ||
-        name=$(sed -n 's/^[0-9a-f]\{64\}  \(Super-MD-[0-9][0-9A-Za-z.+~-]*-x86_64\.AppImage\)$/\1/p' "$tmp/SHA256SUMS-linux" | head -n1)
     [ -n "$name" ] || die "the release has no AppImage"
     expected=$(grep "  $name\$" "$tmp/SHA256SUMS-linux" | cut -d' ' -f1)
     fetch "$base/$name" "$tmp/$name"
@@ -378,8 +327,7 @@ install_appimage() {
         note "FUSE is missing, so the AppImage runs by unpacking itself each time (slower)."
         note "Install fuse3 (or libfuse2) to start it faster."
     fi
-    # Never write through a link or over someone else's reze command. The
-    # super-md command (Reze's former name) is kept when it was ours.
+    # Never write through a link or over someone else's reze command.
     if { [ -e "$BIN/reze" ] || [ -L "$BIN/reze" ]; } && ! ours "$BIN/reze"; then
         backup "$BIN/reze"
         note "Moved the existing $BIN/reze (not written by this installer) to $backup_dir."
@@ -394,10 +342,6 @@ exec "$run" "\$@"
 EOF
     chmod 755 "$tmp/launcher"
     put "$tmp/launcher" "$BIN/reze"
-    if ours "$BIN/super-md"; then put "$tmp/launcher" "$BIN/super-md"; fi
-    # The AppImage from before the rename is replaced by this one.
-    rm -f "$OLD_APPIMAGE" "$OLD_APPIMAGE.previous"
-    rmdir "$OLD_LIB" 2>/dev/null || true
     integrate_desktop
     echo appimage > "$STATE/method"
 }
@@ -409,27 +353,16 @@ integrate_desktop() {
         die "could not read the desktop files from the AppImage"
     share="$tmp/squashfs-root/usr/share"
     mkdir -p "$DATA/applications" "$DATA/mime/packages"
-    # X-SuperMD-Source tells the AppImage (which refreshes this entry on
+    # X-Reze-Source tells the AppImage (which refreshes this entry on
     # its first start and after each update) to keep the wrapper as Exec.
     EXEC_LINE="Exec=$(desktop_quote "$BIN/reze") %F" TRY_LINE="TryExec=$BIN/reze" \
-    SOURCE_LINE="X-SuperMD-Source=$(readlink -f "$APPIMAGE")" \
+    SOURCE_LINE="X-Reze-Source=$(readlink -f "$APPIMAGE")" \
         awk '/^Exec=/ { print ENVIRON["EXEC_LINE"]; next }
              /^TryExec=/ { print ENVIRON["TRY_LINE"]; next }
-             /^X-SuperMD-Source=/ { next }
+             /^X-Reze-Source=/ { next }
              { print }
              END { print ENVIRON["SOURCE_LINE"] }' "$share/applications/$APP_ID.desktop" > "$tmp/$APP_ID.desktop"
     put "$tmp/$APP_ID.desktop" "$DATA/applications/$APP_ID.desktop"
-    # Super MD's entry stays as a hidden alias for launchers pinned to it.
-    if [ -f "$share/applications/$OLD_APP_ID.desktop" ]; then
-        EXEC_LINE="Exec=$(desktop_quote "$BIN/reze") %F" TRY_LINE="TryExec=$BIN/reze" \
-        SOURCE_LINE="X-SuperMD-Source=$(readlink -f "$APPIMAGE")" \
-            awk '/^Exec=/ { print ENVIRON["EXEC_LINE"]; next }
-                 /^TryExec=/ { print ENVIRON["TRY_LINE"]; next }
-                 { print }
-                 END { print ENVIRON["SOURCE_LINE"] }' "$share/applications/$OLD_APP_ID.desktop" > "$tmp/$OLD_APP_ID.desktop"
-        put "$tmp/$OLD_APP_ID.desktop" "$DATA/applications/$OLD_APP_ID.desktop"
-    fi
-    rm -f "$DATA/mime/packages/$OLD_APP_ID.xml" "$DATA"/icons/hicolor/*/apps/$OLD_APP_ID.*
     put "$share/mime/packages/$APP_ID.xml" "$DATA/mime/packages/$APP_ID.xml"
     for icon in "$share"/icons/hicolor/*/apps/$APP_ID.* "$share"/icons/hicolor/*/apps/$APP_ID-symbolic.svg; do
         [ -f "$icon" ] || continue
@@ -457,7 +390,7 @@ put() { # SRC DEST
 }
 
 # The launcher this installer wrote: a plain file with its marker line.
-ours() { [ -f "$1" ] && [ ! -L "$1" ] && grep -q -e "^$MARKER" -e "^$OLD_MARKER" "$1" 2>/dev/null; }
+ours() { [ -f "$1" ] && [ ! -L "$1" ] && grep -q -e "^$MARKER" "$1" 2>/dev/null; }
 
 # Move PATH (a link is moved as the link) into this run's backup folder,
 # keeping its place under $HOME.
@@ -471,19 +404,15 @@ backup() { # PATH
 }
 
 system_installed() {
-    [ -f "$SYSTEM_ROOT/usr/share/applications/$APP_ID.desktop" ] || [ -f "$SYSTEM_ROOT/usr/lib/reze/install-kind" ] ||
-        [ -f "$SYSTEM_ROOT/usr/share/applications/$OLD_APP_ID.desktop" ] || [ -f "$SYSTEM_ROOT/usr/lib/super-md/install-kind" ]
+    [ -f "$SYSTEM_ROOT/usr/share/applications/$APP_ID.desktop" ] || [ -f "$SYSTEM_ROOT/usr/lib/reze/install-kind" ]
 }
 
 # What an AppImage install (this installer's or the AppImage's own) put in
-# ~/.local, under Reze's names and Super MD's. Any reze or super-md command
-# there shadows the package's too.
+# ~/.local. A reze command there shadows the package's too.
 user_install_files() {
-    for file in "$BIN/reze" "$BIN/super-md" "$APPIMAGE" "$APPIMAGE.previous" "$OLD_APPIMAGE" "$OLD_APPIMAGE.previous" \
-        "$DATA/applications/$APP_ID.desktop" "$DATA/applications/$OLD_APP_ID.desktop" \
-        "$DATA/mime/packages/$APP_ID.xml" "$DATA/mime/packages/$OLD_APP_ID.xml" \
-        "$DATA"/icons/hicolor/*/apps/$APP_ID.* "$DATA"/icons/hicolor/*/apps/$APP_ID-symbolic.svg \
-        "$DATA"/icons/hicolor/*/apps/$OLD_APP_ID.*; do
+    for file in "$BIN/reze" "$APPIMAGE" "$APPIMAGE.previous" \
+        "$DATA/applications/$APP_ID.desktop" "$DATA/mime/packages/$APP_ID.xml" \
+        "$DATA"/icons/hicolor/*/apps/$APP_ID.* "$DATA"/icons/hicolor/*/apps/$APP_ID-symbolic.svg; do
         if [ -e "$file" ] || [ -L "$file" ]; then printf '%s\n' "$file"; fi
     done
 }
@@ -497,7 +426,7 @@ migrate_user_install() {
     for file in $files; do backup "$file"; done
     IFS=$old_ifs
     rm -f "$DATA/reze/desktop-integration"
-    rmdir "$LIB" "$OLD_LIB" 2>/dev/null || true
+    rmdir "$LIB" 2>/dev/null || true
     refresh_caches
     note "Moved the earlier user install (AppImage, launcher, menu entry) to $backup_dir so the system package runs."
 }
@@ -519,7 +448,7 @@ pin_markdown_default() {
     have xdg-mime || return 0
     current=$(xdg-mime query default text/markdown 2>/dev/null || true)
     case "$current" in
-        ""|"$APP_ID.desktop"|"$OLD_APP_ID.desktop") ;;
+        ""|"$APP_ID.desktop") ;;
         *) xdg-mime default "$current" text/markdown 2>/dev/null && echo "$current" > "$STATE/markdown-default" || true ;;
     esac
 }
@@ -583,32 +512,32 @@ do_install() {
 # Remove the package (deb, rpm, pacman, AUR) and Reze's repository.
 remove_packages() { # METHOD (the installer's record; may be empty)
     # Repositories are removed even when this HOME has no record of them.
-    if [ "$1" = apt ] || [ -f /etc/apt/sources.list.d/reze.sources ] || [ -f "$OLD_APT_SOURCES" ] ||
+    if [ "$1" = apt ] || [ -f /etc/apt/sources.list.d/reze.sources ] ||
         { have dpkg && dpkg -s reze >/dev/null 2>&1; }; then
         say "Removing the package and the Reze apt repository"
-        for package in reze super-md; do
+        for package in reze; do
             if dpkg -s "$package" >/dev/null 2>&1; then as_root env DEBIAN_FRONTEND=noninteractive apt-get remove -y "$package" </dev/null || true; fi
         done
         remove_apt_repo || true
     fi
-    if [ "$1" = pacman ] || grep -qx -e '\[reze\]' -e '\[super-md\]' "$PACMAN_CONF" 2>/dev/null; then
+    if [ "$1" = pacman ] || grep -qx -e '\[reze\]' "$PACMAN_CONF" 2>/dev/null; then
         say "Removing the package and the Reze pacman repository"
-        for package in reze super-md; do
+        for package in reze; do
             if pacman -Q "$package" >/dev/null 2>&1; then as_root pacman -Rns --noconfirm "$package" </dev/null || true; fi
         done
         remove_pacman_repo || true
     fi
-    if [ "$1" = dnf ] || [ -f "$YUM_REPO" ] || [ -f "$OLD_YUM_REPO" ] ||
+    if [ "$1" = dnf ] || [ -f "$YUM_REPO" ] ||
         { have dnf && have rpm && rpm -q reze >/dev/null 2>&1; }; then
         say "Removing the package and the Reze dnf repository"
-        for package in reze super-md; do
+        for package in reze; do
             if rpm -q "$package" >/dev/null 2>&1; then as_root dnf -y remove "$package" </dev/null || true; fi
         done
         remove_dnf_repo || true
     fi
     if [ "$1" = aur ]; then
         say "Removing the package"
-        for package in reze-bin super-md-bin; do
+        for package in reze-bin; do
             if pacman -Q "$package" >/dev/null 2>&1; then as_root pacman -R --noconfirm "$package" </dev/null || true; fi
         done
     fi
@@ -618,25 +547,19 @@ do_uninstall() {
     method=$(cat "$STATE/method" 2>/dev/null || echo "")
     remove_packages "$method"
     say "Removing the app files"
-    for command in "$BIN/reze" "$BIN/super-md"; do
+    for command in "$BIN/reze"; do
         if ours "$command"; then rm -f "$command"
         elif [ -e "$command" ] || [ -L "$command" ]; then note "Left $command alone: this installer did not write it."
         fi
     done
-    rm -f "$APPIMAGE" "$APPIMAGE.previous" "$OLD_APPIMAGE" "$OLD_APPIMAGE.previous" \
-        "$DATA/applications/$APP_ID.desktop" "$DATA/mime/packages/$APP_ID.xml" "$DATA/reze/desktop-integration" \
-        "$DATA/mime/packages/$OLD_APP_ID.xml"
-    if grep -q '^X-SuperMD-Source=' "$DATA/applications/$OLD_APP_ID.desktop" 2>/dev/null; then
-        rm -f "$DATA/applications/$OLD_APP_ID.desktop"
-    fi
-    rm -f "$DATA"/icons/hicolor/*/apps/$APP_ID.* "$DATA"/icons/hicolor/*/apps/$APP_ID-symbolic.svg \
-        "$DATA"/icons/hicolor/*/apps/$OLD_APP_ID.*
-    rmdir "$LIB" "$OLD_LIB" 2>/dev/null || true
+    rm -f "$APPIMAGE" "$APPIMAGE.previous" \
+        "$DATA/applications/$APP_ID.desktop" "$DATA/mime/packages/$APP_ID.xml" "$DATA/reze/desktop-integration"
+    rm -f "$DATA"/icons/hicolor/*/apps/$APP_ID.* "$DATA"/icons/hicolor/*/apps/$APP_ID-symbolic.svg
+    rmdir "$LIB" 2>/dev/null || true
     # Forget Reze as the .reze/.smd default only where it was set by us.
     if [ -f "$CLAIMED" ] && [ -f "$CONFIG/mimeapps.list" ]; then
         while read -r type; do
-            sed -i -e "/^$(printf '%s' "$type" | sed 's|[/.]|\\&|g')=$APP_ID\.desktop;\{0,1\}\$/d" \
-                -e "/^$(printf '%s' "$type" | sed 's|[/.]|\\&|g')=$OLD_APP_ID\.desktop;\{0,1\}\$/d" "$CONFIG/mimeapps.list"
+            sed -i -e "/^$(printf '%s' "$type" | sed 's|[/.]|\\&|g')=$APP_ID\.desktop;\{0,1\}\$/d" "$CONFIG/mimeapps.list"
         done < "$CLAIMED"
     fi
     rm -f "$CLAIMED"

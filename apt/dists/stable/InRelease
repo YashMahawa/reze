@@ -7,15 +7,15 @@ Suite: stable
 Codename: stable
 Architectures: amd64
 Components: main
-Description: Reze — beautiful, fast native Markdown notes (formerly Super MD)
-Date: Thu, 24 Dec 2026 02:06:01 GMT
+Description: Reze — beautiful, fast native Markdown notes
+Date: Fri, 25 Dec 2026 13:36:02 GMT
 SHA256:
- 461b4922bb70ce748059744a49c71dc7939b4981e3aad0b6aac786f510874f2e       3601 main/binary-amd64/Packages
- f4201ce8df5ef1d1f3769cf1703744e4729d3244d62e6b1dfc58406bfd2f07ff       1179 main/binary-amd64/Packages.gz
+ 500de88253ec292f944a596b55c2bd86edc05bd8686cd27f9f324a86da443c98       2885 main/binary-amd64/Packages
+ c5cc98b87fabef7872b3e373e92488689dd1182459356bd8c5293d0c380644ad        887 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQR/L03gdJ/LbPJY9XHhA2MIbZNL9AUCayx+CQAKCRDhA2MIbZNL
-9N/RAQDoE2ka8RJ2S7B4tvuO229SgrvjxGb3NwWT1DUjjlpVxAEAplnZvIdHiMNI
-ux7yv+O8ugJ8dGLaUc2j6oUICXwrlAg=
-=traW
+iHUEARYKAB0WIQR/L03gdJ/LbPJY9XHhA2MIbZNL9AUCay5xQgAKCRDhA2MIbZNL
+9FaCAP9lv6PWuhdOMos35QAGS2KAaTIh0AJDQn1jHRcGnLgQ+QEAnzoJq43CAU/3
+s6kmnCrVkpcVnWXPfWapkunvcVcNXAQ=
+=o8l+
 -----END PGP SIGNATURE-----
