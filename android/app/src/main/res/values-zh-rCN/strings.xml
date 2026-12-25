@@ -251,7 +251,6 @@
     <string name="linked_external_file">链接的外部文件</string>
     <string name="remove_item">移除 %1$s</string>
     <string name="import_theme">导入主题…</string>
-    <string name="export_template">导出模板…</string>
     <string name="export_theme">导出主题…</string>
     <string name="share_theme">分享主题…</string>
     <string name="share_theme_chooser">分享主题</string>
@@ -564,4 +563,7 @@
     <string name="tool_quote">引用</string>
     <string name="show_keyboard">显示键盘</string>
     <string name="tool_image">插入图片或文件…</string>
+    <string name="copy_source">复制源代码</string>
+    <string name="source_copied">已复制源代码。</string>
+    <string name="formula">公式</string>
 </resources>

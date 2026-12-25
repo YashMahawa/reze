@@ -981,7 +981,7 @@ internal class NativeLiveEditor(
     private fun toggleFold(firstLine: Int) {
         val content = text ?: return
         reindex()
-        foldAt(firstLine)?.let { content.removeSpan(it); invalidate(); return }
+        foldAt(firstLine)?.let { content.removeSpan(it); redrawText(); return }
         val last = foldRegions[firstLine] ?: return
         val from = lineStarts.getOrNull(firstLine + 1) ?: return
         val to = lineEnd(last, content.length).coerceAtMost(content.length)
@@ -989,6 +989,24 @@ internal class NativeLiveEditor(
         content.setSpan(Folded(kotlin.math.round(lineSpacingExtra).toInt()), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         // A caret inside the folded lines moves to the fold's first line.
         if (selectionStart in from..to) setSelection(lineEnd(firstLine, content.length))
+        redrawText()
+    }
+
+    /** Marks the whole text's look as changed and nothing else. */
+    private class Redraw : android.text.style.CharacterStyle(), android.text.style.UpdateAppearance {
+        override fun updateDrawState(paint: TextPaint) = Unit
+    }
+
+    /**
+     * After a fold opens or closes, lines move by whole screens. The text view
+     * keeps each block of lines drawn and only moves it, so have every block
+     * drawn again: a stale one shows as text over text (reported on a phone).
+     */
+    private fun redrawText() {
+        val content = text ?: return
+        val mark = Redraw()
+        content.setSpan(mark, 0, content.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        content.removeSpan(mark)
         invalidate()
     }
 
@@ -1132,6 +1150,7 @@ internal class NativeLiveEditor(
         val hit = content.getSpans(start, end, Folded::class.java)
         if (hit.isEmpty()) return
         hit.forEach { span -> if (start > content.getSpanStart(span) && start <= content.getSpanEnd(span) || end > content.getSpanStart(span) && end <= content.getSpanEnd(span)) content.removeSpan(span) }
+        redrawText()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -1635,7 +1654,7 @@ internal class NativeLiveEditor(
         val element = parsed?.elements?.firstOrNull { offset >= it.start && offset <= it.end && (it.kind == "image" || it.kind == "diagram") } ?: return false
         val source = element.data.getString(3)
         val look = look
-        open(if (element.kind == "diagram") ViewerRequest(context.getString(R.string.viewer_diagram)) { maxSide ->
+        open(if (element.kind == "diagram") ViewerRequest(context.getString(R.string.viewer_diagram), source) { maxSide ->
             val mermaid = element.data.getBoolean(4)
             if (mermaid) Pictures.viewerDiagram(source, look.paper, look.accent, maxSide)
             else if (Pictures.themesSvg(look.svgMode)) Pictures.viewerThemedSvg(source, look.paper, look.ink, look.svgMode, maxSide)

@@ -256,7 +256,6 @@
     <string name="linked_external_file">ملف خارجي مرتبط</string>
     <string name="remove_item">إزالة %1$s</string>
     <string name="import_theme">استيراد سمة…</string>
-    <string name="export_template">تصدير قالب…</string>
     <string name="export_theme">تصدير السمة…</string>
     <string name="share_theme">مشاركة السمة…</string>
     <string name="share_theme_chooser">مشاركة السمة</string>
@@ -579,4 +578,7 @@
     <string name="tool_quote">اقتباس</string>
     <string name="show_keyboard">إظهار لوحة المفاتيح</string>
     <string name="tool_image">إدراج صورة أو ملف…</string>
+    <string name="copy_source">نسخ المصدر</string>
+    <string name="source_copied">تم نسخ المصدر.</string>
+    <string name="formula">صيغة</string>
 </resources>

@@ -163,5 +163,8 @@ internal fun drawTable(source: String, width: Int, textSize: Float, look: LiveLo
         if (row < layouts.size - 1) canvas.drawLine(0f, y, total.toFloat(), y, line)
     }
     canvas.restore()
+    if (look.paper == android.graphics.Color.BLACK) canvas.drawPath(card, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 2 * density; color = (look.faint and 0x00ffffff) or (0x66 shl 24)
+    })
     return Drawn(bitmap, 0f)
 }

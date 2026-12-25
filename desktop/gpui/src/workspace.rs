@@ -3230,6 +3230,17 @@ fn needs_close_prompt(dirty: bool, has_path: bool, blank: bool) -> bool {
     dirty && (has_path || !blank)
 }
 
+/// Settings in the window in front, or the first one.
+pub fn open_settings(cx: &mut App) {
+    let windows = crate::agents::workspaces();
+    let front = cx.active_window();
+    let Some((workspace, _)) = windows.iter().find(|(_, handle)| Some(*handle) == front).or(windows.first()) else { return };
+    let _ = workspace.update(cx, |this, cx| {
+        this.settings_open = true;
+        cx.notify();
+    });
+}
+
 /// GTK's quit: every window closes as its close button would, asking about
 /// unsaved notes one window at a time; Cancel in any of them stops it.
 pub fn quit(cx: &mut App) {

@@ -254,7 +254,6 @@
     <string name="linked_external_file">Пов’язаний зовнішній файл</string>
     <string name="remove_item">Вилучити %1$s</string>
     <string name="import_theme">Імпорт теми…</string>
-    <string name="export_template">Експорт шаблону…</string>
     <string name="export_theme">Експорт теми…</string>
     <string name="share_theme">Поділитися темою…</string>
     <string name="share_theme_chooser">Поділитися темою</string>
@@ -573,4 +572,7 @@
     <string name="tool_quote">Цитата</string>
     <string name="show_keyboard">Показати клавіатуру</string>
     <string name="tool_image">Вставити зображення або файл…</string>
+    <string name="copy_source">Копіювати джерело</string>
+    <string name="source_copied">Джерело скопійовано.</string>
+    <string name="formula">Формула</string>
 </resources>

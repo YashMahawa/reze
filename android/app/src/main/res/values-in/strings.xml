@@ -251,7 +251,6 @@
     <string name="linked_external_file">File eksternal tertaut</string>
     <string name="remove_item">Hapus %1$s</string>
     <string name="import_theme">Impor tema…</string>
-    <string name="export_template">Ekspor templat…</string>
     <string name="export_theme">Ekspor tema…</string>
     <string name="share_theme">Bagikan tema…</string>
     <string name="share_theme_chooser">Bagikan tema</string>
@@ -564,4 +563,7 @@
     <string name="tool_quote">Kutipan</string>
     <string name="show_keyboard">Tampilkan keyboard</string>
     <string name="tool_image">Sisipkan gambar atau berkas…</string>
+    <string name="copy_source">Salin sumber</string>
+    <string name="source_copied">Sumber disalin.</string>
+    <string name="formula">Rumus</string>
 </resources>

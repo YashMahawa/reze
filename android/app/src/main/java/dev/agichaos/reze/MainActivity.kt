@@ -1222,6 +1222,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
             val editor = sourceEditor
             toolsPanel = if (editor == null) ToolsPanel.Closed else ToolsPanel.Returning
             editor?.post {
+                // An unarmed editor (never tapped) takes no focus or keyboard.
+                editor.armFromTools()
                 editor.requestFocus()
                 editor.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(editor, 0)
             }
@@ -1230,6 +1232,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
             val editor = sourceEditor ?: return
             toolsPanel = ToolsPanel.Open
             // Focus and selection stay; only the keyboard goes.
+            editor.armFromTools()
             editor.requestFocus()
             hideKeyboard(editor)
         }
@@ -3076,7 +3079,7 @@ internal fun OpenNotesGlyph() {
                         }
                     }
                 }
-                FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilledTonalButton(onClick=importTheme){Text(stringResource(R.string.import_theme))};OutlinedButton(onClick=exportTheme){Text(stringResource(if(state.customTheme.isBlank())R.string.export_template else R.string.export_theme))};if(state.customTheme.isNotBlank())OutlinedButton(onClick={model.shareCustomTheme {send->runCatching {activity.startActivity(Intent.createChooser(send,activity.getString(R.string.share_theme_chooser)))}.onFailure {model.fail(activity.getString(R.string.no_app_share_theme, it.message.orEmpty()))}}}){Text(stringResource(R.string.share_theme))}}
+                FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilledTonalButton(onClick=importTheme){Text(stringResource(R.string.import_theme))};OutlinedButton(onClick=exportTheme){Text(stringResource(R.string.export_theme))};if(state.customTheme.isNotBlank())OutlinedButton(onClick={model.shareCustomTheme {send->runCatching {activity.startActivity(Intent.createChooser(send,activity.getString(R.string.share_theme_chooser)))}.onFailure {model.fail(activity.getString(R.string.no_app_share_theme, it.message.orEmpty()))}}}){Text(stringResource(R.string.share_theme))}}
                 if(state.customTheme.isNotBlank())FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){if(state.customThemeSource.isNotBlank())TextButton(onClick=model::reloadCustomTheme){Text(stringResource(R.string.reload_file))};TextButton(onClick=model::resetCustomTheme){Text(stringResource(R.string.reset_builtin))}}
                 if(state.customTheme.isNotBlank()) {
                     val themeAppearance=themeStyle(themeDocument(state.customTheme),state.theme,when(state.theme){"dark","black"->true;"light"->false;else->androidx.compose.foundation.isSystemInDarkTheme()},state.patternKind,state.patternOpacity,state.patternSize,state.patternSpacing)

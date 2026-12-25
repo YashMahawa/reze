@@ -284,7 +284,6 @@
     <string name="linked_external_file">Linked external file</string>
     <string name="remove_item">Remove %1$s</string>
     <string name="import_theme">Import theme…</string>
-    <string name="export_template">Export template…</string>
     <string name="export_theme">Export theme…</string>
     <string name="share_theme">Share theme…</string>
     <string name="share_theme_chooser">Share theme</string>
@@ -614,4 +613,7 @@
     <string name="tool_quote">Quote</string>
     <string name="show_keyboard">Show keyboard</string>
     <string name="tool_image">Insert image or file…</string>
+    <string name="copy_source">Copy source</string>
+    <string name="source_copied">Copied the source.</string>
+    <string name="formula">Formula</string>
 </resources>

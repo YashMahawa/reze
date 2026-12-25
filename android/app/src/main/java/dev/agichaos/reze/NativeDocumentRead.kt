@@ -137,6 +137,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -1065,6 +1066,12 @@ private fun DisplayMath(tex: String, context: ReadContext, tag: String? = null) 
         }
     }
     val sideways = rememberScrollState()
+    val title = stringResource(R.string.formula)
+    val ink = context.ink.toArgb(); val paper = context.paper.toArgb()
+    val view = context.openViewer?.let { show -> {
+        show(ViewerRequest(title, tex) { _ -> formulaPicture(tex, pxPerPt * 4, ink, paper)?.let { ViewerContent.Still(it) } })
+    } }
+    val tap = if (view != null) Modifier.pointerInput(tex, ink, paper) { detectTapGestures(onTap = { view() }) } else Modifier
     // A wide equation scrolls sideways; a fade at the edge shows there is
     // more. No buttons over it: they hid the formula's end.
     Box(Modifier.fillMaxWidth()) {
@@ -1080,7 +1087,7 @@ private fun DisplayMath(tex: String, context: ReadContext, tag: String? = null) 
                 val content = remember(picture) { mapOf("f" to InlineTextContent(Placeholder(picture.width.toSp(), picture.height.toSp(), PlaceholderVerticalAlign.TextCenter)) {
                     Image(picture.bitmap.asImageBitmap(), description, Modifier.size(picture.width.toDp(), picture.height.toDp()))
                 }) }
-                Text(buildAnnotatedString { appendInlineContent("f", "$$" + tex.trim().replace('\n', ' ') + "$$") }, Modifier.findMarks(marks, context), inlineContent = content,
+                Text(buildAnnotatedString { appendInlineContent("f", "$$" + tex.trim().replace('\n', ' ') + "$$") }, tap.findMarks(marks, context), inlineContent = content,
                     lineHeight = picture.height.toSp(), style = LocalTextStyle.current.copy(lineHeightStyle = GROWING_LINES))
             }
             result == null -> Box(Modifier.size(context.size.dp).semantics { contentDescription = tex })
@@ -1089,6 +1096,15 @@ private fun DisplayMath(tex: String, context: ReadContext, tag: String? = null) 
         }
     }
     }
+}
+
+/** A display formula on the page's paper, with a margin, for the viewer to zoom, copy and share. */
+private suspend fun formulaPicture(tex: String, pxPerPt: Float, ink: Int, paper: Int): android.graphics.Bitmap? {
+    val drawn = Pictures.formulas(listOf(tex to true), pxPerPt, ink).firstOrNull()?.bitmap ?: return null
+    val margin = (pxPerPt * 8).toInt()
+    val bitmap = android.graphics.Bitmap.createBitmap(drawn.width + 2 * margin, drawn.height + 2 * margin, android.graphics.Bitmap.Config.ARGB_8888)
+    android.graphics.Canvas(bitmap).apply { drawColor(paper); drawBitmap(drawn, margin.toFloat(), margin.toFloat(), null) }
+    return bitmap
 }
 
 /**
@@ -1177,7 +1193,8 @@ internal fun photoBoxed(width: Float, height: Float): Boolean = width > 24f && h
 /** A note picture (local, portable or SVG) or a Mermaid diagram, fitted to the column. */
 @Composable
 private fun ReadPicture(source: String, alt: String, context: ReadContext, mermaid: String? = null, link: String? = null, svg: String? = null,
-    htmlSize: NativeImageSize? = null, align: String = "start", webChecked: Boolean = false, boxed: Boolean = true, photo: Boolean = false) {
+    htmlSize: NativeImageSize? = null, align: String = "start", webChecked: Boolean = false, boxed: Boolean = true, photo: Boolean = false,
+    drawnSource: String? = null) {
     // A drawing sits in a box like the step cards' and tables', as on the desktop; an icon or a badge, a
     // linked picture and the presenter's stand bare.
     if (boxed && link == null && context.sizeByLabels && (mermaid != null || svg != null || isDrawing(source))) {
@@ -1197,7 +1214,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
             return Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(16.dp), color = fill,
                 border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant)) {
                 Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    ReadPicture(source, alt, inside, mermaid, svg = svg, htmlSize = htmlSize, align = align, webChecked = webChecked, boxed = false)
+                    ReadPicture(source, alt, inside, mermaid, svg = svg, htmlSize = htmlSize, align = align, webChecked = webChecked, boxed = false, drawnSource = drawnSource)
                 }
             }
         }
@@ -1338,7 +1355,7 @@ private fun ReadPicture(source: String, alt: String, context: ReadContext, merma
             // A tap opens the picture or diagram in the immersive viewer, drawn
             // again at screen resolution so zooming stays sharp.
             val open = if (link != null) ({ context.openLink(link) }) else context.openViewer?.let { show -> {
-                show(ViewerRequest(viewerTitle) { maxSide ->
+                show(ViewerRequest(viewerTitle, drawnSource) { maxSide ->
                     // The viewer shows the picture as Read does, theme appearance included.
                     val themeSvg = Pictures.themesSvg(context.svgMode)
                     val paper = context.paper.toArgb(); val ink = context.ink.toArgb()
@@ -1438,7 +1455,11 @@ private fun ReadCode(block: NativeReadBlock, context: ReadContext) {
         ReadStepFence(block.plainText, context) { CodeContents(block, context, language) }
         return
     }
-    if (language == "mermaid") return ReadPicture("", stringResource(R.string.diagram_description, block.plainText.trim()), context, mermaid = block.plainText)
+    // As desktop: a selection across a drawing takes its Markdown with it, and the viewer copies its source.
+    val drawn = block.plainText.trimEnd('\n')
+    if (language == "mermaid") return SelectableSource("```mermaid\n$drawn\n```") {
+        ReadPicture("", stringResource(R.string.diagram_description, block.plainText.trim()), context, mermaid = block.plainText, drawnSource = drawn)
+    }
     if (language == "svg" || language == "reze-tree" || language == "reze-diagram") {
         val svg = produceState<String?>(null, language, block.plainText) {
             value = withContext(Dispatchers.Default) {
@@ -1446,10 +1467,29 @@ private fun ReadCode(block: NativeReadBlock, context: ReadContext) {
                 org.json.JSONTokener(NativeRender.edit(request.toString())).nextValue() as? String
             }
         }.value
-        if (svg != null) return ReadPicture("", stringResource(R.string.viewer_diagram), context, svg = svg)
+        if (svg != null) return SelectableSource("```${block.language}\n$drawn\n```") {
+            ReadPicture("", stringResource(R.string.viewer_diagram), context, svg = svg, drawnSource = drawn)
+        }
     }
-    if (language == "reze-chart" && ReadChart(block.plainText, context.size)) return
+    if (language == "reze-chart" && remember(block.plainText) { isChart(block.plainText) }) {
+        return SelectableSource("```${block.language}\n$drawn\n```") { ReadChart(block.plainText, context.size) }
+    }
     CodeContents(block, context, language)
+}
+
+/**
+ * [content] with its Markdown beside it as unseen text, so a selection that
+ * runs across a drawing takes its source along, as on the desktop.
+ */
+@Composable
+private fun SelectableSource(source: String, content: @Composable () -> Unit) {
+    Column {
+        val unseen = androidx.compose.foundation.text.selection.TextSelectionColors(Color.Transparent, Color.Transparent)
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides unseen) {
+            Text(source, Modifier.height(1.dp).clearAndSetSemantics {}, color = Color.Transparent, fontSize = 1.sp, lineHeight = 1.sp)
+        }
+        content()
+    }
 }
 
 @Composable
@@ -1855,6 +1895,7 @@ private fun ReadTable(rows: List<NativeReadBlock>, context: ReadContext) {
         }.joinToString("\n")
     }
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainer)
+        .then(if (palette.surface == Color.Black) Modifier.border(1.dp, palette.outlineVariant, RoundedCornerShape(16.dp)) else Modifier)
         .pointerInput(markdown) { detectTapGestures(onDoubleTap = {
             clipboard.setText(androidx.compose.ui.text.AnnotatedString(markdown))
             android.widget.Toast.makeText(toast, R.string.table_copied, android.widget.Toast.LENGTH_SHORT).show()

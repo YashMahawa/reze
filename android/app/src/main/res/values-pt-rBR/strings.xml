@@ -253,7 +253,6 @@
     <string name="linked_external_file">Arquivo externo vinculado</string>
     <string name="remove_item">Remover %1$s</string>
     <string name="import_theme">Importar tema…</string>
-    <string name="export_template">Exportar modelo…</string>
     <string name="export_theme">Exportar tema…</string>
     <string name="share_theme">Compartilhar tema…</string>
     <string name="share_theme_chooser">Compartilhar tema</string>
@@ -570,4 +569,7 @@
     <string name="tool_quote">Citação</string>
     <string name="show_keyboard">Mostrar teclado</string>
     <string name="tool_image">Inserir imagem ou arquivo…</string>
+    <string name="copy_source">Copiar código-fonte</string>
+    <string name="source_copied">Código-fonte copiado.</string>
+    <string name="formula">Fórmula</string>
 </resources>

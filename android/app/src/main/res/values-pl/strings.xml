@@ -254,7 +254,6 @@
     <string name="linked_external_file">Połączony plik zewnętrzny</string>
     <string name="remove_item">Usuń %1$s</string>
     <string name="import_theme">Importuj motyw…</string>
-    <string name="export_template">Eksportuj szablon…</string>
     <string name="export_theme">Eksportuj motyw…</string>
     <string name="share_theme">Udostępnij motyw…</string>
     <string name="share_theme_chooser">Udostępnij motyw</string>
@@ -573,4 +572,7 @@
     <string name="tool_quote">Cytat</string>
     <string name="show_keyboard">Pokaż klawiaturę</string>
     <string name="tool_image">Wstaw obraz lub plik…</string>
+    <string name="copy_source">Kopiuj źródło</string>
+    <string name="source_copied">Skopiowano źródło.</string>
+    <string name="formula">Wzór</string>
 </resources>
