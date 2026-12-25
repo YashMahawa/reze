@@ -313,8 +313,11 @@ mod tests {
         }
         // Of two notes by one name, the one under the linking note's folder.
         assert!(resolve_link(&source, &root, "twin").unwrap().ends_with("a/Twin.md"));
-        // Backslash and drive paths are never followed, on any system.
-        for href in ["Week 2\\My Plan.reze", "Week%202%5CMy%20Plan.reze", "C:\\x.md", "\\\\host\\share\\x.md"] {
+        // Windows backslashes read as folders; drives and shares are never followed.
+        for href in ["Week 2\\My Plan.reze", "Week%202%5CMy%20Plan.reze"] {
+            assert!(matches!(Destination::parse(href), Some(Destination::Note { relative, .. }) if relative == "Week 2/My Plan.reze"), "{href}");
+        }
+        for href in ["C:\\x.md", "\\\\host\\share\\x.md", "%5C%5Chost%5Cx.md"] {
             assert!(Destination::parse(href).is_none(), "{href}");
         }
         let here = "# Intro\n\nOne.\n\n# Intro\n\nTwo.[^a]\n\n[^a]: Aside.\n";
