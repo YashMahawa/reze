@@ -253,7 +253,6 @@
     <string name="linked_external_file">Fichier externe lié</string>
     <string name="remove_item">Supprimer %1$s</string>
     <string name="import_theme">Importer un thème…</string>
-    <string name="export_template">Exporter un modèle…</string>
     <string name="export_theme">Exporter le thème…</string>
     <string name="share_theme">Partager le thème…</string>
     <string name="share_theme_chooser">Partager le thème</string>

@@ -251,7 +251,6 @@
     <string name="linked_external_file">リンクされた外部ファイル</string>
     <string name="remove_item">%1$s を削除</string>
     <string name="import_theme">テーマを読み込む…</string>
-    <string name="export_template">テンプレートをエクスポート…</string>
     <string name="export_theme">テーマをエクスポート…</string>
     <string name="share_theme">テーマを共有…</string>
     <string name="share_theme_chooser">テーマを共有</string>

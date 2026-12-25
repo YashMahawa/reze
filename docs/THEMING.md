@@ -17,7 +17,7 @@ A theme always travels as **one file**, and the same file opens on the desktop a
 | Colours, metrics and built-in patterns only | `Name.json` |
 | With pictures (background art, tiles, sidebar or toolbar art) | `Name.zip`: `theme.json` plus the pictures, named by relative path |
 
-- **Export:** Settings → Appearance → Custom theme → **Export theme…** (**Export template…** when no theme is active). Reze picks `.json` or `.zip` itself.
+- **Export:** Settings → Appearance → Custom theme → **Export theme…**. Reze picks `.json` or `.zip` itself.
 - **Import:** **Import theme…** and choose either file. The theme is copied into Reze's own data folder, so the original can be moved or deleted.
 - **Name:** an imported theme is named after its file (`Night ink.zip` → "Night ink"). A name already in use gets a number ("Night ink 2"); nothing is ever overwritten. Importing exactly the same theme again just selects it.
 - **Your themes:** every imported theme is listed there, to choose, rename or remove.

@@ -252,7 +252,6 @@
     <string name="linked_external_file">Verknüpfte externe Datei</string>
     <string name="remove_item">%1$s entfernen</string>
     <string name="import_theme">Design importieren…</string>
-    <string name="export_template">Vorlage exportieren…</string>
     <string name="export_theme">Design exportieren…</string>
     <string name="share_theme">Design teilen…</string>
     <string name="share_theme_chooser">Design teilen</string>

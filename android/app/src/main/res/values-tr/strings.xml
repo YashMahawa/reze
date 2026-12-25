@@ -252,7 +252,6 @@
     <string name="linked_external_file">Bağlı harici dosya</string>
     <string name="remove_item">%1$s kaldır</string>
     <string name="import_theme">Tema içe aktar…</string>
-    <string name="export_template">Şablonu dışa aktar…</string>
     <string name="export_theme">Temayı dışa aktar…</string>
     <string name="share_theme">Temayı paylaş…</string>
     <string name="share_theme_chooser">Temayı paylaş</string>

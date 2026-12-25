@@ -251,7 +251,6 @@
     <string name="linked_external_file">연결된 외부 파일</string>
     <string name="remove_item">%1$s 삭제</string>
     <string name="import_theme">테마 가져오기…</string>
-    <string name="export_template">템플릿 내보내기…</string>
     <string name="export_theme">테마 내보내기…</string>
     <string name="share_theme">테마 공유…</string>
     <string name="share_theme_chooser">테마 공유</string>

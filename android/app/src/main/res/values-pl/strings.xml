@@ -254,7 +254,6 @@
     <string name="linked_external_file">Połączony plik zewnętrzny</string>
     <string name="remove_item">Usuń %1$s</string>
     <string name="import_theme">Importuj motyw…</string>
-    <string name="export_template">Eksportuj szablon…</string>
     <string name="export_theme">Eksportuj motyw…</string>
     <string name="share_theme">Udostępnij motyw…</string>
     <string name="share_theme_chooser">Udostępnij motyw</string>

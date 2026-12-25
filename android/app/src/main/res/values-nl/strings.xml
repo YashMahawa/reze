@@ -252,7 +252,6 @@
     <string name="linked_external_file">Gekoppeld extern bestand</string>
     <string name="remove_item">%1$s verwijderen</string>
     <string name="import_theme">Thema importeren…</string>
-    <string name="export_template">Sjabloon exporteren…</string>
     <string name="export_theme">Thema exporteren…</string>
     <string name="share_theme">Thema delen…</string>
     <string name="share_theme_chooser">Thema delen</string>

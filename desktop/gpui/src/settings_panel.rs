@@ -485,7 +485,7 @@ fn custom_theme(p: &Palette, workspace: &mut Workspace, value: &serde_json::Valu
         .flex_wrap()
         .gap(px(8.0))
         .child(crate::chrome::text_button("theme-import", crate::i18n::tr("Import theme…"), p, crate::chrome::act(cx, |this, window, cx| this.import_theme(window, cx))))
-        .child(crate::chrome::text_button("theme-export", crate::i18n::tr(if active { "Export theme…" } else { "Export template…" }), p, crate::chrome::act(cx, |this, window, cx| this.export_theme(window, cx))))
+        .child(crate::chrome::text_button("theme-export", crate::i18n::tr("Export theme…"), p, crate::chrome::act(cx, |this, window, cx| this.export_theme(window, cx))))
         .child(crate::chrome::text_button("theme-guide", crate::i18n::tr("Authoring guide"), p, crate::chrome::act(cx, |this, window, cx| this.open_theme_guide(window, cx))));
     div()
         .w_full()

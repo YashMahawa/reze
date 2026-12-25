@@ -251,7 +251,6 @@
     <string name="linked_external_file">Tệp bên ngoài được liên kết</string>
     <string name="remove_item">Xóa %1$s</string>
     <string name="import_theme">Nhập chủ đề…</string>
-    <string name="export_template">Xuất mẫu…</string>
     <string name="export_theme">Xuất chủ đề…</string>
     <string name="share_theme">Chia sẻ chủ đề…</string>
     <string name="share_theme_chooser">Chia sẻ chủ đề</string>
