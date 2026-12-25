@@ -330,6 +330,9 @@ fn main() {
             cx.defer(workspace::quit)
         });
         cx.on_action(|_: &actions::NewWindow, cx| open_window(Vec::new(), None, Default::default(), cx));
+        // ⌘, was reported dead on a Mac: should no window's own handler see
+        // Settings (the keyboard is on nothing inside it), open it anyway.
+        cx.on_action(|_: &actions::Settings, cx| cx.defer(workspace::open_settings));
         // GTK restores the session even when launched with files. Open
         // those last, so the requested note takes focus over the saved tab.
         let kept = session::read();
