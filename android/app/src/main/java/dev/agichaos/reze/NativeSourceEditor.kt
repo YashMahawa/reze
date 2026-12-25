@@ -52,6 +52,27 @@ internal open class NativeSourceEditor(
         onArmedChanged()
     }
 
+    /**
+     * Arms from the formatting pill, before any tap in the note: the caret
+     * goes to a line on screen (kept if it is already there), so typing or a
+     * format never lands somewhere out of sight.
+     */
+    fun armFromTools() {
+        if (armed) return
+        val shown = android.graphics.Rect()
+        val lines = layout
+        val content = text
+        if (lines != null && content != null && getLocalVisibleRect(shown)) {
+            val first = lines.getLineForVertical((shown.top - totalPaddingTop).coerceAtLeast(0))
+            val last = lines.getLineForVertical((shown.bottom - totalPaddingTop).coerceAtLeast(0))
+            val caret = selectionStart.coerceIn(0, content.length)
+            if (lines.getLineForOffset(caret) !in first..last) {
+                setSelection(lines.getLineStart((first + 1).coerceAtMost(last)).coerceIn(0, content.length))
+            }
+        }
+        arm()
+    }
+
     private fun disarm() {
         if (!armed) return
         armed = false

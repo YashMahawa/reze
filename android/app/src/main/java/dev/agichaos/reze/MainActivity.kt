@@ -1222,6 +1222,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
             val editor = sourceEditor
             toolsPanel = if (editor == null) ToolsPanel.Closed else ToolsPanel.Returning
             editor?.post {
+                // An unarmed editor (never tapped) takes no focus or keyboard.
+                editor.armFromTools()
                 editor.requestFocus()
                 editor.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(editor, 0)
             }
@@ -1230,6 +1232,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
             val editor = sourceEditor ?: return
             toolsPanel = ToolsPanel.Open
             // Focus and selection stay; only the keyboard goes.
+            editor.armFromTools()
             editor.requestFocus()
             hideKeyboard(editor)
         }
