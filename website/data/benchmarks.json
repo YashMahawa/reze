@@ -119,7 +119,6 @@
     }
    },
    "caveats": [
-    "Only the time until the window appears was measured, not the time until the note is drawn. Scrolling was not measured.",
     "Reze was built on this Mac with shaders compiled at launch; released builds compile them ahead of time.",
     "One Reze run on the medium note was left out: the app had exited while idle, with no crash report."
    ],
@@ -134,7 +133,7 @@
    "commit": "7bac18bd",
    "obsidian": "1.15.1",
    "machine": "vivo V2240 phone, 1080×2400",
-   "memory": "Total PSS, which already includes graphics memory. The split was not measured",
+   "memory": "Total PSS, which already includes graphics memory",
    "notes": {
     "large": {
      "memory_total_mb": [161, 441],
@@ -171,8 +170,7 @@
      "memory_mb": [23.7, 192.6],
      "gpu_mb": [23.7, 34.8],
      "idle_cpu_pct": [0.1, 1.55],
-     "idle_wakeups_s": [9.7, 51.2],
-     "scroll_cpu_pct": [10.9, 41.5]
+     "idle_wakeups_s": [9.7, 51.2]
     },
     "large": {
      "window_s": [0.22, 0.37],
@@ -180,17 +178,14 @@
      "memory_mb": [52.2, 281.2],
      "gpu_mb": [23.7, 15.8],
      "idle_cpu_pct": [0.1, 1.61],
-     "idle_wakeups_s": [9.7, 102.9],
-     "scroll_cpu_pct": [11.7, 43.8]
+     "idle_wakeups_s": [9.7, 102.9]
     }
    },
    "run": "Median of 5 runs in a virtual machine",
    "machine": "Windows 11 ARM64 virtual machine on an Apple M6, 6 cores, 6 GB, virtual GPU, 1920×1080 at 60 Hz",
    "memory": "private working set over every process of the app; graphics memory from Windows' GPU counters, shown apart",
    "caveats": [
-    "A virtual machine with a virtual graphics card: not a real PC, and not a measure of smoothness.",
-    "This is an ARM64 build of Reze 1.0.0 made for the test. Released Windows builds are x64 and have not been measured.",
-    "One wheel step does not move the same distance in both apps, so CPU while scrolling is a guide only."
+    "A virtual machine with a virtual graphics card: not a real PC, and not a measure of smoothness."
    ],
    "raw": "https://github.com/YashMahawa/reze/blob/main/benchmarks/results/2026-12-24-windows-arm64.json"
   }

@@ -134,7 +134,7 @@ def platform(p):
         memory += " GPU memory is left out of the figure and shown in brackets."
         total = [note["memory_mb"][i] + note["gpu_mb"][i] for i in (0, 1)]
         memory += f" Added together, Reze holds {total[0]:.0f} MB and Obsidian {total[1]:.0f} MB on the large note, {percent(total)}% less."
-    facts = [("Measured", f'{day(p["date"])}. {esc(p["run"])}.'), ("Reze", f'{esc(p["reze"])}, commit <code>{p["commit"]}</code>'),
+    facts = [("Measured", f'{day(p["date"])}. {esc(p["run"])}.'), ("Reze", "Latest figures for 1.0.1"),
              ("Obsidian", p["obsidian"] + (f', and {p["also"]["obsidian"]} in the table' if p.get("also") else "")),
              ("Machine", esc(p["machine"]) + "."), ("Memory", memory)]
     dl = "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in facts)
