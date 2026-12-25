@@ -1356,6 +1356,17 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                 sourceEditor?.endEditing()
             }
         }
+        // Except on the formatting switch: the pill it shows works on the
+        // selection, so that and the caret stay.
+        val toolbarPlace = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(2) }
+        val toolbarEndsEditing = Modifier.onGloballyPositioned { toolbarPlace[0] = it }.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val bar = toolbarPlace[0]?.takeIf { it.isAttached }
+                val switch = toolbarPlace[1]?.takeIf { it.isAttached }
+                if (bar == null || switch == null || !bar.localBoundingBoxOf(switch).contains(down.position)) sourceEditor?.endEditing()
+            }
+        }
         val drawerBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
                 // Folder and Contents, as in the Linux sidebar.
                 PrimaryTabRow(selectedTabIndex = drawerTab, containerColor = Color.Transparent,
@@ -1418,7 +1429,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                     // goes with them, so the page looks as it does in full screen.
                     if (!state.fullscreen && !immersive) Box(Modifier.fillMaxWidth().zIndex(1f)
                         .windowInsetsTopHeight(WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.captionBar)).background(palette.surfaceContainerLow))
-                    Column(Modifier.fillMaxWidth().zIndex(2f).onSizeChanged {chromeHeight=it.height}.then(endsEditing)
+                    Column(Modifier.fillMaxWidth().zIndex(2f).onSizeChanged {chromeHeight=it.height}.then(toolbarEndsEditing)
                         .graphicsLayer {translationY=-size.height*(1f-chromeReveal);alpha=chromeReveal}
                         .then(if(chromeShown) Modifier else Modifier.clearAndSetSemantics {})
                         .background(palette.surfaceContainerLow).themeArtwork(state,"toolbar")) {
@@ -1429,6 +1440,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                         StudioTopBar(
                             formatting = state.formatButtons.takeIf { actualMode != "reader" && !state.fullscreen && nativeSurface },
                             onFormatting = { model.formatButtons(!state.formatButtons) },
+                            formattingPlace = { toolbarPlace[1] = it },
                             noteName = state.active.name,
                             statusLabel = stringResource(if (activeNeedsAccess) R.string.status_restore_access else if (state.activeConflicted) R.string.status_conflict else if (state.active.dirty) R.string.status_draft_recovered else if (state.active.uri != null) R.string.status_saved else R.string.status_local_draft),
                             onRestoreAccess = if (activeNeedsAccess) ({ model.requestWriteAccessIfBlocked(state.active.id, explicit = true) }) else null,
@@ -2618,6 +2630,8 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
     /** The formatting buttons' switch: null where no note is being written. */
     formatting: Boolean? = null,
     onFormatting: () -> Unit = {},
+    /** Where the switch is (the menu button, when the switch is in the menu). */
+    formattingPlace: (androidx.compose.ui.layout.LayoutCoordinates) -> Unit = {},
 ) {
     val palette = MaterialTheme.colorScheme
     var tabMenu by remember { mutableStateOf(false) }
@@ -2695,7 +2709,7 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
             if (!tinyBar) StudyIcon(stringResource(R.string.find_in_note), R.drawable.symbol_search, enabled = readerReady, action = onFind)
             if (!narrowBar) {
                 IconButton(onClick = onSave, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.symbol_save), stringResource(R.string.save_note)) }
-                if (formatting != null) FilledIconToggleButton(formatting, { onFormatting() }, Modifier.size(48.dp).testTag("formatting_toggle"),
+                if (formatting != null) FilledIconToggleButton(formatting, { onFormatting() }, Modifier.size(48.dp).onGloballyPositioned(formattingPlace).testTag("formatting_toggle"),
                     colors = IconButtonDefaults.filledIconToggleButtonColors(containerColor = Color.Transparent, contentColor = palette.onSurface,
                         checkedContainerColor = palette.secondaryContainer, checkedContentColor = palette.onSecondaryContainer)) {
                     Icon(Icons.Rounded.TextFormat, stringResource(if (formatting) R.string.hide_formatting else R.string.show_formatting))
@@ -2707,7 +2721,7 @@ internal suspend fun scrollFolderSearchItemIntoView(listState: LazyListState, ta
                 FullscreenAndCenterLockActions(fullscreen = fullscreen, centerLock = centerLock, onToggleFullscreen = onToggleFullscreen, onToggleCenterLock = onToggleCenterLock)
             }
             Box {
-                IconButton(onClick = { onMenuExpandedChange(true) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
+                IconButton(onClick = { onMenuExpandedChange(true) }, modifier = Modifier.size(48.dp).then(if (narrowBar && formatting != null) Modifier.onGloballyPositioned(formattingPlace) else Modifier)) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                 // Capped below the bar, so in a short window (a pop-up, a third of a
                 // split) the menu scrolls instead of sliding up under the caption bar.
                 val menuMax = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 120).coerceAtLeast(160).dp

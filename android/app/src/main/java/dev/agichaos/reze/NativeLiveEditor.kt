@@ -1297,8 +1297,17 @@ internal class NativeLiveEditor(
     // a double tap starts editing where it lands, so scrolling and reading
     // never move the caret or raise the keyboard by accident. Once editing,
     // taps place the caret as usual; Back, or a tap outside the note, ends it.
-    // A long press does not start editing either.
-    override fun performLongClick(): Boolean = if (!sourceMode && !armed) true else super.performLongClick()
+    // A long press selects the word under it, without the keyboard.
+    override fun performLongClick(): Boolean {
+        if (armed && isFocused) return super.performLongClick()
+        if (sourceMode || !opensOnTap(downX, downY)) {
+            // The rest of this touch would put the caret where it is lifted.
+            swallowing = true
+            startEditing(downX, downY, select = true, keyboard = false)
+        }
+        return true
+    }
+    private var swallowing = false
 
     private var downX = 0f
     private var downY = 0f
@@ -1310,7 +1319,16 @@ internal class NativeLiveEditor(
 
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
         if (sourceMode && gutterTouch(event)) return true
-        if (armed && isFocused) return super.onTouchEvent(event)
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) swallowing = false
+        if (swallowing) {
+            if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                val cancel = android.view.MotionEvent.obtain(event).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+                super.onTouchEvent(cancel)
+                cancel.recycle()
+            }
+            return true
+        }
+        if (armed && isFocused) return if (secondTap(event)) true else super.onTouchEvent(event)
         val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; downTime = event.downTime; moved = false }
@@ -1332,7 +1350,8 @@ internal class NativeLiveEditor(
                         // A double tap on a card or picture edits it: its source is
                         // selected, never the viewer opened by the first tap.
                         removeCallbacks(pendingOpen)
-                        lastTap = 0L
+                        lastTap = if (sourceMode) event.eventTime else 0L
+                        lastTapX = event.x; lastTapY = event.y
                         startEditing(event.x, event.y, select = !sourceMode)
                         return true
                     }
@@ -1355,6 +1374,32 @@ internal class NativeLiveEditor(
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    /**
+     * The second tap of a double tap whose first one began editing in Source.
+     * TextView never saw the first, so it would only move the caret again.
+     */
+    private fun secondTap(event: android.view.MotionEvent): Boolean {
+        val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downX = event.x; downY = event.y
+                if (lastTap != 0L && (event.eventTime - lastTap >= android.view.ViewConfiguration.getDoubleTapTimeout() ||
+                        kotlin.math.hypot(event.x - lastTapX, event.y - lastTapY) >= slop * 4)) lastTap = 0L
+            }
+            android.view.MotionEvent.ACTION_MOVE -> if (kotlin.math.hypot(event.x - downX, event.y - downY) > slop) lastTap = 0L
+            android.view.MotionEvent.ACTION_UP -> if (lastTap != 0L) {
+                lastTap = 0L
+                if (event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) return false
+                val cancel = android.view.MotionEvent.obtain(event).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+                super.onTouchEvent(cancel)
+                cancel.recycle()
+                startEditing(event.x, event.y, select = true)
+                return true
+            }
+        }
+        return false
     }
 
     private var pendingOpen = Runnable {}
@@ -1603,20 +1648,20 @@ internal class NativeLiveEditor(
      * Starts editing where a double tap landed, as a native editor does: the
      * word under the finger is selected, or a picture's or card's whole source.
      */
-    private fun startEditing(x: Float, y: Float, select: Boolean = false) {
+    private fun startEditing(x: Float, y: Float, select: Boolean = false, keyboard: Boolean = true) {
         val content = text ?: return
         val offset = getOffsetForPosition(x, y).coerceIn(0, content.length)
         arm()
         requestFocus()
         val element = if (select && opensOnTap(x, y)) parsed?.elements?.firstOrNull { offset >= it.start && offset <= it.end } else null
-        if (element != null) setSelection(element.start.coerceAtMost(content.length), element.end.coerceAtMost(content.length))
+        if (element != null) selectWithMenu(element.start.coerceAtMost(content.length), element.end.coerceAtMost(content.length))
         else if (select) {
             var start = offset; var end = offset
             while (start > 0 && Character.isLetterOrDigit(content[start - 1])) start--
             while (end < content.length && Character.isLetterOrDigit(content[end])) end++
-            if (end > start) setSelection(start, end) else setSelection(offset)
+            selectWithMenu(if (end > start) start else offset, if (end > start) end else offset)
         } else setSelection(offset)
-        (context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+        if (keyboard) (context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
             .showSoftInput(this, 0)
     }
 

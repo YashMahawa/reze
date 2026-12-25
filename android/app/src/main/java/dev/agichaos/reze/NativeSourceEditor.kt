@@ -133,6 +133,18 @@ internal open class NativeSourceEditor(
 
     override fun performLongClick(): Boolean { arm(); return super.performLongClick() }
 
+    /** Selects [start]..[end] as a double tap does, with its handles and menu; plain setSelection shows neither. */
+    protected fun selectWithMenu(start: Int, end: Int) {
+        setSelection(start)
+        if (end <= start) return
+        val range = android.os.Bundle().apply {
+            putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start)
+            putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
+        }
+        performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION, range)
+        if (selectionStart != start || selectionEnd != end) setSelection(start, end)
+    }
+
     init {
         isFocusableInTouchMode = false
         isCursorVisible = false
@@ -793,7 +805,7 @@ internal open class NativeSourceEditor(
         val side = pageSide(gutter)
         val start = side + lineGutter()
         val end = side
-        val bottom = gutter + cover
+        val bottom = gutter
         if (paddingTop != top || paddingStart != start || paddingEnd != end || paddingBottom != bottom) {
             // TextView clips its text at the top padding once scrolled, so the
             // inset follows the toolbar: when the toolbar hides, the page uses
@@ -803,7 +815,7 @@ internal open class NativeSourceEditor(
             // A scrolled TextView clips its text at the padding, which cut lines
             // in half above the edges; a shadow's radius widens that clip, and a
             // clear one draws nothing. Read draws to the edges too.
-            setShadowLayer(maxOf(top, bottom, 1).toFloat(), 0f, 0f, android.graphics.Color.TRANSPARENT)
+            setShadowLayer(maxOf(top, bottom + cover, 1).toFloat(), 0f, 0f, android.graphics.Color.TRANSPARENT)
             if (scrollY > 0 && moved != 0) scrollTo(scrollX, (scrollY + moved).coerceAtLeast(0))
         }
         // The text is compared once per note version, not on every update.
@@ -855,17 +867,22 @@ internal open class NativeSourceEditor(
 
     /**
      * Height the formatting pill covers at the foot of the view: scroll room
-     * past the end, and the caret is kept above it.
+     * past the end, and the caret is kept above it. Not a padding set on the
+     * view: TextView drops its layout for one, which ends a selection, and
+     * this changes on every frame the keyboard moves and when the pill is
+     * switched on or off.
      */
     var cover = 0
         set(value) {
             if (field == value) return
             val grew = value - field
             field = value
-            setPaddingRelative(paddingStart, paddingTop, paddingEnd, (paddingBottom + grew).coerceAtLeast(0))
-            setShadowLayer(maxOf(paddingTop, paddingBottom, 1).toFloat(), 0f, 0f, android.graphics.Color.TRANSPARENT)
+            setShadowLayer(maxOf(paddingTop, paddingBottom + value, 1).toFloat(), 0f, 0f, android.graphics.Color.TRANSPARENT)
             if (grew > 0 && hasFocus()) post { bringPointIntoView(selectionEnd) }
         }
+
+    // Read by TextView's constructor too, when [cover] is still 0.
+    override fun getCompoundPaddingBottom(): Int = super.getCompoundPaddingBottom() + cover
 
     /** The caret or selection moved. */
     var onCaretMoved: (() -> Unit)? = null
@@ -1011,7 +1028,7 @@ internal open class NativeSourceEditor(
     private fun scrollToSource(offset: Int, top: Int) {
         stopGlide()
         val layout = layout ?: return
-        val bottom = maxOf(0, layout.height + paddingTop + paddingBottom - height)
+        val bottom = maxOf(0, layout.height + paddingTop + paddingBottom + cover - height)
         scrollTo(0, (yOf(layout, offset) + paddingTop - top).coerceIn(0, bottom))
     }
 
