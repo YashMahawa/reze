@@ -321,7 +321,7 @@ mod tests {
             assert!(Destination::parse(href).is_none(), "{href}");
         }
         let here = "# Intro\n\nOne.\n\n# Intro\n\nTwo.[^a]\n\n[^a]: Aside.\n";
-        assert_eq!(preview_here(here, "intro-1"), ("# intro-1".into(), "Two.[a]\nAside.".into()));
+        assert_eq!(preview_here(here, "intro-1"), ("# intro-1".into(), "Two.[a]\n[a] Aside.".into()));
         assert_eq!(preview_here(here, "fn-61"), ("[^a]".into(), "Aside.".into()));
         let _ = std::fs::remove_dir_all(&root);
     }
