@@ -37,4 +37,16 @@ class LinkPeekTest {
         val note = "## Run\n\n```sh\n## not a heading\n```\nafter\n## Next"
         assertEquals("## Run\n\n```sh\n## not a heading\n```\nafter", linkPeekExcerpt(note, "run", anchor = { _, _ -> 0 }))
     }
+
+    @Test fun footnotesPreviewTheirDefinition() {
+        val note = "Text[^Note 1].\n\n[^Note 1]: Small print,\n    continued.\n\nMore."
+        assertEquals("[^Note 1]" to "Small print,\ncontinued.", footnotePeek(note, "fn-6e6f74652031"))
+        assertNull(footnotePeek(note, "fn-7a"))
+        assertNull(footnotePeek(note, "intro"))
+    }
+
+    @Test fun embeddedPictureDataStaysOut() {
+        val note = "![Cat](data:image/png;base64," + "QUJD".repeat(300_000) + ")\n\nAfter it."
+        assertEquals("![Cat](data:image/png;base64,)\n\nAfter it.", linkPeekExcerpt(note, "") { _, _ -> null })
+    }
 }

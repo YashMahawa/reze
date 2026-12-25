@@ -134,7 +134,7 @@ pub fn resolve_link(source: &Path, workspace: &Path, relative: &str) -> Option<P
         }
     }
     let key = reze_document::editing::note_key(relative);
-    let folder = source.parent()?;
+    let folder = source.parent()?.canonicalize().ok()?;
     let workspace = workspace.canonicalize().ok()?;
     named(&workspace, &key)
         .into_iter()
@@ -148,7 +148,7 @@ pub fn resolve_link(source: &Path, workspace: &Path, relative: &str) -> Option<P
                     .is_some_and(|parent| Path::new(&parent.to_string_lossy().to_lowercase()).ends_with(dirs.to_lowercase()))
             })
         })
-        .min_by_key(|path| (!path.starts_with(folder), path.components().count()))
+        .min_by_key(|path| (!path.starts_with(&folder), path.components().count()))
 }
 
 /// Where clicking an unresolved `[[New note]]` makes it: beside the linking
@@ -194,13 +194,34 @@ pub fn preview(source: &Path, workspace: &Path, relative: &str, heading: &str) -
         let name = path.file_stem()?.to_string_lossy().into_owned();
         let title = if heading.is_empty() { name } else { format!("{name} › {heading}") };
         // A nested `#A#B` is previewed from B's own section.
-        let excerpt = match heading.rsplit_once('#').and_then(|(_, last)| Some((crate::embeds::heading_range(&text, heading)?, last))) {
-            Some((section, last)) => reze_document::editing::link_excerpt(&text[section], last),
-            None => reze_document::editing::link_excerpt(&text, heading),
-        };
-        Some((title, excerpt))
+        Some((title, excerpt(&text, heading)))
     })();
     found.unwrap_or_else(|| (crate::i18n::tr("Note not created yet · click to create it").to_owned(), String::new()))
+}
+
+/// The words under `heading` of `text` (or its opening, when empty).
+fn excerpt(text: &str, heading: &str) -> String {
+    // A nested `#A#B` is previewed from B's own section.
+    let found = match heading.rsplit_once('#').and_then(|(_, last)| Some((crate::embeds::heading_range(text, heading)?, last))) {
+        Some((section, last)) => reze_document::editing::link_excerpt(&text[section], last),
+        None => reze_document::editing::link_excerpt(text, heading),
+    };
+    if !found.is_empty() || heading.is_empty() {
+        return found;
+    }
+    // An anchor the title does not spell ("intro-1" for a second "Intro").
+    match heading_offset(text, heading) {
+        Some(at) => reze_document::editing::link_excerpt(text[at..].split_once('\n').map_or("", |(_, after)| after), ""),
+        None => found,
+    }
+}
+
+/// A link within this note: the footnote's words, or the heading's section.
+pub fn preview_here(text: &str, fragment: &str) -> (String, String) {
+    reze_document::editing::footnote_excerpt(text, fragment).unwrap_or_else(|| {
+        let title = if fragment.starts_with('^') { fragment.to_owned() } else { format!("# {fragment}") };
+        (title, excerpt(text, fragment))
+    })
 }
 
 /// Where `fragment` (a heading's anchor or text, or a `^block`) starts in
@@ -273,6 +294,32 @@ mod tests {
         let (title, excerpt) = preview(&source, &root, "Lab Notes", "");
         assert_eq!(title, "Lab Notes");
         assert!(excerpt.contains("First line"), "{excerpt}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn previews_cover_spaces_case_reze_files_and_this_note() {
+        let root = std::env::temp_dir().join(format!("reze-previews-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Week 2/a")).unwrap();
+        std::fs::create_dir_all(root.join("z")).unwrap();
+        std::fs::write(root.join("Week 2/My Plan.reze"), "# Plan\n\n## Next Steps\n\nShip it.\n").unwrap();
+        std::fs::write(root.join("Week 2/a/Twin.md"), "Near.\n").unwrap();
+        std::fs::write(root.join("z/Twin.md"), "Far.\n").unwrap();
+        let source = root.join("Week 2/index.md");
+        for href in ["<My Plan.reze#next-steps>", "My%20Plan.reze#Next%20Steps", "my-plan#Next Steps", "Week%202/My%20Plan.reze#next-steps"] {
+            let Some(Destination::Note { relative, heading }) = Destination::parse(href) else { panic!("{href}") };
+            assert_eq!(preview(&source, &root, &relative, &heading).1, "Ship it.", "{href}");
+        }
+        // Of two notes by one name, the one under the linking note's folder.
+        assert!(resolve_link(&source, &root, "twin").unwrap().ends_with("a/Twin.md"));
+        // Backslash and drive paths are never followed, on any system.
+        for href in ["Week 2\\My Plan.reze", "Week%202%5CMy%20Plan.reze", "C:\\x.md", "\\\\host\\share\\x.md"] {
+            assert!(Destination::parse(href).is_none(), "{href}");
+        }
+        let here = "# Intro\n\nOne.\n\n# Intro\n\nTwo.[^a]\n\n[^a]: Aside.\n";
+        assert_eq!(preview_here(here, "intro-1"), ("# intro-1".into(), "Two.[a]\nAside.".into()));
+        assert_eq!(preview_here(here, "fn-61"), ("[^a]".into(), "Aside.".into()));
         let _ = std::fs::remove_dir_all(&root);
     }
 

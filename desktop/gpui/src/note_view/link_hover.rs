@@ -121,6 +121,10 @@ impl LinkHover {
             self.browse_until = Some(now + BROWSE_DISABLE);
         }
         let delay = self.delay(now);
+        // Each new hover reads again: the target may have changed since.
+        if let Some(href) = &link {
+            self.notes.borrow_mut().remove(href.as_ref());
+        }
         self.hovered = link.map(|href| Hovered { href, at, due: now + delay, shown: false });
         Step { redraw: was_shown, wait: self.hovered.as_ref().map(|_| delay) }
     }
@@ -199,26 +203,36 @@ impl NoteView {
                 let meta = crate::web_preview::meta(&uri, cx);
                 Some(Card::web(uri, meta))
             }
-            // A heading of this note: its name is enough (and costs no parse).
-            Destination::Heading(heading) => Some(Card::plain(format!("# {heading}"))),
+            Destination::Heading(heading) => {
+                if let Some(entry) = self.link_hover.notes.borrow().get(href) {
+                    return entry.clone();
+                }
+                let text = self.text.clone();
+                self.read_card(href, cx, move || crate::links::preview_here(&text, &heading))
+            }
             Destination::Note { relative, heading } => {
-                let notes = self.link_hover.notes.clone();
-                if let Some(entry) = notes.borrow().get(href) {
+                if let Some(entry) = self.link_hover.notes.borrow().get(href) {
                     return entry.clone();
                 }
                 let source = self.path.clone()?;
                 let root = self.workspace_root.clone().or_else(|| source.parent().map(std::path::Path::to_path_buf))?;
-                notes.borrow_mut().insert(href.to_owned(), None);
-                let key = href.to_owned();
-                cx.spawn(async move |this, cx| {
-                    let (title, body) = cx.background_executor().spawn(async move { crate::links::preview(&source, &root, &relative, &heading) }).await;
-                    notes.borrow_mut().insert(key, Some(Card { title, body, address: None }));
-                    let _ = this.update(cx, |_, cx| cx.notify());
-                })
-                .detach();
-                None
+                self.read_card(href, cx, move || crate::links::preview(&source, &root, &relative, &heading))
             }
         }
+    }
+
+    /// Read a card's title and text off the UI thread.
+    fn read_card(&mut self, href: &str, cx: &mut Context<Self>, read: impl FnOnce() -> (String, String) + Send + 'static) -> Option<Card> {
+        let notes = self.link_hover.notes.clone();
+        notes.borrow_mut().insert(href.to_owned(), None);
+        let key = href.to_owned();
+        cx.spawn(async move |this, cx| {
+            let (title, body) = cx.background_executor().spawn(async move { read() }).await;
+            notes.borrow_mut().insert(key, Some(Card { title, body, address: None }));
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+        None
     }
 
     /// The preview card, while one is showing.

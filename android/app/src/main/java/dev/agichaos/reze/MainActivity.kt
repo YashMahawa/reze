@@ -1031,8 +1031,12 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
         val path = target.substringBefore('#')
         when {
             target.length > 4096 -> Unit
-            target.startsWith("#") -> linkPeek = LinkPeek(target, fragment.removePrefix("^"),
-                linkPeekExcerpt(model.state.value.active.content, fragment))
+            target.startsWith("#") -> {
+                val content = model.state.value.active.content
+                val note = footnotePeek(content, fragment)
+                linkPeek = if (note != null) LinkPeek(target, note.first, note.second)
+                    else LinkPeek(target, fragment.removePrefix("^"), linkPeekExcerpt(content, fragment))
+            }
             uri.scheme != null -> linkPeek = LinkPeek(target, uri.host ?: target, "", external = true)
             else -> {
                 val title = android.net.Uri.decode(path.substringAfterLast('/')).substringBeforeLast('.').ifEmpty { path } +

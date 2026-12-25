@@ -58,12 +58,30 @@ internal fun linkTargetAt(line: String, column: Int): String? {
     return autoLink.findAll(line).firstOrNull(::hit)?.let { match -> match.groups[1]?.value ?: match.value }
 }
 
+private val dataPayload = Regex(""";base64,[A-Za-z0-9+/=]+""")
+
+/** The `[^label]` and words of the footnote a `fn-…` anchor names. */
+internal fun footnotePeek(markdown: String, anchor: String): Pair<String, String>? {
+    val hex = anchor.removePrefix("fn-")
+    if (hex == anchor || hex.length % 2 != 0) return null
+    val label = runCatching { ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }.decodeToString() }.getOrNull() ?: return null
+    val lines = markdown.lines()
+    val at = lines.indexOfFirst { it.trimStart().startsWith("[^") && it.substringAfter("[^").substringBefore("]:", "").lowercase() == label }
+    if (at < 0) return null
+    val body = listOf(lines[at].substringAfter("]:").trim()) +
+        lines.drop(at + 1).takeWhile { it.startsWith("    ") || it.startsWith("\t") }.map { it.trim() }
+    return "[^${lines[at].substringAfter("[^").substringBefore("]:")}]" to body.joinToString("\n").take(900)
+}
+
 /**
  * The opening of [markdown] for a preview card: from the heading or `^block`
  * that [fragment] names (to the next heading at the same level or above),
  * else from the top without front matter. At most [maxLines] and [maxChars].
  */
 internal fun linkPeekExcerpt(markdown: String, fragment: String, maxLines: Int = 14, maxChars: Int = 900, anchor: (String, String) -> Int? = ::sourceAnchorOffset): String {
+    // Embedded pictures can be megabytes on one line; cut through, they would read as text.
+    @Suppress("NAME_SHADOWING")
+    val markdown = if (markdown.contains(";base64,")) dataPayload.replace(markdown, ";base64,") else markdown
     var start = 0
     var level = 0
     if (fragment.isNotBlank()) {
@@ -107,7 +125,7 @@ internal fun LinkPeekCard(peek: LinkPeek, onOpen: () -> Unit, onDismiss: () -> U
         ) {
             Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 14.dp)) {
                 Text(peek.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (peek.title != peek.target) Text(peek.target, style = MaterialTheme.typography.bodySmall,
+                if (peek.title != peek.target && !peek.target.startsWith("#fn-")) Text(peek.target, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 when {
                     peek.excerpt == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 20.dp))

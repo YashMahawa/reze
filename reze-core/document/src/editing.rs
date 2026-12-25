@@ -1654,6 +1654,9 @@ const EXCERPT: usize = 420;
 /// note, from the linked heading (or `^block` line), or
 /// from the top past any front matter, without Markdown syntax.
 pub fn link_excerpt(text: &str, heading: &str) -> String {
+    // Embedded pictures can be megabytes on one line; cut through, they would
+    // read as text.
+    let text = &*without_data(text);
     let body = if let Some(id) = heading.strip_prefix('^') {
         let Some(start) = block_offset(text, id) else { return String::new() };
         let start = text.char_indices().nth(start).map_or(text.len(), |(at, _)| at);
@@ -1685,11 +1688,49 @@ fn excerpt_floor(text: &str, at: usize) -> usize {
     at
 }
 
+/// `text` with the payload of every `data:…;base64,` address left out.
+fn without_data(text: &str) -> std::borrow::Cow<'_, str> {
+    const MARK: &str = ";base64,";
+    if !text.contains(MARK) {
+        return text.into();
+    }
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(MARK) {
+        let (before, after) = rest.split_at(at + MARK.len());
+        out.push_str(before);
+        rest = after.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '='));
+    }
+    out.push_str(rest);
+    out.into()
+}
+
+/// The words of the footnote a `#fn-…` anchor names, with its `[^label]`.
+pub fn footnote_excerpt(text: &str, anchor: &str) -> Option<(String, String)> {
+    let hex = anchor.strip_prefix("fn-")?;
+    let bytes = (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok()).collect::<Option<Vec<u8>>>()?;
+    let label = String::from_utf8(bytes).ok()?;
+    let mut lines = text.lines();
+    let (label, first) = lines.by_ref().find_map(|line| {
+        let (found, first) = line.trim_start().strip_prefix("[^")?.split_once("]:")?;
+        (found.to_lowercase() == label).then_some((found, first))
+    })?;
+    let mut body = first.trim().to_owned();
+    for line in lines {
+        if !(line.starts_with("    ") || line.starts_with('\t')) || body.len() > 4096 {
+            break;
+        }
+        body.push('\n');
+        body.push_str(line.trim());
+    }
+    Some((format!("[^{label}]"), plain(&body)))
+}
+
 fn strip_front_matter(text: &str) -> &str {
-    if let Some(rest) = text.strip_prefix("---\n") {
+    if let Some(rest) = text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n")) {
         if let Some(end) = rest.find("\n---") {
             let after = &rest[end + 4..];
-            return after.strip_prefix('\n').unwrap_or(after);
+            return after.trim_start_matches('\r').strip_prefix('\n').unwrap_or(after);
         }
     }
     text
@@ -2054,6 +2095,18 @@ mod tests {
         assert_eq!(link_excerpt(note, "Nowhere"), "");
         let long = format!("{}\n", "word ".repeat(200));
         assert!(link_excerpt(&long, "").ends_with('…'));
+        assert_eq!(link_excerpt("---\r\ntags: [a]\r\n---\r\nBody.\r\n", ""), "Body.");
+        let picture = format!("![Cat](data:image/png;base64,{})\n\nAfter it.\n", "QUJD".repeat(300_000));
+        assert_eq!(link_excerpt(&picture, ""), "Cat\nAfter it.");
+    }
+
+    #[test]
+    fn footnote_excerpts_are_the_definition() {
+        let note = "Text[^Note 1].\n\n[^Note 1]: The **small** print,\n    continued.\n\nMore.\n";
+        let anchor = "fn-6e6f74652031";
+        assert_eq!(footnote_excerpt(note, anchor), Some(("[^Note 1]".into(), "The small print, continued.".into())));
+        assert_eq!(footnote_excerpt(note, "fn-7a"), None);
+        assert_eq!(footnote_excerpt(note, "intro"), None);
     }
 
     fn apply(text: &str, edit: &Edit) -> String {
