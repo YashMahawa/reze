@@ -50,6 +50,48 @@ impl BarLayout {
             wide_modes: width >= 930.0,
         }
     }
+
+    /// The width steps assume short mode names and no formatting button.
+    /// Where the tool bar still needs more than the window has (about 760
+    /// px wide, or longer translations), move more of it into More rather
+    /// than clipping the mode group. `modes` is the group's drawn width,
+    /// `writing` whether the formatting button shows, `percent` the zoom
+    /// field's width.
+    pub(super) fn fit(mut self, width: f32, modes: f32, writing: bool, percent: f32) -> Self {
+        const BUTTON: f32 = 44.0;
+        const GAP: f32 = 4.0;
+        let needed = |layout: &Self| {
+            let buttons = [
+                layout.history, layout.history, layout.save, layout.save && writing, layout.fullscreen,
+                layout.lock, layout.find, layout.actions, layout.actions, true, true,
+            ];
+            let buttons = buttons.into_iter().filter(|shown| *shown).count() as f32;
+            let mut needed = 20.0 + modes + percent + buttons * (BUTTON + GAP) + 2.0 * GAP;
+            if layout.wide_modes {
+                needed += 8.0 + GAP;
+            }
+            if layout.slider {
+                needed += 150.0 + 5.0;
+            }
+            if layout.lock {
+                needed += 17.0 + GAP;
+            }
+            if layout.export_label {
+                needed += 60.0;
+            }
+            needed
+        };
+        if needed(&self) > width {
+            self.history = false;
+        }
+        if needed(&self) > width {
+            self.lock = false;
+        }
+        if needed(&self) > width {
+            self.find = false;
+        }
+        self
+    }
 }
 
 fn divider(p: &Palette) -> gpui::Div {
@@ -60,6 +102,25 @@ impl Workspace {
     pub(super) fn top_bars(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let width = f32::from(window.viewport_size().width);
         let layout = BarLayout::for_width(width, crate::theme::text_scale() as f32);
+        let shown = self.current().map(|view| view.read(cx).mode);
+        let allow_split = Mode::split_fits(width, crate::theme::text_scale() as f32);
+        let padding = if layout.wide_modes { 16.0 } else { 10.0 };
+        let font = gpui::Font { weight: FontWeight(600.0), ..window.text_style().font() };
+        let size = crate::theme::ui(crate::theme::LABEL);
+        let modes: f32 = Mode::ALL
+            .into_iter()
+            .filter(|each| allow_split || *each != Mode::Split)
+            .map(|each| {
+                let label: gpui::SharedString = tr(each.label()).into();
+                let run = gpui::TextRun { len: label.len(), font: font.clone(), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+                f32::from(window.text_system().shape_line(label, size, &[run], None).width) + 2.0 * padding + connected::GAP
+            })
+            .sum();
+        // The active mode of a wide group is padded 3 px more a side.
+        let modes = modes + if layout.wide_modes { 6.0 } else { 0.0 };
+        let writing = shown.is_some_and(|mode| mode.visible(allow_split) != Mode::Read);
+        let percent = f32::from(crate::theme::ui(if layout.wide_modes { 62.0 } else { 54.0 }));
+        let layout = layout.fit(width, modes, writing, percent);
         div()
             .size_full()
             .flex()
@@ -312,6 +373,10 @@ mod tests {
         assert!(wide.open && wide.slider && wide.export_label && wide.actions && wide.history && wide.lock);
         let narrow = BarLayout::for_width(360.0, 1.0);
         assert!(!narrow.open && !narrow.history && !narrow.find && !narrow.save && !narrow.lock && !narrow.fullscreen);
+        // A tool bar that would squeeze the mode group gives up undo and redo.
+        let tight = BarLayout::for_width(760.0, 1.0).fit(760.0, 250.0, true, 54.0);
+        assert!(!tight.history && tight.lock && tight.save);
+        assert_eq!(BarLayout::for_width(1440.0, 1.0).fit(1440.0, 300.0, true, 62.0), wide);
         // Larger interface text makes every step come sooner.
         assert!(!BarLayout::for_width(1200.0, 1.5).slider);
     }
