@@ -16,7 +16,7 @@ for file in /usr/share/applications/dev.agichaos.Reze.desktop /usr/share/mime/pa
 done
 if [ -f /usr/share/mime/mime.cache ]; then
     grep -q 'vnd.reze' /usr/share/mime/globs2 || fail ".reze MIME type not registered"
-    grep -q 'vnd.reze.smd' /usr/share/mime/globs2 || fail ".smd MIME type not registered"
+    grep -q 'vnd.supermd.smd' /usr/share/mime/globs2 || fail ".smd MIME type not registered"
 fi
 HOME=$(mktemp -d "${RUNNER_TEMP:-/var/tmp}/home.XXXXXX")
 export HOME
