@@ -9,6 +9,8 @@ Reze 1.0.1 redesigns step cards, adds a formatting toolbar, and fixes what 1.0.0
 - **`==Highlights==` are drawn.**
 - **Keyboard shortcuts** can be searched, and on macOS tabs switch as they do in Chrome (⌥⌘←/→, ⌃Tab, ⌘1–9).
 - **Fullscreen** has its own Settings button.
+- **Drag tabs between windows.** The dragged tab stays visible outside the window; drop it to open a new window or onto another window's tab bar.
+- **Better link previews.** Section links and footnotes show their text, and previews stay current and fit narrow windows.
 - **A new `reze` skill for AI agents,** including animated GIFs. Install it with `npx skills add https://github.com/YashMahawa/reze`, or in Claude Code with `/plugin marketplace add YashMahawa/reze` and `/plugin install reze@reze`.
 
 ## Fixes
@@ -19,7 +21,7 @@ Reze 1.0.1 redesigns step cards, adds a formatting toolbar, and fixes what 1.0.0
 - Centre lock keeps a zoomed page centred, and touchpad zoom is steadier.
 - Long code lines stay in their box, and themes reach every button.
 - Linux windows without server decorations can be resized from their edges.
-- Android: Source view indentation, landscape step cards, Live diagram boxes, finding copied LaTeX, search highlighting inside maths and tables, and pasting pictures.
+- Android: the keyboard comes up from the tools panel before the first tap, Source view indentation, landscape step cards, Live diagram boxes, finding copied LaTeX, search highlighting inside maths and tables, and pasting pictures.
 - The command line and MCP server: save-as, live titles, export paths and clearer errors.
 
 ## Downloads
@@ -40,9 +42,8 @@ Reze 1.0.1 redesigns step cards, adds a formatting toolbar, and fixes what 1.0.0
 
 ## Known gaps
 
-- Dragging a tab out of the window does not follow the pointer.
-- ⌘, may not open Settings on some Macs; use the menu or the Settings button.
-- Android Source view: reopening a collapsed section can overlap text.
+- A dragged tab is shown as a small label, not the whole window. On Wayland the desktop chooses where a new window opens.
+- Footnotes have no preview in Live on computers.
 - The new design is not yet checked on every screen: expect rough edges at unusual display scales and in narrow windows.
 - Screen reader support has not been verified.
 - macOS is ad-hoc signed and not notarized. Drag it to Applications and open it; on the warning click **Done** (not Move to Bin), then use System Settings → Privacy & Security → **Open Anyway**.
