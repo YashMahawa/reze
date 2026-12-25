@@ -1,6 +1,7 @@
 package dev.agichaos.reze
 
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -102,6 +103,8 @@ private class ChartSeries(val curve: Evaluator?, val points: List<Pair<Double, D
 private class Chart(val title: String, val xMin: Double, val xMax: Double, val steps: Int, val yMin: Double?, val yMax: Double?,
                     val series: List<ChartSeries>, val sliders: List<ChartSlider>)
 
+internal fun isChart(source: String): Boolean = runCatching { parseChart(source) }.isSuccess
+
 private fun parseChart(source: String): Chart {
     val json = JSONObject(source)
     val x = json.optJSONObject("x"); val y = json.optJSONObject("y")
@@ -124,7 +127,8 @@ internal fun ReadChart(source: String, textSize: Float): Boolean {
     val values = remember(source) { mutableStateMapOf<String, Float>().apply { chart.sliders.forEach { put(it.name, it.value) } } }
     val palette = MaterialTheme.colorScheme
     val colors = listOf(palette.primary, palette.tertiary, palette.secondary, palette.error)
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainer).padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainer)
+        .then(if (palette.surface == Color.Black) Modifier.border(1.dp, palette.outlineVariant, RoundedCornerShape(16.dp)) else Modifier).padding(16.dp)) {
         if (chart.title.isNotEmpty()) Text(chart.title, fontWeight = FontWeight.Bold, fontSize = textSize.sp, color = palette.onSurface)
         val scope = values.mapValues { it.value.toDouble() }
         val samples = chart.series.map { series ->

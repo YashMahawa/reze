@@ -566,4 +566,7 @@
     <string name="tool_quote">Zitat</string>
     <string name="show_keyboard">Tastatur einblenden</string>
     <string name="tool_image">Bild oder Datei einfügen…</string>
+    <string name="copy_source">Quelltext kopieren</string>
+    <string name="source_copied">Quelltext kopiert.</string>
+    <string name="formula">Formel</string>
 </resources>

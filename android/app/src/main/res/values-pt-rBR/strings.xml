@@ -569,4 +569,7 @@
     <string name="tool_quote">Citação</string>
     <string name="show_keyboard">Mostrar teclado</string>
     <string name="tool_image">Inserir imagem ou arquivo…</string>
+    <string name="copy_source">Copiar código-fonte</string>
+    <string name="source_copied">Código-fonte copiado.</string>
+    <string name="formula">Fórmula</string>
 </resources>

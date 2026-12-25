@@ -563,4 +563,7 @@
     <string name="tool_quote">Kutipan</string>
     <string name="show_keyboard">Tampilkan keyboard</string>
     <string name="tool_image">Sisipkan gambar atau berkas…</string>
+    <string name="copy_source">Salin sumber</string>
+    <string name="source_copied">Sumber disalin.</string>
+    <string name="formula">Rumus</string>
 </resources>

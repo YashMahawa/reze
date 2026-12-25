@@ -572,4 +572,7 @@
     <string name="tool_quote">Цитата</string>
     <string name="show_keyboard">Показать клавиатуру</string>
     <string name="tool_image">Вставить изображение или файл…</string>
+    <string name="copy_source">Копировать исходник</string>
+    <string name="source_copied">Исходник скопирован.</string>
+    <string name="formula">Формула</string>
 </resources>

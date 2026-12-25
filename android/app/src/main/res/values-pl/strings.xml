@@ -572,4 +572,7 @@
     <string name="tool_quote">Cytat</string>
     <string name="show_keyboard">Pokaż klawiaturę</string>
     <string name="tool_image">Wstaw obraz lub plik…</string>
+    <string name="copy_source">Kopiuj źródło</string>
+    <string name="source_copied">Skopiowano źródło.</string>
+    <string name="formula">Wzór</string>
 </resources>

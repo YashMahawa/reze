@@ -613,4 +613,7 @@
     <string name="tool_quote">Quote</string>
     <string name="show_keyboard">Show keyboard</string>
     <string name="tool_image">Insert image or file…</string>
+    <string name="copy_source">Copy source</string>
+    <string name="source_copied">Copied the source.</string>
+    <string name="formula">Formula</string>
 </resources>

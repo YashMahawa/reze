@@ -563,4 +563,7 @@
     <string name="tool_quote">인용</string>
     <string name="show_keyboard">키보드 표시</string>
     <string name="tool_image">이미지 또는 파일 삽입…</string>
+    <string name="copy_source">소스 복사</string>
+    <string name="source_copied">소스를 복사했습니다.</string>
+    <string name="formula">수식</string>
 </resources>

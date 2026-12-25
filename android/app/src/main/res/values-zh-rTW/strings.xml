@@ -563,4 +563,7 @@
     <string name="tool_quote">引用</string>
     <string name="show_keyboard">顯示鍵盤</string>
     <string name="tool_image">插入圖片或檔案…</string>
+    <string name="copy_source">複製原始碼</string>
+    <string name="source_copied">已複製原始碼。</string>
+    <string name="formula">公式</string>
 </resources>

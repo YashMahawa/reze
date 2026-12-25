@@ -566,4 +566,7 @@
     <string name="tool_quote">उद्धरण</string>
     <string name="show_keyboard">कीबोर्ड दिखाएँ</string>
     <string name="tool_image">छवि या फ़ाइल डालें…</string>
+    <string name="copy_source">स्रोत कॉपी करें</string>
+    <string name="source_copied">स्रोत कॉपी हो गया।</string>
+    <string name="formula">सूत्र</string>
 </resources>

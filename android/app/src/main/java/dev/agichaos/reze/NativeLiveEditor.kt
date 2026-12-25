@@ -1635,7 +1635,7 @@ internal class NativeLiveEditor(
         val element = parsed?.elements?.firstOrNull { offset >= it.start && offset <= it.end && (it.kind == "image" || it.kind == "diagram") } ?: return false
         val source = element.data.getString(3)
         val look = look
-        open(if (element.kind == "diagram") ViewerRequest(context.getString(R.string.viewer_diagram)) { maxSide ->
+        open(if (element.kind == "diagram") ViewerRequest(context.getString(R.string.viewer_diagram), source) { maxSide ->
             val mermaid = element.data.getBoolean(4)
             if (mermaid) Pictures.viewerDiagram(source, look.paper, look.accent, maxSide)
             else if (Pictures.themesSvg(look.svgMode)) Pictures.viewerThemedSvg(source, look.paper, look.ink, look.svgMode, maxSide)

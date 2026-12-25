@@ -48,6 +48,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -141,7 +142,8 @@ internal class ViewerSharpen(val svg: String, val adapt: ((Bitmap) -> Bitmap)?)
  * [maxSide] pixels on its long edge (diagrams render sharper than the page's
  * copy, so zooming stays crisp).
  */
-internal class ViewerRequest(val title: String, val load: suspend (maxSide: Int) -> ViewerContent?)
+/** [source]: a drawn block's own Markdown or TeX, which "Copy source" gives. */
+internal class ViewerRequest(val title: String, val source: String? = null, val load: suspend (maxSide: Int) -> ViewerContent?)
 
 /** Pure zoom maths shared by gestures, buttons and keys; unit tested. */
 internal object ViewerMath {
@@ -387,6 +389,15 @@ internal fun ImmersiveViewer(request: ViewerRequest, motion: Boolean, onDismiss:
                     }
                     IconButton(onClick = { zoomBy(1.25f) }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Add, stringResource(R.string.viewer_zoom_in)) }
                     IconButton(onClick = { settle(1f, Offset.Zero); poke++ }, Modifier.size(48.dp)) { Icon(Icons.Rounded.FitScreen, stringResource(R.string.viewer_fit)) }
+                    request.source?.let { source ->
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        val copied = stringResource(R.string.source_copied)
+                        IconButton(onClick = {
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                .setPrimaryClip(android.content.ClipData.newPlainText(request.title, source))
+                            android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_SHORT).show()
+                        }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Code, stringResource(R.string.copy_source)) }
+                    }
                     // Copy or share the picture (as on GTK's picture menu).
                     content?.let { shown ->
                         val context = androidx.compose.ui.platform.LocalContext.current

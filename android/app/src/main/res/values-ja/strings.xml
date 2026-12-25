@@ -563,4 +563,7 @@
     <string name="tool_quote">引用</string>
     <string name="show_keyboard">キーボードを表示</string>
     <string name="tool_image">画像またはファイルを挿入…</string>
+    <string name="copy_source">ソースをコピー</string>
+    <string name="source_copied">ソースをコピーしました。</string>
+    <string name="formula">数式</string>
 </resources>

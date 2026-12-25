@@ -578,4 +578,7 @@
     <string name="tool_quote">اقتباس</string>
     <string name="show_keyboard">إظهار لوحة المفاتيح</string>
     <string name="tool_image">إدراج صورة أو ملف…</string>
+    <string name="copy_source">نسخ المصدر</string>
+    <string name="source_copied">تم نسخ المصدر.</string>
+    <string name="formula">صيغة</string>
 </resources>

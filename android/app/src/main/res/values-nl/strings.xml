@@ -566,4 +566,7 @@
     <string name="tool_quote">Citaat</string>
     <string name="show_keyboard">Toetsenbord tonen</string>
     <string name="tool_image">Afbeelding of bestand invoegen…</string>
+    <string name="copy_source">Bron kopiëren</string>
+    <string name="source_copied">Bron gekopieerd.</string>
+    <string name="formula">Formule</string>
 </resources>

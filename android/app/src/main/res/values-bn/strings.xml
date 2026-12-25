@@ -566,4 +566,7 @@
     <string name="tool_quote">উদ্ধৃতি</string>
     <string name="show_keyboard">কিবোর্ড দেখান</string>
     <string name="tool_image">ছবি বা ফাইল যোগ করুন…</string>
+    <string name="copy_source">সোর্স কপি করুন</string>
+    <string name="source_copied">সোর্স কপি হয়েছে।</string>
+    <string name="formula">সূত্র</string>
 </resources>

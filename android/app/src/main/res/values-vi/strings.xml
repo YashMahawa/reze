@@ -563,4 +563,7 @@
     <string name="tool_quote">Trích dẫn</string>
     <string name="show_keyboard">Hiện bàn phím</string>
     <string name="tool_image">Chèn ảnh hoặc tệp…</string>
+    <string name="copy_source">Sao chép mã nguồn</string>
+    <string name="source_copied">Đã sao chép mã nguồn.</string>
+    <string name="formula">Công thức</string>
 </resources>
