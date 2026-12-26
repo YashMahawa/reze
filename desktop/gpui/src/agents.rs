@@ -112,6 +112,8 @@ pub fn restore() {
             eprintln!("{}", crate::i18n::trf("Live Agent Access could not start: {error}", &[("error", &error)]));
         }
     }
+    crate::agent_cli::relay::ENABLED.store(agent_bridge::is_running(), std::sync::atomic::Ordering::Release);
+    crate::agent_cli::relay::start();
 }
 
 /// The Live Agent Access switch: start or stop the bridge, then keep the choice.
@@ -124,6 +126,7 @@ pub fn access_switched(on: bool) -> Result<(), String> {
         agent_bridge::stop();
         return Err(error.to_string());
     }
+    crate::agent_cli::relay::ENABLED.store(on, std::sync::atomic::Ordering::Release);
     Ok(())
 }
 

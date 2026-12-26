@@ -7,7 +7,7 @@ pub mod platform;
 pub mod shortcuts;
 pub mod unsaved;
 pub mod update;
-mod private;
+pub mod private;
 
 /// Where every app's Report a bug opens: a new issue on GitHub.
 pub const REPORT_BUG_URL: &str = "https://github.com/YashMahawa/reze/issues/new";

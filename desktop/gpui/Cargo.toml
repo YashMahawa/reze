@@ -14,6 +14,8 @@ name = "reze"
 path = "src/main.rs"
 
 [dependencies]
+tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
+qrcode = { version = "0.14", default-features = false }
 futures = "0.3"
 # Verifies an update's Ed25519 signature.
 ring = "0.17"
