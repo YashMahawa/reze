@@ -226,7 +226,7 @@
     <string name="section_writing">Scrittura e scorciatoie</string>
     <string name="section_writing_desc">Ortografia, LaTeX, testo selezionato e Python</string>
     <string name="section_agent">Connessione agli agenti</string>
-    <string name="section_agent_desc">Associa e gestisci l\'accesso degli agenti locali</string>
+    <string name="section_agent_desc">Consenti all’IA di leggere e modificare le note aperte</string>
     <string name="section_storage">Spazio di archiviazione</string>
     <string name="section_storage_desc">Esamina lo spazio usato dall\'app</string>
     <string name="section_updates">Aggiornamenti e informazioni</string>
@@ -368,7 +368,6 @@
     <string name="could_not_open_github">Impossibile aprire le versioni su GitHub: %1$s</string>
     <string name="update_notification_permissions">Permessi per le notifiche di aggiornamento</string>
     <string name="live_agent_access">Accesso agenti dal vivo</string>
-    <string name="agent_intro">Inserisci il tuo server relay di Reze o importa un file di associazione attendibile. Collega un client IA alle schede aperte su questo dispositivo. L\'accesso è disattivato per impostazione predefinita; il relay non memorizza le note.</string>
     <string name="relay_origin">Origine HTTPS del relay</string>
     <string name="agent_state_connected">Connesso</string>
     <string name="agent_state_connecting">Connessione in corso</string>
@@ -379,7 +378,6 @@
     <string name="join_pairing">Unisciti con un file di associazione…</string>
     <string name="export_pairing">Esporta file di associazione attendibile…</string>
     <string name="export_skill">Esporta pacchetto skill (.zip)…</string>
-    <string name="copy_mcp_url">Copia URL MCP privato</string>
     <string name="save_setup">Salva istruzioni di configurazione…</string>
     <string name="agent_explain">Il file di associazione autorizza dispositivi attendibili; non è destinato a un client IA. Al client IA dai solo l\'URL MCP privato. Ogni telefono o finestra aperta ha la propria chiave. Disattivare l\'accesso scollega questa app. Revocare rimuove questo dispositivo dal relay e cancella le sue credenziali.</string>
     <string name="revoke_device">Revoca l\'accesso agenti di questo dispositivo</string>
@@ -404,7 +402,6 @@
     <string name="skill_save_failed">Impossibile salvare il pacchetto skill</string>
     <string name="join_first">Prima crea un\'area di lavoro o unisciti a una</string>
     <string name="could_not_load_skill">Impossibile caricare il pacchetto skill: %1$s</string>
-    <string name="mcp_copied">URL privato del connettore MCP copiato. Condividilo solo con il client IA previsto.</string>
     <string name="applied_theme">%1$s applicato</string>
     <string name="theme_not_applied">Tema non applicato; mantenuto l\'aspetto precedente. %1$s</string>
     <string name="removed_item">%1$s rimosso</string>
@@ -530,8 +527,6 @@
     <string name="replaced_count">Sostituiti: %1$d</string>
     <string name="source_line_numbers">Numeri di riga e piegatura in Sorgente</string>
     <string name="report_bug">Segnala un bug</string>
-    <string name="quick_link">Link rapido</string>
-    <string name="quick_link_idle">Ottieni un link MCP pubblico in pochi secondi. Nessun account necessario.</string>
     <string name="get_a_link">Ottieni un link</string>
     <string name="getting_link">Creazione del link…</string>
     <string name="quick_link_online">Online</string>
@@ -541,13 +536,8 @@
     <string name="token_in_link">Inserisci il token di accesso nel link</string>
     <string name="could_not_get_link">Impossibile ottenere un link</string>
     <string name="try_again">Riprova</string>
-    <string name="quick_link_expired">Il tuo ultimo link (%1$s) ha smesso di funzionare alla chiusura di Reze. I link rapidi cambiano ogni volta: ottienine uno nuovo e dallo ai tuoi agenti.</string>
-    <string name="quick_link_relay">Relay</string>
-    <string name="quick_link_intro">Raggiungi le note aperte qui da claude.ai, ChatGPT o un agente su un altro computer. Tocca Ottieni un link: Reze apre un tunnel rapido Cloudflare gratuito su questo telefono, senza account e senza server Reze.</string>
     <string name="quick_link_downloading">Download dello strumento tunnel: %1$s di %2$s</string>
     <string name="quick_link_first_use">Il primo link scarica in Reze lo strumento tunnel di Cloudflare (circa 30 MB).</string>
-    <string name="quick_link_online_body">Gli agenti possono raggiungere le note aperte qui finché non tocchi Interrompi o chiudi Reze.</string>
-    <string name="quick_link_paste">Incollalo come connettore personalizzato in claude.ai o ChatGPT. Contiene il tuo token, quindi tienilo privato. L’indirizzo cambia ogni volta che ottieni un link.</string>
     <string name="quick_link_header_only">Questo link da solo viene rifiutato: gli agenti devono inviare il token di accesso come intestazione (Authorization: Bearer).</string>
     <string name="token_in_link_help">Un link rapido è pubblico, quindi ogni richiesta deve portare il tuo token privato. Nel link funziona con claude.ai e ChatGPT; disattivato, gli agenti devono inviarlo come intestazione.</string>
     <string name="rename_item">Rinomina %1$s</string>
@@ -575,4 +565,33 @@
     <string name="scan_pairing">Scansiona il codice</string>
     <string name="scan_guide">Inquadra il codice QR dell’altro dispositivo.</string>
     <string name="scan_unavailable">Fotocamera non disponibile. Consenti l’accesso nelle impostazioni o apri un file di abbinamento.</string>
+    <!-- Settings › Agent connection -->
+    <string name="ai_where">Dov’è la tua IA?</string>
+    <string name="ai_on_computer">Su un computer</string>
+    <string name="ai_elsewhere">Altrove</string>
+    <string name="ai_get_link">Ottieni un link e incollalo nella tua IA.</string>
+    <string name="ai_paste_web">Incollalo nelle impostazioni della tua IA come connettore personalizzato.</string>
+    <string name="ai_paste_computer">Aggiungilo alla tua app come server remoto.</string>
+    <string name="ai_expired">L’ultimo link non funziona più. Ottienine uno nuovo e dallo alla tua IA.</string>
+    <string name="ai_link_changes">Questo link cambia ogni volta e smette di funzionare quando chiudi Reze.</string>
+    <string name="ai_devices">I tuoi dispositivi</string>
+    <string name="ai_devices_desc">Aggiungi o rimuovi dispositivi, o usa il tuo server.</string>
+    <string name="ai_advanced">Avanzate</string>
+    <string name="ai_advanced_desc">Token di accesso, configurazione manuale, guide e skill.</string>
+    <string name="ai_open_pairing">Apri file di configurazione o associazione</string>
+    <string name="ai_first_device">Primo dispositivo: apri il file di configurazione del tuo server entro 15 minuti.</string>
+    <string name="ai_other_device">Altro dispositivo: premi Aggiungi dispositivo sul primo, poi apri qui il suo file.</string>
+    <string name="ai_add_device">Aggiungi dispositivo</string>
+    <string name="ai_refresh">Aggiorna dispositivi</string>
+    <string name="ai_remove_all">Rimuovi tutti i dispositivi</string>
+    <string name="ai_confirm">Premi di nuovo per confermare</string>
+    <string name="ai_this_phone">Questo telefono</string>
+    <string name="ai_computer">Computer</string>
+    <string name="ai_once">Usa questo codice una sola volta, entro cinque minuti. Tienilo privato.</string>
+    <string name="ai_temporary">Link temporaneo</string>
+    <string name="ai_disclosure">Chiunque abbia il link IA può cercare, aprire, creare, modificare ed esportare note in questa cartella e accedere alle schede aperte.</string>
+    <string name="ai_share">Condividi schede e cartella di lavoro</string>
+    <string name="ai_update_relay">Aggiorna il Worker del relay e riconnettiti.</string>
+    <string name="ai_offline">Offline</string>
+    <string name="ai_remove">Rimuovi</string>
 </resources>

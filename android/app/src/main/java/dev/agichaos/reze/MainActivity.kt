@@ -3185,7 +3185,7 @@ internal fun OpenNotesGlyph() {
                 Text(stringResource(R.string.monochrome_icon_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (section == "Python") SettingsGroup(stringResource(R.string.python_title)) { PythonSettings() }
-            if (section == "Agent connection") SettingsGroup(stringResource(R.string.live_agent_access)) { AgentAccessSettings(activity) }
+            if (section == "Agent connection") SettingsGroup(stringResource(R.string.ai_where)) { AgentAccessSettings(activity) }
             if (section == "Storage") SettingsGroup(stringResource(R.string.storage_diagnostics)) {
                 Text(stringResource(R.string.storage_desc), style = MaterialTheme.typography.bodyMedium)
                 FilledTonalButton(onClick = model::inspectStorage, enabled = !state.storageScanning) {
@@ -3241,9 +3241,11 @@ internal fun OpenNotesGlyph() {
     var pending by remember { mutableStateOf<JSONObject?>(null) }
     var devices by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var confirm by remember { mutableStateOf("") }
+    // Messages show in the part of the page they are about.
+    var place by remember { mutableStateOf("devices") }
     fun runRequest(task: () -> JSONObject, done: (JSONObject) -> Unit) {
         if (busy) return
-        busy = true
+        busy = true; place = "devices"
         scope.launch {
             try {
                 val reply = withContext(Dispatchers.IO) { task() }
@@ -3265,6 +3267,7 @@ internal fun OpenNotesGlyph() {
         }
     }
     fun joinWorkspace(text: String) {
+        place = "devices"
         pending = runCatching {
             require(text.toByteArray().size <= 8192)
             JSONObject(text).also { AgentAccessState.validateOrigin(it.getString("serverOrigin")) }
@@ -3297,41 +3300,70 @@ internal fun OpenNotesGlyph() {
     val guideExport = rememberByteDocumentExporter("text/markdown", stringResource(R.string.guide_write_failed), stringResource(R.string.setup_saved), stringResource(R.string.guide_save_failed), activity.contentResolver) { message = it }
     val skillExport = rememberByteDocumentExporter("application/zip", stringResource(R.string.skill_write_failed), stringResource(R.string.skill_saved), stringResource(R.string.skill_save_failed), activity.contentResolver) { message = it }
     val config = activity.agentConfigForThisWindow() ?: activity.agentAccessState.currentConfig()
-    // The desktops' Cloud MCP quick link, or the relay (a server of your own).
-    var tab by rememberSaveable { mutableStateOf(if (config != null) "relay" else "quick") }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        listOf("quick" to stringResource(R.string.quick_link), "relay" to stringResource(R.string.quick_link_relay)).forEachIndexed { index, (key, name) ->
-            ToggleButton(checked = tab == key, onCheckedChange = { tab = key }, shapes = connectedShapes(index, 1), colors = connectedColors(),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton }) { Text(name, maxLines = 1) }
-        }
+    var where by rememberSaveable { mutableStateOf("elsewhere") }
+    var devicesOpen by rememberSaveable { mutableStateOf(false) }
+    var advancedOpen by rememberSaveable { mutableStateOf(false) }
+    val quickOn = QuickLink.state !is QuickLink.State.Off
+    fun share(on: Boolean) {
+        enabled = on
+        activity.agentAccessState.setEnabled(on)
+        activity.refreshAgentRelay()
     }
-    Spacer(Modifier.height(12.dp))
-    if (tab == "quick") { QuickLinkSettings(activity); return }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (config == null) {
-            Text("Connect your device", style = MaterialTheme.typography.titleMedium)
-            Text("On your first device, open Reze-setup.json within 15 minutes of setting up your server.")
-            Text("For another device, choose Add device on your first one. Scan its code or open the pairing file.")
-        } else Text(config.serverOrigin, style = MaterialTheme.typography.bodyMedium)
-        val relayState = stringResource(when (activity.agentRelayState) { AgentRelayClient.State.CONNECTED -> R.string.agent_state_connected; AgentRelayClient.State.CONNECTING -> R.string.agent_state_connecting; else -> R.string.agent_state_disconnected })
-        if (config?.personal == true) {
-            Text("Anyone with the AI link can search, open, create, edit and export notes in the current folder and access open tabs.")
-            if (activity.agentRelayState == AgentRelayClient.State.INCOMPATIBLE) Text("Update your relay Worker and reconnect.")
+    @Composable fun Said(at: String) {
+        if (message.isNotBlank() && place == at) Text(message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+            listOf(Triple("computer", R.string.ai_on_computer, "Claude Code, Codex, Cursor"), Triple("elsewhere", R.string.ai_elsewhere, "claude.ai, ChatGPT")).forEachIndexed { index, (key, name, apps) ->
+                ToggleButton(checked = where == key, onCheckedChange = { where = key }, shapes = connectedShapes(index, 1), colors = connectedColors(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 72.dp).semantics { role = Role.RadioButton }) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(stringResource(name), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                        Text(apps, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                    }
+                }
+            }
         }
-        if (config != null) SwitchRow(if (config.personal) "Share tabs and workspace folder" else stringResource(R.string.live_agent_access), enabled,
-            description = if (enabled) stringResource(R.string.agent_status_on, relayState) else stringResource(R.string.agent_status_off)) { checked ->
-            enabled = checked
-            activity.agentAccessState.setEnabled(checked)
-            activity.refreshAgentRelay()
+        val paste = stringResource(if (where == "computer") R.string.ai_paste_computer else R.string.ai_paste_web)
+        // The paired relay's link when there is one, else a quick link. A quick
+        // link left running always shows, so it can be stopped.
+        if (config != null) AgentCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (enabled) stringResource(relayStateText(activity.agentRelayState)) else stringResource(R.string.ai_get_link),
+                    Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.titleMedium)
+                if (enabled) OutlinedButton(onClick = { share(false) }) { Text(stringResource(R.string.stop)) }
+                else Button(onClick = { share(true) }) { Text(stringResource(R.string.get_a_link)) }
+            }
+            if (enabled) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // The link itself stays off the screen: it is a password.
+                    Text(config.serverOrigin.removePrefix("https://") + "/…", Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                    Button(onClick = {
+                        activity.getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Reze AI link", config.mcpUrl))
+                        place = "main"; message = activity.getString(R.string.copied)
+                    }) { Text(stringResource(R.string.copy)) }
+                }
+                Text(paste, style = MaterialTheme.typography.bodyLarge)
+            }
+            AiDisclosure()
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (config == null || quickOn) QuickLinkCard(activity, paste)
+        Said("main")
+        AgentDisclosureRow(stringResource(R.string.ai_devices), stringResource(R.string.ai_devices_desc), devicesOpen) { devicesOpen = !devicesOpen }
+        if (devicesOpen) {
             if (config == null) {
+                Text(stringResource(R.string.ai_first_device), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.ai_other_device), style = MaterialTheme.typography.bodyLarge)
                 val openFile = {
                     scanning = false
                     pairingImport.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
                 }
-                FilledTonalButton(enabled = !busy, onClick = openFile) { Text(stringResource(R.string.open_file)) }
-                OutlinedButton(enabled = !busy, onClick = { scanning = true }) { Text(stringResource(R.string.scan_pairing)) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilledTonalButton(enabled = !busy, onClick = openFile) { Text(stringResource(R.string.ai_open_pairing)) }
+                    OutlinedButton(enabled = !busy, onClick = { scanning = true }) { Text(stringResource(R.string.scan_pairing)) }
+                }
                 if (scanning) PairingScanner(
                     onDismiss = { scanning = false },
                     onFile = openFile,
@@ -3349,28 +3381,49 @@ internal fun OpenNotesGlyph() {
                         } else enroll(host, file)
                     }) { Text(if (file.optString("format") == "reze-owner-setup") "Set up sharing" else "Join devices") }
                 }
-            } else if (config.personal) {
-                Text("This phone · ${config.deviceId.take(8)}", modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium)
-                if (config.owner) OutlinedButton(enabled = !busy, onClick = {
-                    runRequest({ PersonalRelay.post(config.serverOrigin, "${config.groupId}/invite", JSONObject(), config) }) {
-                        require(it.getString("invite").matches(Regex("[0-9a-f]{64}")))
-                        invite = JSONObject().put("format", "reze-agent-pairing").put("version", 2)
-                            .put("serverOrigin", config.serverOrigin).put("groupId", config.groupId).put("invite", it.getString("invite")).toString()
+            } else {
+                SwitchRow(if (config.personal) stringResource(R.string.ai_share) else stringResource(R.string.live_agent_access), enabled,
+                    description = if (enabled) stringResource(R.string.agent_status_on, stringResource(relayStateText(activity.agentRelayState))) else stringResource(R.string.agent_status_off)) { share(it) }
+                if (config.personal) AiDisclosure()
+                else Text(stringResource(R.string.agent_explain), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${stringResource(R.string.ai_this_phone)} · ${config.deviceId.take(8)}", style = MaterialTheme.typography.titleMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (config.personal) {
+                        if (config.owner) FilledTonalButton(enabled = !busy, onClick = {
+                            runRequest({ PersonalRelay.post(config.serverOrigin, "${config.groupId}/invite", JSONObject(), config) }) {
+                                require(it.getString("invite").matches(Regex("[0-9a-f]{64}")))
+                                invite = JSONObject().put("format", "reze-agent-pairing").put("version", 2)
+                                    .put("serverOrigin", config.serverOrigin).put("groupId", config.groupId).put("invite", it.getString("invite")).toString()
+                            }
+                        }) { Text(stringResource(R.string.ai_add_device)) }
+                        OutlinedButton(enabled = !busy, onClick = {
+                            runRequest({ PersonalRelay.post(config.serverOrigin, "${config.groupId}/devices", JSONObject(), config) }) {
+                                val rows = it.getJSONArray("devices")
+                                devices = List(rows.length()) { i -> rows.getJSONObject(i) }
+                            }
+                        }) { Text(stringResource(R.string.ai_refresh)) }
+                    } else OutlinedButton(onClick = {
+                        place = "devices"
+                        activity.agentAccessState.currentPairingFile()?.let { pairingExport("Reze-pairing.json", it.toByteArray()) }
+                    }) { Text(stringResource(R.string.export_pairing)) }
+                }
+                invite?.let { raw ->
+                    LaunchedEffect(raw) { kotlinx.coroutines.delay(300000); invite = null }
+                    val qr = remember(raw) {
+                        val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(raw, com.google.zxing.BarcodeFormat.QR_CODE, 640, 640)
+                        android.graphics.Bitmap.createBitmap(IntArray(640*640) { if (matrix[it%640,it/640]) -16777216 else -1 }, 640, 640, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
                     }
-                }) { Text("Add device") }
-                OutlinedButton(enabled = !busy, onClick = {
-                    runRequest({ PersonalRelay.post(config.serverOrigin, "${config.groupId}/devices", JSONObject(), config) }) {
-                        val rows = it.getJSONArray("devices")
-                        devices = List(rows.length()) { i -> rows.getJSONObject(i) }
-                    }
-                }) { Text("Refresh devices") }
+                    Text(stringResource(R.string.ai_once), style = MaterialTheme.typography.bodyLarge)
+                    androidx.compose.foundation.Image(qr, "Pairing code", Modifier.size(256.dp))
+                    OutlinedButton(onClick = { place = "devices"; pairingExport("Reze-pairing.json", raw.toByteArray()) }) { Text(stringResource(R.string.export_pairing)) }
+                }
                 devices.forEach { row ->
                     val id = row.optString("deviceId")
                     if (id == config.deviceId) return@forEach
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("${if (row.optString("platform") == "android") "Android" else "Computer"} · ${id.take(8)}")
-                            Text(if (row.optBoolean("connected")) "Online" else "Offline", style = MaterialTheme.typography.bodySmall)
+                            Text("${if (row.optString("platform") == "android") "Android" else stringResource(R.string.ai_computer)} · ${id.take(8)}", style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(if (row.optBoolean("connected")) R.string.quick_link_online else R.string.ai_offline), style = MaterialTheme.typography.bodyMedium)
                         }
                         if (config.owner) TextButton(enabled = !busy, onClick = {
                             if (confirm != id) confirm = id else {
@@ -3380,123 +3433,134 @@ internal fun OpenNotesGlyph() {
                                     confirm = ""
                                 }
                             }
-                        }) { Text(if (confirm == id) "Confirm removal" else "Remove") }
+                        }) { Text(stringResource(if (confirm == id) R.string.ai_confirm else R.string.ai_remove)) }
                     }
                 }
-            } else OutlinedButton(onClick = {
-                activity.agentAccessState.currentPairingFile()?.let { pairingExport("Reze-pairing.json", it.toByteArray()) }
-            }) { Text(stringResource(R.string.export_pairing)) }
-
+                TextButton(enabled = !busy, onClick = {
+                    if (config.owner && confirm != "all") { confirm = "all"; return@TextButton }
+                    invite = null
+                    devices = emptyList()
+                    place = "devices"
+                    message = activity.getString(R.string.agent_revoking)
+                    activity.revokeAgentAccess { confirmed ->
+                        enabled = false
+                        message = activity.getString(if (confirmed) R.string.agent_revoked else R.string.agent_revoke_unconfirmed)
+                        activity.refreshAgentRelay()
+                    }
+                }) { Text(stringResource(if (!config.owner) R.string.revoke_device else if (confirm == "all") R.string.ai_confirm else R.string.ai_remove_all)) }
+            }
+            Said("devices")
         }
-        if (config != null) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AgentDisclosureRow(stringResource(R.string.ai_advanced), stringResource(R.string.ai_advanced_desc), advancedOpen) { advancedOpen = !advancedOpen }
+        if (advancedOpen) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilledTonalButton(onClick = {
-                    val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Reze MCP connector", config.mcpUrl))
-                    message = activity.getString(R.string.mcp_copied)
-                }) { Text(if (config.personal) "Copy AI link" else stringResource(R.string.copy_mcp_url)) }
-                TextButton(onClick = {
-                    val skill = runCatching { activity.assets.open("bundled/reze-agent-SKILL.md").bufferedReader().use { it.readText() } }.getOrNull()
-                    guideExport("Reze-Live-Agent-setup.md", AgentSetupGuide.instructions(config, skill).toByteArray(Charsets.UTF_8))
-                }) { Text(if (config.personal) "Save guide" else stringResource(R.string.save_setup)) }
-                TextButton(onClick = {
+                    place = "advanced"
                     runCatching { activity.assets.open("bundled/reze-skill.zip").use { it.readBytes() } }
                         .onSuccess { bytes -> skillExport("reze-skill.zip", bytes) }
                         .onFailure { message = activity.getString(R.string.could_not_load_skill, it.message.orEmpty()) }
-                }) { Text(if (config.personal) "Export skill" else stringResource(R.string.export_skill)) }
+                }) { Text(stringResource(R.string.export_skill)) }
+                OutlinedButton(onClick = {
+                    place = "advanced"
+                    val skill = runCatching { activity.assets.open("bundled/reze-agent-SKILL.md").bufferedReader().use { it.readText() } }.getOrNull()
+                    guideExport("Reze-Live-Agent-setup.md", AgentSetupGuide.instructions(skill).toByteArray(Charsets.UTF_8))
+                }) { Text(stringResource(R.string.save_setup)) }
             }
+            Said("advanced")
+            if (config != null && !quickOn) {
+                Text(stringResource(R.string.ai_temporary), style = MaterialTheme.typography.titleMedium)
+                QuickLinkCard(activity, paste)
+            }
+            QuickLinkToken(activity)
         }
-        invite?.let { raw ->
-            LaunchedEffect(raw) { kotlinx.coroutines.delay(300000); invite = null }
-            val qr = remember(raw) {
-                val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(raw, com.google.zxing.BarcodeFormat.QR_CODE, 640, 640)
-                android.graphics.Bitmap.createBitmap(IntArray(640*640) { if (matrix[it%640,it/640]) -16777216 else -1 }, 640, 640, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
-            }
-            Text("Use once within five minutes. Keep this code private.")
-            androidx.compose.foundation.Image(qr, "Pairing code", Modifier.size(256.dp))
-            OutlinedButton(onClick = { pairingExport("Reze-pairing.json", raw.toByteArray()) }) { Text(stringResource(R.string.export_pairing)) }
-        }
-        if (config?.personal == true) Text("Only the main window shares notes. Anyone with the AI link can read and edit them.") else if (config != null)
-        Text(stringResource(R.string.agent_explain), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (config != null) TextButton(enabled = !busy, onClick = {
-            if (config.owner && confirm != "all") { confirm = "all"; return@TextButton }
-            invite = null
-            devices = emptyList()
-            message = activity.getString(R.string.agent_revoking)
-            activity.revokeAgentAccess { confirmed ->
-                enabled = false
-                message = activity.getString(if (confirmed) R.string.agent_revoked else R.string.agent_revoke_unconfirmed)
-                activity.refreshAgentRelay()
-            }
-        }) { Text(if (config.owner) (if (confirm == "all") "Confirm remove all" else "Remove all devices") else stringResource(R.string.revoke_device)) }
-        if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
 }
 
-/** Settings › Live agent access › Quick link: the desktops' Cloud MCP page on the phone. */
-@Composable private fun QuickLinkSettings(activity: MainActivity) {
-    val state = QuickLink.state
-    var tokenInLink by remember { mutableStateOf(QuickLink.tokenInLink(activity)) }
-    var note by remember { mutableStateOf("") }
-    fun copy(label: String, text: String) {
-        activity.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(label, text))
-        note = activity.getString(R.string.copied)
+private fun relayStateText(state: AgentRelayClient.State): Int = when (state) {
+    AgentRelayClient.State.CONNECTED -> R.string.agent_state_connected
+    AgentRelayClient.State.CONNECTING -> R.string.agent_state_connecting
+    AgentRelayClient.State.INCOMPATIBLE -> R.string.ai_update_relay
+    else -> R.string.agent_state_disconnected
+}
+
+@Composable private fun AgentCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(stringResource(R.string.quick_link_intro), style = MaterialTheme.typography.bodyMedium)
-        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(stringResource(if (state is QuickLink.State.Online) R.string.quick_link_online else R.string.quick_link), style = MaterialTheme.typography.titleMedium)
-                        val expired = QuickLink.expiredUrl(activity)?.let { android.net.Uri.parse(it).host }
-                        Text(when (state) {
-                            is QuickLink.State.Online -> stringResource(R.string.quick_link_online_body)
-                            is QuickLink.State.Downloading -> stringResource(R.string.quick_link_downloading,
-                                android.text.format.Formatter.formatShortFileSize(activity, state.done),
-                                if (state.total > 0) android.text.format.Formatter.formatShortFileSize(activity, state.total) else "…")
-                            QuickLink.State.Starting -> stringResource(R.string.getting_link)
-                            is QuickLink.State.Failed -> stringResource(R.string.could_not_get_link) + ": " + state.reason
-                            QuickLink.State.Off -> if (expired != null) stringResource(R.string.quick_link_expired, expired) else stringResource(R.string.quick_link_idle)
-                        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    when (state) {
-                        is QuickLink.State.Online, is QuickLink.State.Downloading, QuickLink.State.Starting ->
-                            OutlinedButton(onClick = { QuickLink.stop(activity) }) { Text(stringResource(R.string.stop)) }
-                        else -> Button(onClick = { note = ""; QuickLink.start(activity) }) {
-                            Text(stringResource(if (state is QuickLink.State.Failed) R.string.try_again else R.string.get_a_link))
-                        }
-                    }
-                }
-                when (state) {
-                    is QuickLink.State.Downloading -> LinearWavyProgressIndicator(progress = { if (state.total > 0) state.done.toFloat() / state.total else 0f }, modifier = Modifier.fillMaxWidth())
-                    QuickLink.State.Starting -> LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    else -> {}
-                }
-                if (state is QuickLink.State.Online) {
-                    val link = QuickLink.shareLink(activity, state.url)
-                    HorizontalDivider()
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(link, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
-                            Text(stringResource(if (tokenInLink) R.string.quick_link_paste else R.string.quick_link_header_only),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        FilledTonalButton(onClick = { copy("Reze MCP link", link) }) { Text(stringResource(R.string.copy)) }
-                    }
-                    if (!tokenInLink) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.access_token), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        FilledTonalButton(onClick = { copy("Reze access token", QuickLink.token(activity)) }) { Text(stringResource(R.string.copy)) }
-                    }
+}
+
+/** Anyone holding a link reaches the notes, so this always shows by it. */
+@Composable private fun AiDisclosure() = Text(stringResource(R.string.ai_disclosure), style = MaterialTheme.typography.bodyMedium)
+
+/** A row that opens the part of the page behind it. */
+@Composable private fun AgentDisclosureRow(title: String, detail: String, open: Boolean, onClick: () -> Unit) {
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClick = onClick)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Rounded.ExpandMore, null, Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f })
+        }
+    }
+}
+
+/** Get a link through a free Cloudflare quick tunnel, then Copy. */
+@Composable private fun QuickLinkCard(activity: MainActivity, paste: String) {
+    val state = QuickLink.state
+    val tokenInLink = QuickLink.tokenInLink(activity)
+    var copied by remember { mutableStateOf(false) }
+    val expired = QuickLink.expiredUrl(activity) != null
+    AgentCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(when (state) {
+                is QuickLink.State.Online -> stringResource(R.string.quick_link_online)
+                is QuickLink.State.Downloading -> stringResource(R.string.quick_link_downloading,
+                    android.text.format.Formatter.formatShortFileSize(activity, state.done),
+                    if (state.total > 0) android.text.format.Formatter.formatShortFileSize(activity, state.total) else "…")
+                QuickLink.State.Starting -> stringResource(R.string.getting_link)
+                is QuickLink.State.Failed -> stringResource(R.string.could_not_get_link) + ": " + state.reason
+                QuickLink.State.Off -> stringResource(if (expired) R.string.ai_expired else R.string.ai_get_link)
+            }, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.titleMedium)
+            when (state) {
+                is QuickLink.State.Online, is QuickLink.State.Downloading, QuickLink.State.Starting ->
+                    OutlinedButton(onClick = { QuickLink.stop(activity) }) { Text(stringResource(R.string.stop)) }
+                else -> Button(onClick = { copied = false; QuickLink.start(activity) }) {
+                    Text(stringResource(if (state is QuickLink.State.Failed) R.string.try_again else R.string.get_a_link))
                 }
             }
         }
-        SwitchRow(stringResource(R.string.token_in_link), tokenInLink, description = stringResource(R.string.token_in_link_help)) {
-            tokenInLink = it; QuickLink.setTokenInLink(activity, it)
+        when (state) {
+            is QuickLink.State.Downloading -> LinearWavyProgressIndicator(progress = { if (state.total > 0) state.done.toFloat() / state.total else 0f }, modifier = Modifier.fillMaxWidth())
+            QuickLink.State.Starting -> LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+            is QuickLink.State.Online -> {
+                val link = QuickLink.shareLink(activity, state.url)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(link, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Button(onClick = { copyAgentText(activity, "Reze AI link", link); copied = true }) { Text(stringResource(if (copied) R.string.copied else R.string.copy)) }
+                }
+                Text(if (tokenInLink) paste else stringResource(R.string.quick_link_header_only), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.ai_link_changes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            else -> if (!expired) Text(stringResource(R.string.quick_link_first_use), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (state !is QuickLink.State.Online && QuickLink.expiredUrl(activity) == null) Text(stringResource(R.string.quick_link_first_use),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        AiDisclosure()
+    }
+}
+
+private fun copyAgentText(activity: MainActivity, label: String, text: String) =
+    activity.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+
+@Composable private fun QuickLinkToken(activity: MainActivity) {
+    var tokenInLink by remember { mutableStateOf(QuickLink.tokenInLink(activity)) }
+    var copied by remember { mutableStateOf(false) }
+    SwitchRow(stringResource(R.string.token_in_link), tokenInLink, description = stringResource(R.string.token_in_link_help)) {
+        tokenInLink = it; QuickLink.setTokenInLink(activity, it)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.access_token), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        FilledTonalButton(onClick = { copyAgentText(activity, "Reze access token", QuickLink.token(activity)); copied = true }) { Text(stringResource(if (copied) R.string.copied else R.string.copy)) }
     }
 }
 

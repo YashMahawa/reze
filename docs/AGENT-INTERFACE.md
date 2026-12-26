@@ -1,14 +1,15 @@
 # Reze CLI and MCP interface
 
 For an agent-ready workflow, use [the Reze skill](../skills/reze/SKILL.md).
-Settings → AI agents → **Save setup instructions** includes this skill with the
-connection details for that installation, on desktop and Android. Keep that
-export private because a configured cloud connector URL grants access.
+Settings → AI agents → **Advanced** exports the skill as a .zip on desktop
+(on Android: Settings → Agent connection → **Advanced**, which also saves setup
+instructions).
 
-In Settings → AI agents, enter your own relay server, create a pairing, enable access, then copy the
-private MCP connector URL into your AI client's remote MCP configuration.
-Import the pairing file on another trusted phone or computer to add it to the
-same workspace. `list_devices` tells the agent which devices are online; give
+To use your own relay server, open **Your devices** on the same page and choose
+the server's setup file. Then, under **Somewhere else**, press **Get a link** and
+copy the private link into your AI client's remote MCP configuration.
+Open a pairing file from **Add device** on another trusted phone or computer to
+add it to the same workspace. `list_devices` tells the agent which devices are online; give
 mutations an explicit device ID when more than one is connected. No server or
 private connector URL is built into the app. Host the service in `agent-relay/`
 or use a compatible server you control. The public origin alone grants no access.
@@ -279,10 +280,10 @@ a free Cloudflare quick tunnel and prints the links.
 
 ## Remote and cloud use
 
-For live desktop and Android notes, open **Settings → AI agents**, create a
-pairing on your chosen Reze relay, enable access, and copy the MCP connector
-URL to your AI client. Both Streamable HTTP and legacy SSE use that same URL.
-Use the exported pairing file to join another trusted device; its own device
+For live desktop and Android notes, open **Settings → AI agents** (Android:
+**Agent connection**), pair with your Reze relay under **Your devices**, then
+press **Get a link** under **Somewhere else** and copy it to your AI client. Both Streamable HTTP and legacy SSE use that same URL.
+Use a pairing file to join another trusted device; its own device
 key is generated locally. `list_devices` reports online devices and their open
 tabs. Explicitly choose the device ID when several are connected.
 

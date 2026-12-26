@@ -227,7 +227,7 @@
     <string name="section_writing">Pisanie i skróty</string>
     <string name="section_writing_desc">Pisownia, LaTeX, zaznaczony tekst i Python</string>
     <string name="section_agent">Połączenie z agentami</string>
-    <string name="section_agent_desc">Parowanie i zarządzanie dostępem lokalnych agentów</string>
+    <string name="section_agent_desc">Pozwól AI czytać i edytować otwarte notatki</string>
     <string name="section_storage">Pamięć</string>
     <string name="section_storage_desc">Sprawdź pamięć aplikacji</string>
     <string name="section_updates">Aktualizacje i informacje</string>
@@ -371,7 +371,6 @@
     <string name="could_not_open_github">Nie udało się otworzyć wydań na GitHubie: %1$s</string>
     <string name="update_notification_permissions">Uprawnienia powiadomień o aktualizacjach</string>
     <string name="live_agent_access">Dostęp agentów na żywo</string>
-    <string name="agent_intro">Podaj własny serwer pośredniczący Reze lub zaimportuj zaufany plik parowania. Połącz klienta AI z kartami otwartymi na tym urządzeniu. Dostęp jest domyślnie wyłączony; serwer nie przechowuje notatek.</string>
     <string name="relay_origin">Adres HTTPS serwera</string>
     <string name="agent_state_connected">Połączono</string>
     <string name="agent_state_connecting">Łączenie</string>
@@ -382,7 +381,6 @@
     <string name="join_pairing">Dołącz z pliku parowania…</string>
     <string name="export_pairing">Eksportuj zaufany plik parowania…</string>
     <string name="export_skill">Eksportuj pakiet umiejętności (.zip)…</string>
-    <string name="copy_mcp_url">Kopiuj prywatny adres URL MCP</string>
     <string name="save_setup">Zapisz instrukcje konfiguracji…</string>
     <string name="agent_explain">Plik parowania autoryzuje zaufane urządzenia; nie jest przeznaczony dla klienta AI. Klientowi AI przekaż tylko prywatny adres URL MCP. Każdy telefon i otwarte okno ma własny klucz. Wyłączenie dostępu rozłącza tę aplikację. Odwołanie usuwa to urządzenie z serwera i kasuje jego dane uwierzytelniające.</string>
     <string name="revoke_device">Odwołaj dostęp agentów dla tego urządzenia</string>
@@ -407,7 +405,6 @@
     <string name="skill_save_failed">Nie udało się zapisać pakietu umiejętności</string>
     <string name="join_first">Najpierw utwórz obszar roboczy lub do niego dołącz</string>
     <string name="could_not_load_skill">Nie udało się wczytać pakietu umiejętności: %1$s</string>
-    <string name="mcp_copied">Skopiowano prywatny adres URL łącznika MCP. Udostępnij go tylko właściwemu klientowi AI.</string>
     <string name="applied_theme">Zastosowano %1$s</string>
     <string name="theme_not_applied">Nie zastosowano motywu; zachowano poprzedni wygląd. %1$s</string>
     <string name="removed_item">Usunięto %1$s</string>
@@ -533,8 +530,6 @@
     <string name="replaced_count">Zastąpiono: %1$d</string>
     <string name="source_line_numbers">Numery wierszy i zwijanie w Źródle</string>
     <string name="report_bug">Zgłoś błąd</string>
-    <string name="quick_link">Szybki link</string>
-    <string name="quick_link_idle">Uzyskaj publiczny link MCP w kilka sekund. Bez konta.</string>
     <string name="get_a_link">Uzyskaj link</string>
     <string name="getting_link">Uzyskiwanie linku…</string>
     <string name="quick_link_online">Online</string>
@@ -544,13 +539,8 @@
     <string name="token_in_link">Umieść token dostępu w linku</string>
     <string name="could_not_get_link">Nie udało się uzyskać linku</string>
     <string name="try_again">Spróbuj ponownie</string>
-    <string name="quick_link_expired">Twój ostatni link (%1$s) przestał działać po zamknięciu Reze. Szybkie linki zmieniają się za każdym razem: uzyskaj nowy i przekaż go agentom.</string>
-    <string name="quick_link_relay">Przekaźnik</string>
-    <string name="quick_link_intro">Korzystaj z notatek otwartych tutaj z claude.ai, ChatGPT lub agenta na innym komputerze. Naciśnij Pobierz link: Reze otwiera na tym telefonie darmowy szybki tunel Cloudflare, bez konta i bez serwera Reze.</string>
     <string name="quick_link_downloading">Pobieranie narzędzia tunelu: %1$s z %2$s</string>
     <string name="quick_link_first_use">Pierwszy link pobiera do Reze narzędzie tunelu Cloudflare (ok. 30 MB).</string>
-    <string name="quick_link_online_body">Agenci mają dostęp do otwartych tu notatek, dopóki nie naciśniesz Zatrzymaj lub nie zamkniesz Reze.</string>
-    <string name="quick_link_paste">Wklej go jako własny konektor w claude.ai lub ChatGPT. Zawiera Twój token, więc zachowaj go w tajemnicy. Adres zmienia się przy każdym nowym linku.</string>
     <string name="quick_link_header_only">Sam link jest odrzucany: agenci muszą wysłać token dostępu w nagłówku (Authorization: Bearer).</string>
     <string name="token_in_link_help">Szybki link jest publiczny, więc każde żądanie musi zawierać Twój prywatny token. W linku działa z claude.ai i ChatGPT; po wyłączeniu agenci muszą wysyłać go w nagłówku.</string>
     <string name="rename_item">Zmień nazwę %1$s</string>
@@ -578,4 +568,33 @@
     <string name="scan_pairing">Skanuj kod parowania</string>
     <string name="scan_guide">Umieść kod QR z drugiego urządzenia w ramce.</string>
     <string name="scan_unavailable">Kamera niedostępna. Zezwól na dostęp w ustawieniach lub otwórz plik parowania.</string>
+    <!-- Settings › Agent connection -->
+    <string name="ai_where">Gdzie jest Twoja AI?</string>
+    <string name="ai_on_computer">Na komputerze</string>
+    <string name="ai_elsewhere">Gdzie indziej</string>
+    <string name="ai_get_link">Uzyskaj link i wklej go do swojej AI.</string>
+    <string name="ai_paste_web">Wklej go w ustawieniach swojej AI jako własny konektor.</string>
+    <string name="ai_paste_computer">Dodaj go w swojej aplikacji jako serwer zdalny.</string>
+    <string name="ai_expired">Ostatni link przestał działać. Uzyskaj nowy i przekaż go swojej AI.</string>
+    <string name="ai_link_changes">Ten link zmienia się za każdym razem i przestaje działać po zamknięciu Reze.</string>
+    <string name="ai_devices">Twoje urządzenia</string>
+    <string name="ai_devices_desc">Dodaj lub usuń urządzenia albo użyj własnego serwera.</string>
+    <string name="ai_advanced">Zaawansowane</string>
+    <string name="ai_advanced_desc">Token dostępu, ręczna konfiguracja, przewodniki i skill.</string>
+    <string name="ai_open_pairing">Otwórz plik konfiguracji lub parowania</string>
+    <string name="ai_first_device">Pierwsze urządzenie: otwórz plik konfiguracji ze swojego serwera w ciągu 15 minut.</string>
+    <string name="ai_other_device">Kolejne urządzenie: naciśnij Dodaj urządzenie na pierwszym, a potem otwórz tutaj jego plik.</string>
+    <string name="ai_add_device">Dodaj urządzenie</string>
+    <string name="ai_refresh">Odśwież urządzenia</string>
+    <string name="ai_remove_all">Usuń wszystkie urządzenia</string>
+    <string name="ai_confirm">Naciśnij ponownie, aby potwierdzić</string>
+    <string name="ai_this_phone">Ten telefon</string>
+    <string name="ai_computer">Komputer</string>
+    <string name="ai_once">Użyj tego kodu raz, w ciągu pięciu minut. Nie udostępniaj go nikomu.</string>
+    <string name="ai_temporary">Link tymczasowy</string>
+    <string name="ai_disclosure">Każdy, kto ma link AI, może wyszukiwać, otwierać, tworzyć, edytować i eksportować notatki w tym folderze oraz korzystać z otwartych kart.</string>
+    <string name="ai_share">Udostępnij karty i folder roboczy</string>
+    <string name="ai_update_relay">Zaktualizuj Worker przekaźnika i połącz się ponownie.</string>
+    <string name="ai_offline">Offline</string>
+    <string name="ai_remove">Usuń</string>
 </resources>

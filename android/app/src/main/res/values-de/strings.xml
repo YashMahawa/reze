@@ -225,7 +225,7 @@
     <string name="section_writing">Schreiben &amp; Tastenkürzel</string>
     <string name="section_writing_desc">Rechtschreibung, LaTeX, markierter Text und Python</string>
     <string name="section_agent">Agent-Verbindung</string>
-    <string name="section_agent_desc">Lokalen Agent-Zugriff koppeln und verwalten</string>
+    <string name="section_agent_desc">KI darf deine offenen Notizen lesen und bearbeiten</string>
     <string name="section_storage">Speicher</string>
     <string name="section_storage_desc">App-eigenen Speicher prüfen</string>
     <string name="section_updates">Updates &amp; Info</string>
@@ -365,7 +365,6 @@
     <string name="could_not_open_github">GitHub-Releases konnten nicht geöffnet werden: %1$s</string>
     <string name="update_notification_permissions">Benachrichtigungsberechtigungen für Updates</string>
     <string name="live_agent_access">Live-Agent-Zugriff</string>
-    <string name="agent_intro">Gib deinen eigenen Reze-Relay-Server ein oder importiere eine vertrauenswürdige Kopplungsdatei. Verbinde einen KI-Client mit den gerade geöffneten Tabs auf diesem Gerät. Der Zugriff ist standardmäßig aus; das Relay speichert keine Notizen.</string>
     <string name="relay_origin">HTTPS-Relay-Adresse</string>
     <string name="agent_state_connected">Verbunden</string>
     <string name="agent_state_connecting">Verbindung wird hergestellt</string>
@@ -376,7 +375,6 @@
     <string name="join_pairing">Über Kopplungsdatei beitreten…</string>
     <string name="export_pairing">Vertrauenswürdige Kopplungsdatei exportieren…</string>
     <string name="export_skill">Skill-Paket exportieren (.zip)…</string>
-    <string name="copy_mcp_url">Private MCP-URL kopieren</string>
     <string name="save_setup">Einrichtungsanleitung speichern…</string>
     <string name="agent_explain">Die Kopplungsdatei autorisiert vertrauenswürdige Geräte; sie ist nicht für einen KI-Client gedacht. Gib dem KI-Client nur die private MCP-URL. Jedes Telefon und jedes offene App-Fenster erhält einen eigenen Geräteschlüssel. Das Ausschalten des Live-Agent-Zugriffs trennt diese App. „Widerrufen“ entfernt dieses Gerät vom Relay und löscht seine Zugangsdaten.</string>
     <string name="revoke_device">Live-Agent-Zugriff dieses Geräts widerrufen</string>
@@ -401,7 +399,6 @@
     <string name="skill_save_failed">Skill-Paket konnte nicht gespeichert werden</string>
     <string name="join_first">Erstelle zuerst einen Arbeitsbereich oder tritt einem bei</string>
     <string name="could_not_load_skill">Skill-Paket konnte nicht geladen werden: %1$s</string>
-    <string name="mcp_copied">Private MCP-Connector-URL kopiert. Teile sie nur mit dem vorgesehenen KI-Client.</string>
     <string name="applied_theme">%1$s angewendet</string>
     <string name="theme_not_applied">Design nicht angewendet; vorherige Darstellung beibehalten. %1$s</string>
     <string name="removed_item">%1$s entfernt</string>
@@ -527,8 +524,6 @@
     <string name="replaced_count">Ersetzt: %1$d</string>
     <string name="source_line_numbers">Zeilennummern und Falten in der Quelle</string>
     <string name="report_bug">Fehler melden</string>
-    <string name="quick_link">Quick-Link</string>
-    <string name="quick_link_idle">In wenigen Sekunden einen öffentlichen MCP-Link erhalten. Kein Konto nötig.</string>
     <string name="get_a_link">Link erstellen</string>
     <string name="getting_link">Link wird erstellt…</string>
     <string name="quick_link_online">Online</string>
@@ -538,13 +533,8 @@
     <string name="token_in_link">Zugriffstoken in den Link aufnehmen</string>
     <string name="could_not_get_link">Link konnte nicht erstellt werden</string>
     <string name="try_again">Erneut versuchen</string>
-    <string name="quick_link_expired">Ihr letzter Link (%1$s) funktioniert nicht mehr, seit Reze beendet wurde. Quick-Links ändern sich jedes Mal: Erstellen Sie einen neuen und geben Sie ihn Ihren Agenten.</string>
-    <string name="quick_link_relay">Relay</string>
-    <string name="quick_link_intro">Greife von claude.ai, ChatGPT oder einem Agenten auf einem anderen Computer auf die hier geöffneten Notizen zu. Tippe auf „Link holen“: Reze öffnet auf diesem Telefon einen kostenlosen Cloudflare-Quick-Tunnel, ohne Konto und ohne Reze-Server.</string>
     <string name="quick_link_downloading">Tunnel-Werkzeug wird geladen: %1$s von %2$s</string>
     <string name="quick_link_first_use">Der erste Link lädt das Tunnel-Werkzeug von Cloudflare (etwa 30 MB) in Reze.</string>
-    <string name="quick_link_online_body">Agenten erreichen die hier geöffneten Notizen, bis du auf „Stopp“ tippst oder Reze schließt.</string>
-    <string name="quick_link_paste">Füge ihn in claude.ai oder ChatGPT als benutzerdefinierten Connector ein. Er enthält dein Token, halte ihn also privat. Die Adresse ändert sich bei jedem neuen Link.</string>
     <string name="quick_link_header_only">Dieser Link allein wird abgelehnt: Agenten müssen das Zugriffstoken als Header senden (Authorization: Bearer).</string>
     <string name="token_in_link_help">Ein Quick-Link ist öffentlich, daher muss jede Anfrage dein privates Token tragen. Im Link funktioniert er mit claude.ai und ChatGPT; ausgeschaltet müssen Agenten es als Header senden.</string>
     <string name="rename_item">%1$s umbenennen</string>
@@ -572,4 +562,33 @@
     <string name="scan_pairing">Kopplungscode scannen</string>
     <string name="scan_guide">Halte den QR-Code des anderen Geräts in den Rahmen.</string>
     <string name="scan_unavailable">Kamera nicht verfügbar. Erlaube den Kamerazugriff in den Einstellungen oder öffne eine Kopplungsdatei.</string>
+    <!-- Settings › Agent connection -->
+    <string name="ai_where">Wo ist deine KI?</string>
+    <string name="ai_on_computer">Auf einem Computer</string>
+    <string name="ai_elsewhere">Woanders</string>
+    <string name="ai_get_link">Erstelle einen Link und füge ihn in deine KI ein.</string>
+    <string name="ai_paste_web">Füge ihn in den Einstellungen deiner KI als eigenen Konnektor ein.</string>
+    <string name="ai_paste_computer">Füge ihn in deiner App als Remote-Server hinzu.</string>
+    <string name="ai_expired">Dein letzter Link funktioniert nicht mehr. Erstelle einen neuen und gib ihn deiner KI.</string>
+    <string name="ai_link_changes">Dieser Link ändert sich jedes Mal und endet, wenn Reze geschlossen wird.</string>
+    <string name="ai_devices">Deine Geräte</string>
+    <string name="ai_devices_desc">Geräte hinzufügen oder entfernen oder den eigenen Server nutzen.</string>
+    <string name="ai_advanced">Erweitert</string>
+    <string name="ai_advanced_desc">Zugriffstoken, manuelle Einrichtung, Anleitungen und der Skill.</string>
+    <string name="ai_open_pairing">Einrichtungs- oder Kopplungsdatei öffnen</string>
+    <string name="ai_first_device">Erstes Gerät: Öffne die Einrichtungsdatei deines Servers innerhalb von 15 Minuten.</string>
+    <string name="ai_other_device">Weiteres Gerät: Tippe auf dem ersten auf „Gerät hinzufügen“ und öffne dessen Datei hier.</string>
+    <string name="ai_add_device">Gerät hinzufügen</string>
+    <string name="ai_refresh">Geräte aktualisieren</string>
+    <string name="ai_remove_all">Alle Geräte entfernen</string>
+    <string name="ai_confirm">Zum Bestätigen erneut drücken</string>
+    <string name="ai_this_phone">Dieses Handy</string>
+    <string name="ai_computer">Computer</string>
+    <string name="ai_once">Verwende diesen Code einmal innerhalb von fünf Minuten. Halte ihn geheim.</string>
+    <string name="ai_temporary">Temporärer Link</string>
+    <string name="ai_disclosure">Wer den KI-Link hat, kann Notizen in diesem Ordner suchen, öffnen, erstellen, bearbeiten und exportieren und auf offene Tabs zugreifen.</string>
+    <string name="ai_share">Tabs und Arbeitsordner teilen</string>
+    <string name="ai_update_relay">Aktualisiere den Relay-Worker und verbinde dich erneut.</string>
+    <string name="ai_offline">Offline</string>
+    <string name="ai_remove">Entfernen</string>
 </resources>

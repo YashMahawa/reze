@@ -224,7 +224,7 @@
     <string name="section_writing">入力とショートカット</string>
     <string name="section_writing_desc">スペルチェック、LaTeX、選択したテキスト、Python</string>
     <string name="section_agent">エージェント接続</string>
-    <string name="section_agent_desc">ローカルエージェントのアクセスをペアリング・管理</string>
+    <string name="section_agent_desc">開いているノートの閲覧と編集をAIに許可</string>
     <string name="section_storage">ストレージ</string>
     <string name="section_storage_desc">アプリのストレージを確認</string>
     <string name="section_updates">アップデートと情報</string>
@@ -362,7 +362,6 @@
     <string name="could_not_open_github">GitHub のリリースを開けませんでした: %1$s</string>
     <string name="update_notification_permissions">アップデート通知の権限</string>
     <string name="live_agent_access">ライブエージェントアクセス</string>
-    <string name="agent_intro">ご自身の Reze リレーサーバーを入力するか、信頼できるペアリングファイルを読み込みます。この端末で開いているタブに AI クライアントを接続します。アクセスは初期設定でオフで、リレーはノートを保存しません。</string>
     <string name="relay_origin">HTTPS リレーのオリジン</string>
     <string name="agent_state_connected">接続済み</string>
     <string name="agent_state_connecting">接続中</string>
@@ -373,7 +372,6 @@
     <string name="join_pairing">ペアリングファイルで参加…</string>
     <string name="export_pairing">信頼できるペアリングファイルをエクスポート…</string>
     <string name="export_skill">スキルパッケージ (.zip) をエクスポート…</string>
-    <string name="copy_mcp_url">非公開の MCP URL をコピー</string>
     <string name="save_setup">セットアップ手順を保存…</string>
     <string name="agent_explain">ペアリングファイルは信頼できる端末を認可するためのもので、AI クライアント用ではありません。AI クライアントには非公開の MCP URL だけを渡してください。各スマートフォンや開いているアプリのウィンドウには個別の端末キーがあります。ライブエージェントアクセスをオフにするとこのアプリは切断されます。取り消すとこの端末がリレーから削除され、資格情報が消去されます。</string>
     <string name="revoke_device">この端末のライブエージェントアクセスを取り消す</string>
@@ -398,7 +396,6 @@
     <string name="skill_save_failed">スキルパッケージを保存できませんでした</string>
     <string name="join_first">先にワークスペースを作成するか参加してください</string>
     <string name="could_not_load_skill">スキルパッケージを読み込めませんでした: %1$s</string>
-    <string name="mcp_copied">非公開の MCP コネクタ URL をコピーしました。目的の AI クライアントとだけ共有してください。</string>
     <string name="applied_theme">%1$s を適用しました</string>
     <string name="theme_not_applied">テーマを適用できず、以前の外観のままです。%1$s</string>
     <string name="removed_item">%1$s を削除しました</string>
@@ -524,8 +521,6 @@
     <string name="replaced_count">置換済み: %1$d</string>
     <string name="source_line_numbers">ソースで行番号と折りたたみ</string>
     <string name="report_bug">バグを報告</string>
-    <string name="quick_link">クイックリンク</string>
-    <string name="quick_link_idle">数秒で公開 MCP リンクを取得できます。アカウントは不要です。</string>
     <string name="get_a_link">リンクを取得</string>
     <string name="getting_link">リンクを取得中…</string>
     <string name="quick_link_online">オンライン</string>
@@ -535,13 +530,8 @@
     <string name="token_in_link">アクセストークンをリンクに含める</string>
     <string name="could_not_get_link">リンクを取得できませんでした</string>
     <string name="try_again">再試行</string>
-    <string name="quick_link_expired">前回のリンク (%1$s) は Reze の終了とともに使えなくなりました。クイックリンクは毎回変わります。新しいリンクを取得してエージェントに渡してください。</string>
-    <string name="quick_link_relay">リレー</string>
-    <string name="quick_link_intro">claude.ai、ChatGPT、または別のコンピューターのエージェントから、ここで開いているノートにアクセスできます。「リンクを取得」を押すと、Reze がこのスマートフォンで Cloudflare の無料クイックトンネルを開きます。アカウントも Reze のサーバーも不要です。</string>
     <string name="quick_link_downloading">トンネルツールをダウンロード中: %1$s / %2$s</string>
     <string name="quick_link_first_use">最初のリンクで Cloudflare のトンネルツール（約 30 MB）が Reze にダウンロードされます。</string>
-    <string name="quick_link_online_body">「停止」を押すか Reze を閉じるまで、エージェントはここで開いているノートにアクセスできます。</string>
-    <string name="quick_link_paste">claude.ai または ChatGPT にカスタムコネクタとして貼り付けてください。トークンを含むので公開しないでください。アドレスはリンクを取得するたびに変わります。</string>
     <string name="quick_link_header_only">このリンクだけでは拒否されます。エージェントはアクセストークンをヘッダー（Authorization: Bearer）で送る必要があります。</string>
     <string name="token_in_link_help">クイックリンクは公開されるため、すべてのリクエストに非公開のトークンが必要です。リンクに含めると claude.ai と ChatGPT で使えます。オフにすると、エージェントはヘッダーで送る必要があります。</string>
     <string name="rename_item">%1$s の名前を変更</string>
@@ -569,4 +559,33 @@
     <string name="scan_pairing">ペアリングコードを読み取る</string>
     <string name="scan_guide">もう一方の端末の QR コードを枠内に収めてください。</string>
     <string name="scan_unavailable">カメラが使えません。設定でカメラへのアクセスを許可するか、ペアリングファイルを開いてください。</string>
+    <!-- Settings › Agent connection -->
+    <string name="ai_where">お使いのAIはどこにありますか？</string>
+    <string name="ai_on_computer">コンピューター</string>
+    <string name="ai_elsewhere">それ以外</string>
+    <string name="ai_get_link">リンクを取得し、AIに貼り付けてください。</string>
+    <string name="ai_paste_web">AIの設定でカスタムコネクタとして貼り付けてください。</string>
+    <string name="ai_paste_computer">アプリにリモートサーバーとして追加してください。</string>
+    <string name="ai_expired">前回のリンクは使えなくなりました。新しいリンクを取得してAIに渡してください。</string>
+    <string name="ai_link_changes">このリンクは毎回変わり、Rezeを閉じると使えなくなります。</string>
+    <string name="ai_devices">デバイス</string>
+    <string name="ai_devices_desc">デバイスの追加や削除、自分のサーバーの利用。</string>
+    <string name="ai_advanced">詳細設定</string>
+    <string name="ai_advanced_desc">アクセストークン、手動設定、ガイド、スキル。</string>
+    <string name="ai_open_pairing">設定ファイルまたはペアリングファイルを開く</string>
+    <string name="ai_first_device">最初のデバイス：サーバーの設定ファイルを15分以内に開いてください。</string>
+    <string name="ai_other_device">別のデバイス：最初のデバイスで「デバイスを追加」を押し、そのファイルをここで開いてください。</string>
+    <string name="ai_add_device">デバイスを追加</string>
+    <string name="ai_refresh">デバイスを更新</string>
+    <string name="ai_remove_all">すべてのデバイスを削除</string>
+    <string name="ai_confirm">もう一度押して確定</string>
+    <string name="ai_this_phone">このスマートフォン</string>
+    <string name="ai_computer">コンピューター</string>
+    <string name="ai_once">このコードは5分以内に1回だけ使えます。他の人に見せないでください。</string>
+    <string name="ai_temporary">一時的なリンク</string>
+    <string name="ai_disclosure">AI リンクを持つ人は、このフォルダのノートの検索、開く操作、作成、編集、エクスポートができ、開いているタブにアクセスできます。</string>
+    <string name="ai_share">タブと作業フォルダを共有</string>
+    <string name="ai_update_relay">中継用の Worker を更新し、再接続してください。</string>
+    <string name="ai_offline">オフライン</string>
+    <string name="ai_remove">削除</string>
 </resources>

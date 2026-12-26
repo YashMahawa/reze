@@ -225,7 +225,7 @@
     <string name="section_writing">Yazma ve kısayollar</string>
     <string name="section_writing_desc">Yazım denetimi, LaTeX, seçili metin ve Python</string>
     <string name="section_agent">Ajan bağlantısı</string>
-    <string name="section_agent_desc">Yerel ajan erişimini eşleştirin ve yönetin</string>
+    <string name="section_agent_desc">Yapay zekâ açık notlarını okuyup düzenleyebilsin</string>
     <string name="section_storage">Depolama</string>
     <string name="section_storage_desc">Uygulama depolamasını inceleyin</string>
     <string name="section_updates">Güncellemeler ve hakkında</string>
@@ -365,7 +365,6 @@
     <string name="could_not_open_github">GitHub sürümleri açılamadı: %1$s</string>
     <string name="update_notification_permissions">Güncelleme bildirimi izinleri</string>
     <string name="live_agent_access">Canlı ajan erişimi</string>
-    <string name="agent_intro">Kendi Reze aktarıcınızı girin veya güvenilir bir eşleştirme dosyası içe aktarın. Bir yapay zeka istemcisini bu cihazdaki açık sekmelere bağlayın. Erişim varsayılan olarak kapalıdır ve aktarıcı not saklamaz.</string>
     <string name="relay_origin">Aktarıcı HTTPS kaynağı</string>
     <string name="agent_state_connected">Bağlı</string>
     <string name="agent_state_connecting">Bağlanıyor</string>
@@ -376,7 +375,6 @@
     <string name="join_pairing">Eşleştirme dosyasıyla katıl…</string>
     <string name="export_pairing">Güvenilir eşleştirme dosyasını dışa aktar…</string>
     <string name="export_skill">Beceri paketini dışa aktar (.zip)…</string>
-    <string name="copy_mcp_url">Özel MCP URL\'sini kopyala</string>
     <string name="save_setup">Kurulum talimatlarını kaydet…</string>
     <string name="agent_explain">Eşleştirme dosyası güvenilir cihazları yetkilendirir; yapay zeka istemcisi için değildir. Yapay zeka istemcisine yalnızca özel MCP URL\'sini verin. Her telefonun veya açık uygulama penceresinin kendi cihaz anahtarı vardır. Canlı ajan erişimini kapatmak bu uygulamanın bağlantısını keser. İptal etmek bu cihazı aktarıcıdan kaldırır ve kimlik bilgilerini siler.</string>
     <string name="revoke_device">Bu cihaz için canlı ajan erişimini iptal et</string>
@@ -401,7 +399,6 @@
     <string name="skill_save_failed">Beceri paketi kaydedilemedi</string>
     <string name="join_first">Önce bir çalışma alanı oluşturun veya katılın</string>
     <string name="could_not_load_skill">Beceri paketi yüklenemedi: %1$s</string>
-    <string name="mcp_copied">Özel MCP bağlayıcı URL\'si kopyalandı. Yalnızca hedeflediğiniz yapay zeka istemcisiyle paylaşın.</string>
     <string name="applied_theme">%1$s uygulandı</string>
     <string name="theme_not_applied">Tema uygulanmadı; önceki görünüm korundu. %1$s</string>
     <string name="removed_item">%1$s kaldırıldı</string>
@@ -527,8 +524,6 @@
     <string name="replaced_count">Değiştirilen: %1$d</string>
     <string name="source_line_numbers">Kaynakta satır numaraları ve katlama</string>
     <string name="report_bug">Hata bildir</string>
-    <string name="quick_link">Hızlı bağlantı</string>
-    <string name="quick_link_idle">Birkaç saniyede herkese açık bir MCP bağlantısı alın. Hesap gerekmez.</string>
     <string name="get_a_link">Bağlantı al</string>
     <string name="getting_link">Bağlantınız alınıyor…</string>
     <string name="quick_link_online">Çevrimiçi</string>
@@ -538,13 +533,8 @@
     <string name="token_in_link">Erişim belirtecini bağlantıya ekle</string>
     <string name="could_not_get_link">Bağlantı alınamadı</string>
     <string name="try_again">Yeniden dene</string>
-    <string name="quick_link_expired">Son bağlantınız (%1$s) Reze kapanınca çalışmayı durdurdu. Hızlı bağlantılar her seferinde değişir: yeni bir tane alıp ajanlarınıza verin.</string>
-    <string name="quick_link_relay">Aktarıcı</string>
-    <string name="quick_link_intro">Burada açık notlara claude.ai, ChatGPT veya başka bir bilgisayardaki bir ajandan ulaşın. Bağlantı al’a dokunun: Reze bu telefonda hesap ve Reze sunucusu gerektirmeden ücretsiz bir Cloudflare hızlı tüneli açar.</string>
     <string name="quick_link_downloading">Tünel aracı indiriliyor: %1$s / %2$s</string>
     <string name="quick_link_first_use">İlk bağlantı, Cloudflare’in tünel aracını (yaklaşık 30 MB) Reze’ye indirir.</string>
-    <string name="quick_link_online_body">Durdur’a basana veya Reze’yi kapatana kadar ajanlar burada açık notlara ulaşabilir.</string>
-    <string name="quick_link_paste">claude.ai veya ChatGPT’de özel bağlayıcı olarak yapıştırın. Belirtecinizi içerdiği için gizli tutun. Adres, her bağlantı aldığınızda değişir.</string>
     <string name="quick_link_header_only">Yalnızca bu bağlantı reddedilir: ajanlar erişim belirtecini başlık olarak göndermelidir (Authorization: Bearer).</string>
     <string name="token_in_link_help">Hızlı bağlantı herkese açıktır, bu yüzden her istek özel belirtecinizi taşımalıdır. Bağlantının içinde claude.ai ve ChatGPT ile çalışır; kapalıyken ajanlar onu başlık olarak göndermelidir.</string>
     <string name="rename_item">%1$s adını değiştir</string>
@@ -572,4 +562,33 @@
     <string name="scan_pairing">Eşleme kodunu tara</string>
     <string name="scan_guide">Diğer cihazdaki QR kodunu çerçeveye yerleştirin.</string>
     <string name="scan_unavailable">Kamera kullanılamıyor. Ayarlardan kameraya erişim izni verin veya bir eşleme dosyası açın.</string>
+    <!-- Settings › Agent connection -->
+    <string name="ai_where">Yapay zekân nerede?</string>
+    <string name="ai_on_computer">Bir bilgisayarda</string>
+    <string name="ai_elsewhere">Başka bir yerde</string>
+    <string name="ai_get_link">Bir bağlantı al, sonra yapay zekâna yapıştır.</string>
+    <string name="ai_paste_web">Yapay zekânın ayarlarına özel bağlayıcı olarak yapıştır.</string>
+    <string name="ai_paste_computer">Uygulamana uzak sunucu olarak ekle.</string>
+    <string name="ai_expired">Son bağlantın artık çalışmıyor. Yenisini al ve yapay zekâna ver.</string>
+    <string name="ai_link_changes">Bu bağlantı her seferinde değişir ve Reze kapanınca durur.</string>
+    <string name="ai_devices">Cihazların</string>
+    <string name="ai_devices_desc">Cihaz ekle veya kaldır ya da kendi sunucunu kullan.</string>
+    <string name="ai_advanced">Gelişmiş</string>
+    <string name="ai_advanced_desc">Erişim belirteci, elle kurulum, kılavuzlar ve beceri.</string>
+    <string name="ai_open_pairing">Kurulum veya eşleştirme dosyasını aç</string>
+    <string name="ai_first_device">İlk cihaz: sunucunun kurulum dosyasını 15 dakika içinde aç.</string>
+    <string name="ai_other_device">Başka cihaz: ilk cihazda Cihaz ekle’ye bas, sonra dosyasını burada aç.</string>
+    <string name="ai_add_device">Cihaz ekle</string>
+    <string name="ai_refresh">Cihazları yenile</string>
+    <string name="ai_remove_all">Tüm cihazları kaldır</string>
+    <string name="ai_confirm">Onaylamak için yeniden bas</string>
+    <string name="ai_this_phone">Bu telefon</string>
+    <string name="ai_computer">Bilgisayar</string>
+    <string name="ai_once">Bu kodu beş dakika içinde bir kez kullan. Gizli tut.</string>
+    <string name="ai_temporary">Geçici bağlantı</string>
+    <string name="ai_disclosure">Yapay zekâ bağlantısına sahip herkes bu klasörde not arayabilir, açabilir, oluşturabilir, düzenleyebilir, dışa aktarabilir ve açık sekmelere erişebilir.</string>
+    <string name="ai_share">Sekmeleri ve çalışma klasörünü paylaş</string>
+    <string name="ai_update_relay">Aktarıcı Worker\'ı güncelleyin ve yeniden bağlanın.</string>
+    <string name="ai_offline">Çevrimdışı</string>
+    <string name="ai_remove">Kaldır</string>
 </resources>

@@ -178,7 +178,7 @@ class AgentCanonicalHelpersTest {
 
         val config = syntheticConfig()
         val guide = AgentSetupGuide.instructions(config, "# Skill Header")
-        assertTrue(guide.contains("Copy private MCP URL"))
+        assertTrue(guide.contains("tap Get a link and then Copy"))
         assertFalse(guide.contains(config.mcpUrl))
         assertFalse(guide.contains(config.connectorKey))
         assertFalse(guide.contains(config.pairingKey))

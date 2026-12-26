@@ -224,7 +224,7 @@
     <string name="section_writing">写作与快捷键</string>
     <string name="section_writing_desc">拼写、LaTeX、选中文本和 Python</string>
     <string name="section_agent">智能体连接</string>
-    <string name="section_agent_desc">配对和管理本地智能体访问</string>
+    <string name="section_agent_desc">允许 AI 读取和编辑你打开的笔记</string>
     <string name="section_storage">存储</string>
     <string name="section_storage_desc">查看应用存储</string>
     <string name="section_updates">更新与关于</string>
@@ -362,7 +362,6 @@
     <string name="could_not_open_github">无法打开 GitHub 版本页面：%1$s</string>
     <string name="update_notification_permissions">更新通知权限</string>
     <string name="live_agent_access">实时智能体访问</string>
-    <string name="agent_intro">输入您自己的 Reze 中继服务器，或导入可信的配对文件。将 AI 客户端连接到此设备上打开的标签页。访问默认关闭；中继不会存储笔记。</string>
     <string name="relay_origin">HTTPS 中继地址</string>
     <string name="agent_state_connected">已连接</string>
     <string name="agent_state_connecting">正在连接</string>
@@ -373,7 +372,6 @@
     <string name="join_pairing">通过配对文件加入…</string>
     <string name="export_pairing">导出可信配对文件…</string>
     <string name="export_skill">导出技能包 (.zip)…</string>
-    <string name="copy_mcp_url">复制私有 MCP 网址</string>
     <string name="save_setup">保存设置说明…</string>
     <string name="agent_explain">配对文件用于授权可信设备，不是给 AI 客户端用的。只需将私有 MCP 网址提供给 AI 客户端。每部手机或每个打开的应用窗口都有自己的设备密钥。关闭实时智能体访问会断开此应用。撤销会从中继移除此设备并清除其凭据。</string>
     <string name="revoke_device">撤销此设备的实时智能体访问</string>
@@ -398,7 +396,6 @@
     <string name="skill_save_failed">无法保存技能包</string>
     <string name="join_first">请先创建或加入工作区</string>
     <string name="could_not_load_skill">无法加载技能包：%1$s</string>
-    <string name="mcp_copied">已复制私有 MCP 连接器网址。请只与指定的 AI 客户端共享。</string>
     <string name="applied_theme">已应用 %1$s</string>
     <string name="theme_not_applied">未应用主题，已保留之前的外观。%1$s</string>
     <string name="removed_item">已移除 %1$s</string>
@@ -524,8 +521,6 @@
     <string name="replaced_count">已替换：%1$d</string>
     <string name="source_line_numbers">源码中的行号和折叠</string>
     <string name="report_bug">报告问题</string>
-    <string name="quick_link">快速链接</string>
-    <string name="quick_link_idle">几秒钟内获取公开的 MCP 链接。无需账户。</string>
     <string name="get_a_link">获取链接</string>
     <string name="getting_link">正在获取链接…</string>
     <string name="quick_link_online">在线</string>
@@ -535,13 +530,8 @@
     <string name="token_in_link">将访问令牌放入链接</string>
     <string name="could_not_get_link">无法获取链接</string>
     <string name="try_again">重试</string>
-    <string name="quick_link_expired">你上次的链接（%1$s）已在 Reze 退出时失效。快速链接每次都会改变：获取新链接并交给你的代理。</string>
-    <string name="quick_link_relay">中继</string>
-    <string name="quick_link_intro">从 claude.ai、ChatGPT 或另一台电脑上的智能体访问这里打开的笔记。点按“获取链接”：Reze 会在这部手机上打开一个免费的 Cloudflare 快速隧道，无需账户，也无需 Reze 服务器。</string>
     <string name="quick_link_downloading">正在下载隧道工具：%1$s / %2$s</string>
     <string name="quick_link_first_use">首次获取链接时会将 Cloudflare 的隧道工具（约 30 MB）下载到 Reze 中。</string>
-    <string name="quick_link_online_body">在你点按“停止”或关闭 Reze 之前，智能体都可以访问这里打开的笔记。</string>
-    <string name="quick_link_paste">在 claude.ai 或 ChatGPT 中将其粘贴为自定义连接器。它包含你的令牌，请妥善保密。每次获取链接时地址都会改变。</string>
     <string name="quick_link_header_only">仅凭此链接会被拒绝：智能体必须在请求头中发送访问令牌（Authorization: Bearer）。</string>
     <string name="token_in_link_help">快速链接是公开的，因此每个请求都必须携带你的私人令牌。放在链接中可用于 claude.ai 和 ChatGPT；关闭后，智能体必须在请求头中发送它。</string>
     <string name="rename_item">重命名 %1$s</string>
@@ -569,4 +559,33 @@
     <string name="scan_pairing">扫描配对码</string>
     <string name="scan_guide">将另一台设备上的二维码对准框内。</string>
     <string name="scan_unavailable">相机不可用。请在设置中允许访问相机，或打开配对文件。</string>
+    <!-- Settings › Agent connection -->
+    <string name="ai_where">你的 AI 在哪里？</string>
+    <string name="ai_on_computer">在电脑上</string>
+    <string name="ai_elsewhere">在其他地方</string>
+    <string name="ai_get_link">获取链接，然后粘贴到你的 AI 中。</string>
+    <string name="ai_paste_web">在 AI 的设置中将它粘贴为自定义连接器。</string>
+    <string name="ai_paste_computer">在你的应用中将它添加为远程服务器。</string>
+    <string name="ai_expired">你上次的链接已失效。请获取新链接并提供给你的 AI。</string>
+    <string name="ai_link_changes">此链接每次都会变化，关闭 Reze 后失效。</string>
+    <string name="ai_devices">你的设备</string>
+    <string name="ai_devices_desc">添加或移除设备，或使用自己的服务器。</string>
+    <string name="ai_advanced">高级</string>
+    <string name="ai_advanced_desc">访问令牌、手动设置、指南和技能。</string>
+    <string name="ai_open_pairing">打开设置文件或配对文件</string>
+    <string name="ai_first_device">第一台设备：请在 15 分钟内打开服务器的设置文件。</string>
+    <string name="ai_other_device">其他设备：在第一台设备上点击“添加设备”，然后在这里打开它的文件。</string>
+    <string name="ai_add_device">添加设备</string>
+    <string name="ai_refresh">刷新设备</string>
+    <string name="ai_remove_all">移除所有设备</string>
+    <string name="ai_confirm">再按一次确认</string>
+    <string name="ai_this_phone">这部手机</string>
+    <string name="ai_computer">电脑</string>
+    <string name="ai_once">此代码只能在五分钟内使用一次。请勿泄露。</string>
+    <string name="ai_temporary">临时链接</string>
+    <string name="ai_disclosure">任何拥有 AI 链接的人都可以搜索、打开、创建、编辑和导出此文件夹中的笔记，并访问已打开的标签页。</string>
+    <string name="ai_share">共享标签页和工作文件夹</string>
+    <string name="ai_update_relay">请更新中继 Worker 并重新连接。</string>
+    <string name="ai_offline">离线</string>
+    <string name="ai_remove">移除</string>
 </resources>

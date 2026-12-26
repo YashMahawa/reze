@@ -227,7 +227,7 @@
     <string name="section_writing">Письмо й комбінації клавіш</string>
     <string name="section_writing_desc">Правопис, LaTeX, виділений текст і Python</string>
     <string name="section_agent">Підключення агентів</string>
-    <string name="section_agent_desc">Під’єднання й керування доступом локальних агентів</string>
+    <string name="section_agent_desc">Дозволити ШІ читати й редагувати відкриті нотатки</string>
     <string name="section_storage">Сховище</string>
     <string name="section_storage_desc">Перегляд даних застосунку</string>
     <string name="section_updates">Оновлення й про застосунок</string>
@@ -371,7 +371,6 @@
     <string name="could_not_open_github">Не вдалося відкрити випуски на GitHub: %1$s</string>
     <string name="update_notification_permissions">Дозволи на сповіщення про оновлення</string>
     <string name="live_agent_access">Доступ агентів у реальному часі</string>
-    <string name="agent_intro">Укажіть власний ретранслятор Reze або імпортуйте довірений файл під’єднання. Під’єднайте ШІ-клієнт до вкладок, відкритих на цьому пристрої. Типово доступ вимкнено; ретранслятор не зберігає нотаток.</string>
     <string name="relay_origin">HTTPS-адреса ретранслятора</string>
     <string name="agent_state_connected">Під’єднано</string>
     <string name="agent_state_connecting">Під’єднання</string>
@@ -382,7 +381,6 @@
     <string name="join_pairing">Приєднатися за файлом під’єднання…</string>
     <string name="export_pairing">Експортувати довірений файл під’єднання…</string>
     <string name="export_skill">Експортувати пакет навички (.zip)…</string>
-    <string name="copy_mcp_url">Скопіювати приватну URL-адресу MCP</string>
     <string name="save_setup">Зберегти інструкції з налаштування…</string>
     <string name="agent_explain">Файл під’єднання авторизує довірені пристрої; він не для ШІ-клієнта. ШІ-клієнту передавайте лише приватну URL-адресу MCP. Кожен телефон і відкрите вікно мають власний ключ. Вимкнення доступу від’єднує застосунок. Відкликання вилучає пристрій із ретранслятора й стирає його облікові дані.</string>
     <string name="revoke_device">Відкликати доступ агентів для цього пристрою</string>
@@ -407,7 +405,6 @@
     <string name="skill_save_failed">Не вдалося зберегти пакет навички</string>
     <string name="join_first">Спершу створіть простір або приєднайтеся до нього</string>
     <string name="could_not_load_skill">Не вдалося завантажити пакет навички: %1$s</string>
-    <string name="mcp_copied">Приватну URL-адресу конектора MCP скопійовано. Передавайте її лише потрібному ШІ-клієнту.</string>
     <string name="applied_theme">Застосовано: %1$s</string>
     <string name="theme_not_applied">Тему не застосовано, залишено попередній вигляд. %1$s</string>
     <string name="removed_item">Вилучено: %1$s</string>
@@ -533,8 +530,6 @@
     <string name="replaced_count">Замінено: %1$d</string>
     <string name="source_line_numbers">Номери рядків і згортання у вихідному коді</string>
     <string name="report_bug">Повідомити про помилку</string>
-    <string name="quick_link">Швидке посилання</string>
-    <string name="quick_link_idle">Отримайте публічне посилання MCP за кілька секунд. Обліковий запис не потрібен.</string>
     <string name="get_a_link">Отримати посилання</string>
     <string name="getting_link">Отримання посилання…</string>
     <string name="quick_link_online">У мережі</string>
@@ -544,13 +539,8 @@
     <string name="token_in_link">Додати токен доступу в посилання</string>
     <string name="could_not_get_link">Не вдалося отримати посилання</string>
     <string name="try_again">Повторити</string>
-    <string name="quick_link_expired">Ваше останнє посилання (%1$s) перестало працювати після закриття Reze. Швидкі посилання щоразу змінюються: отримайте нове й передайте його агентам.</string>
-    <string name="quick_link_relay">Ретранслятор</string>
-    <string name="quick_link_intro">Відкривайте нотатки, відкриті тут, із claude.ai, ChatGPT або агента на іншому комп’ютері. Натисніть «Отримати посилання»: Reze відкриє на цьому телефоні безкоштовний швидкий тунель Cloudflare, без облікового запису й без сервера Reze.</string>
     <string name="quick_link_downloading">Завантаження інструмента тунелю: %1$s з %2$s</string>
     <string name="quick_link_first_use">Перше посилання завантажить у Reze інструмент тунелю Cloudflare (близько 30 МБ).</string>
-    <string name="quick_link_online_body">Агенти можуть звертатися до відкритих тут нотаток, доки ви не натиснете «Зупинити» або не закриєте Reze.</string>
-    <string name="quick_link_paste">Вставте його як власний конектор у claude.ai або ChatGPT. Воно містить ваш токен, тож тримайте його в таємниці. Адреса змінюється щоразу, коли ви отримуєте посилання.</string>
     <string name="quick_link_header_only">Саме посилання відхиляється: агенти мають надсилати токен доступу в заголовку (Authorization: Bearer).</string>
     <string name="token_in_link_help">Швидке посилання публічне, тож кожен запит має містити ваш приватний токен. У посиланні це працює з claude.ai і ChatGPT; якщо вимкнено, агенти мають надсилати його в заголовку.</string>
     <string name="rename_item">Перейменувати «%1$s»</string>
@@ -578,4 +568,33 @@
     <string name="scan_pairing">Сканувати код</string>
     <string name="scan_guide">Розмістіть QR-код з іншого пристрою в рамці.</string>
     <string name="scan_unavailable">Камера недоступна. Дозвольте доступ у налаштуваннях або відкрийте файл сполучення.</string>
+    <!-- Settings › Agent connection -->
+    <string name="ai_where">Де ваш ШІ?</string>
+    <string name="ai_on_computer">На комп’ютері</string>
+    <string name="ai_elsewhere">В іншому місці</string>
+    <string name="ai_get_link">Отримайте посилання та вставте його у свій ШІ.</string>
+    <string name="ai_paste_web">Вставте його в налаштуваннях ШІ як власний конектор.</string>
+    <string name="ai_paste_computer">Додайте його у свій застосунок як віддалений сервер.</string>
+    <string name="ai_expired">Останнє посилання більше не працює. Отримайте нове й передайте його своєму ШІ.</string>
+    <string name="ai_link_changes">Це посилання щоразу змінюється й перестає працювати, коли Reze закрито.</string>
+    <string name="ai_devices">Ваші пристрої</string>
+    <string name="ai_devices_desc">Додавайте чи вилучайте пристрої або використовуйте власний сервер.</string>
+    <string name="ai_advanced">Додатково</string>
+    <string name="ai_advanced_desc">Токен доступу, ручне налаштування, посібники та навичка.</string>
+    <string name="ai_open_pairing">Відкрити файл налаштування або сполучення</string>
+    <string name="ai_first_device">Перший пристрій: відкрийте файл налаштування зі свого сервера протягом 15 хвилин.</string>
+    <string name="ai_other_device">Інший пристрій: натисніть «Додати пристрій» на першому й відкрийте його файл тут.</string>
+    <string name="ai_add_device">Додати пристрій</string>
+    <string name="ai_refresh">Оновити пристрої</string>
+    <string name="ai_remove_all">Вилучити всі пристрої</string>
+    <string name="ai_confirm">Натисніть ще раз, щоб підтвердити</string>
+    <string name="ai_this_phone">Цей телефон</string>
+    <string name="ai_computer">Комп’ютер</string>
+    <string name="ai_once">Використайте цей код один раз протягом п’яти хвилин. Нікому його не показуйте.</string>
+    <string name="ai_temporary">Тимчасове посилання</string>
+    <string name="ai_disclosure">Кожен, хто має посилання для ШІ, може шукати, відкривати, створювати, редагувати й експортувати нотатки в цій папці та мати доступ до відкритих вкладок.</string>
+    <string name="ai_share">Поділитися вкладками й робочою папкою</string>
+    <string name="ai_update_relay">Оновіть Worker ретранслятора й підключіться знову.</string>
+    <string name="ai_offline">Немає мережі</string>
+    <string name="ai_remove">Вилучити</string>
 </resources>

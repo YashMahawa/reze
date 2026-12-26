@@ -225,7 +225,7 @@
     <string name="section_writing">লেখা ও শর্টকাট</string>
     <string name="section_writing_desc">বানান, LaTeX, নির্বাচিত লেখা ও Python</string>
     <string name="section_agent">এজেন্ট সংযোগ</string>
-    <string name="section_agent_desc">স্থানীয় এজেন্টের অ্যাক্সেস যুক্ত ও পরিচালনা করুন</string>
+    <string name="section_agent_desc">AI-কে আপনার খোলা নোট পড়তে ও সম্পাদনা করতে দিন</string>
     <string name="section_storage">স্টোরেজ</string>
     <string name="section_storage_desc">অ্যাপের স্টোরেজ পরীক্ষা করুন</string>
     <string name="section_updates">আপডেট ও পরিচিতি</string>
@@ -365,7 +365,6 @@
     <string name="could_not_open_github">GitHub রিলিজ খোলা যায়নি: %1$s</string>
     <string name="update_notification_permissions">আপডেট বিজ্ঞপ্তির অনুমতি</string>
     <string name="live_agent_access">লাইভ এজেন্ট অ্যাক্সেস</string>
-    <string name="agent_intro">নিজের Reze রিলে দিন বা বিশ্বস্ত পেয়ারিং ফাইল ইমপোর্ট করুন। একটি AI ক্লায়েন্টকে এই ডিভাইসের খোলা ট্যাবের সঙ্গে যুক্ত করুন। অ্যাক্সেস ডিফল্টভাবে বন্ধ, আর রিলে কোনো নোট রাখে না।</string>
     <string name="relay_origin">রিলের HTTPS অরিজিন</string>
     <string name="agent_state_connected">সংযুক্ত</string>
     <string name="agent_state_connecting">সংযোগ হচ্ছে</string>
@@ -376,7 +375,6 @@
     <string name="join_pairing">পেয়ারিং ফাইল থেকে যোগ দিন…</string>
     <string name="export_pairing">বিশ্বস্ত পেয়ারিং ফাইল এক্সপোর্ট করুন…</string>
     <string name="export_skill">স্কিল প্যাক এক্সপোর্ট করুন (.zip)…</string>
-    <string name="copy_mcp_url">ব্যক্তিগত MCP URL কপি করুন</string>
     <string name="save_setup">সেটআপের নির্দেশনা সংরক্ষণ করুন…</string>
     <string name="agent_explain">পেয়ারিং ফাইল বিশ্বস্ত ডিভাইসকে অনুমতি দেয়; এটি AI ক্লায়েন্টের জন্য নয়। AI ক্লায়েন্টকে শুধু ব্যক্তিগত MCP URL দিন। প্রতিটি ফোন বা খোলা অ্যাপ উইন্ডোর নিজস্ব ডিভাইস কী থাকে। লাইভ এজেন্ট অ্যাক্সেস বন্ধ করলে এই অ্যাপের সংযোগ কেটে যায়। প্রত্যাহার করলে এই ডিভাইস রিলে থেকে সরানো হয় ও তার শংসাপত্র মোছা হয়।</string>
     <string name="revoke_device">এই ডিভাইসের লাইভ এজেন্ট অ্যাক্সেস প্রত্যাহার করুন</string>
@@ -401,7 +399,6 @@
     <string name="skill_save_failed">স্কিল প্যাক সংরক্ষণ করা যায়নি</string>
     <string name="join_first">আগে একটি ওয়ার্কস্পেস তৈরি করুন বা যোগ দিন</string>
     <string name="could_not_load_skill">স্কিল প্যাক লোড করা যায়নি: %1$s</string>
-    <string name="mcp_copied">ব্যক্তিগত MCP কানেক্টর URL কপি হয়েছে। শুধু নির্দিষ্ট AI ক্লায়েন্টের সঙ্গে শেয়ার করুন।</string>
     <string name="applied_theme">%1$s প্রয়োগ করা হয়েছে</string>
     <string name="theme_not_applied">থিম প্রয়োগ হয়নি; আগের চেহারা রাখা হয়েছে। %1$s</string>
     <string name="removed_item">%1$s সরানো হয়েছে</string>
@@ -527,8 +524,6 @@
     <string name="replaced_count">প্রতিস্থাপিত: %1$d</string>
     <string name="source_line_numbers">সোর্সে লাইন নম্বর ও ভাঁজ</string>
     <string name="report_bug">বাগ রিপোর্ট করুন</string>
-    <string name="quick_link">কুইক লিংক</string>
-    <string name="quick_link_idle">কয়েক সেকেন্ডে একটি সর্বজনীন MCP লিংক নিন। কোনো অ্যাকাউন্ট লাগবে না।</string>
     <string name="get_a_link">লিংক নিন</string>
     <string name="getting_link">আপনার লিংক তৈরি হচ্ছে…</string>
     <string name="quick_link_online">অনলাইন</string>
@@ -538,13 +533,8 @@
     <string name="token_in_link">অ্যাক্সেস টোকেন লিংকে রাখুন</string>
     <string name="could_not_get_link">লিংক পাওয়া যায়নি</string>
     <string name="try_again">আবার চেষ্টা করুন</string>
-    <string name="quick_link_expired">আপনার শেষ লিংক (%1$s) Reze বন্ধ হওয়ায় কাজ করা থামিয়েছে। কুইক লিংক প্রতিবার বদলায়: নতুন একটি নিয়ে আপনার এজেন্টদের দিন।</string>
-    <string name="quick_link_relay">রিলে</string>
-    <string name="quick_link_intro">claude.ai, ChatGPT বা অন্য কম্পিউটারের এজেন্ট থেকে এখানে খোলা নোটে পৌঁছান। লিংক নিন চাপুন: Reze এই ফোনে Cloudflare-এর একটি বিনামূল্যের কুইক টানেল খোলে, কোনো অ্যাকাউন্ট বা Reze সার্ভার ছাড়াই।</string>
     <string name="quick_link_downloading">টানেল টুল ডাউনলোড হচ্ছে: %2$s-এর মধ্যে %1$s</string>
     <string name="quick_link_first_use">প্রথম লিংকটি Reze-এ Cloudflare-এর টানেল টুল (প্রায় 30 MB) ডাউনলোড করে।</string>
-    <string name="quick_link_online_body">আপনি থামান চাপা বা Reze বন্ধ করা পর্যন্ত এজেন্টরা এখানে খোলা নোটে পৌঁছাতে পারবে।</string>
-    <string name="quick_link_paste">claude.ai বা ChatGPT-তে কাস্টম কানেক্টর হিসেবে এটি পেস্ট করুন। এতে আপনার টোকেন আছে, তাই গোপন রাখুন। প্রতিবার লিংক নিলে ঠিকানা বদলে যায়।</string>
     <string name="quick_link_header_only">শুধু এই লিংকটি গ্রহণ করা হয় না: এজেন্টদের অ্যাক্সেস টোকেন হেডারে পাঠাতে হবে (Authorization: Bearer)।</string>
     <string name="token_in_link_help">কুইক লিংক সর্বজনীন, তাই প্রতিটি অনুরোধে আপনার ব্যক্তিগত টোকেন থাকতে হবে। লিংকের ভেতরে থাকলে claude.ai ও ChatGPT-তে কাজ করে; বন্ধ থাকলে এজেন্টদের এটি হেডারে পাঠাতে হবে।</string>
     <string name="rename_item">%1$s-এর নাম বদলান</string>
@@ -572,4 +562,33 @@
     <string name="scan_pairing">পেয়ারিং কোড স্ক্যান করুন</string>
     <string name="scan_guide">অন্য ডিভাইসের QR কোডটি ফ্রেমের মধ্যে রাখুন।</string>
     <string name="scan_unavailable">ক্যামেরা উপলব্ধ নেই। সেটিংসে ক্যামেরার অনুমতি দিন বা পেয়ারিং ফাইল খুলুন।</string>
+    <!-- Settings › Agent connection -->
+    <string name="ai_where">আপনার AI কোথায়?</string>
+    <string name="ai_on_computer">কোনো কম্পিউটারে</string>
+    <string name="ai_elsewhere">অন্য কোথাও</string>
+    <string name="ai_get_link">একটি লিংক নিন, তারপর আপনার AI-তে পেস্ট করুন।</string>
+    <string name="ai_paste_web">আপনার AI-এর সেটিংসে কাস্টম কানেক্টর হিসেবে পেস্ট করুন।</string>
+    <string name="ai_paste_computer">আপনার অ্যাপে রিমোট সার্ভার হিসেবে যোগ করুন।</string>
+    <string name="ai_expired">আপনার শেষ লিংকটি আর কাজ করছে না। নতুন একটি নিয়ে আপনার AI-কে দিন।</string>
+    <string name="ai_link_changes">এই লিংক প্রতিবার বদলায় এবং Reze বন্ধ হলে কাজ করা বন্ধ করে।</string>
+    <string name="ai_devices">আপনার ডিভাইস</string>
+    <string name="ai_devices_desc">ডিভাইস যোগ করুন বা সরান, অথবা নিজের সার্ভার ব্যবহার করুন।</string>
+    <string name="ai_advanced">উন্নত</string>
+    <string name="ai_advanced_desc">অ্যাক্সেস টোকেন, ম্যানুয়াল সেটআপ, নির্দেশিকা ও স্কিল।</string>
+    <string name="ai_open_pairing">সেটআপ বা পেয়ারিং ফাইল খুলুন</string>
+    <string name="ai_first_device">প্রথম ডিভাইস: ১৫ মিনিটের মধ্যে আপনার সার্ভারের সেটআপ ফাইল খুলুন।</string>
+    <string name="ai_other_device">অন্য ডিভাইস: প্রথমটিতে “ডিভাইস যোগ করুন” চাপুন, তারপর তার ফাইল এখানে খুলুন।</string>
+    <string name="ai_add_device">ডিভাইস যোগ করুন</string>
+    <string name="ai_refresh">ডিভাইস রিফ্রেশ করুন</string>
+    <string name="ai_remove_all">সব ডিভাইস সরান</string>
+    <string name="ai_confirm">নিশ্চিত করতে আবার চাপুন</string>
+    <string name="ai_this_phone">এই ফোন</string>
+    <string name="ai_computer">কম্পিউটার</string>
+    <string name="ai_once">পাঁচ মিনিটের মধ্যে কোডটি একবার ব্যবহার করুন। এটি গোপন রাখুন।</string>
+    <string name="ai_temporary">অস্থায়ী লিংক</string>
+    <string name="ai_disclosure">এআই লিঙ্ক থাকলে যে কেউ এই ফোল্ডারে নোট খুঁজতে, খুলতে, তৈরি করতে, সম্পাদনা ও রপ্তানি করতে এবং খোলা ট্যাব দেখতে পারবেন।</string>
+    <string name="ai_share">ট্যাব ও কর্মক্ষেত্রের ফোল্ডার শেয়ার করুন</string>
+    <string name="ai_update_relay">রিলে Worker আপডেট করে আবার সংযোগ করুন।</string>
+    <string name="ai_offline">অফলাইন</string>
+    <string name="ai_remove">সরান</string>
 </resources>

@@ -291,11 +291,14 @@ the [theme authoring guide](docs/THEMING.md) to an AI.
 
 ## AI agents: MCP and authoring skill
 
-Turn on Live Agent Access in Settings → AI agents, then press **Add** next to
-your agent, or copy the configuration. Agents start `reze --live-mcp` and see
-only the notes open in Reze. **Get a link** publishes the same server on a free
-Cloudflare tunnel for claude.ai or ChatGPT, and the skill .zip on the same page
-teaches an agent Reze's note format. From a terminal, `reze agent mcp`
+Settings → AI agents asks where your AI is. **On this computer**: press **Add**
+next to your app, which also lets it reach your notes, then restart it (it runs
+`reze --live-mcp`). **Somewhere else**: press **Get a link** and paste it into
+claude.ai or ChatGPT. The link is your paired relay's, or a free Cloudflare
+tunnel's; keep it private, since anyone who has it can read and edit your notes.
+**Your devices** pairs phones and computers and takes your own server. **Advanced**
+has the skill .zip, which teaches an agent Reze's note format, configurations to
+copy, guides, and the tunnel and token. From a terminal, `reze agent mcp`
 serves the open notes, `reze agent mcp --quick-tunnel` publishes them,
 `reze agent --root DIR …` reads, edits and exports notes on disk, and
 `reze engine` reads, packs and exports them without the app. See

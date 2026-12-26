@@ -201,7 +201,7 @@ pub fn new_note_folder() -> Option<std::path::PathBuf> {
         .or_else(home_dir)
 }
 
-fn home_dir() -> Option<std::path::PathBuf> {
+pub(crate) fn home_dir() -> Option<std::path::PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .filter(|home| !home.is_empty())
         .map(std::path::PathBuf::from)

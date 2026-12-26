@@ -224,7 +224,7 @@
     <string name="section_writing">Menulis &amp; pintasan</string>
     <string name="section_writing_desc">Ejaan, LaTeX, teks terpilih, dan Python</string>
     <string name="section_agent">Koneksi agen</string>
-    <string name="section_agent_desc">Pasangkan dan kelola akses agen lokal</string>
+    <string name="section_agent_desc">Izinkan AI membaca dan mengedit catatan yang terbuka</string>
     <string name="section_storage">Penyimpanan</string>
     <string name="section_storage_desc">Periksa penyimpanan aplikasi</string>
     <string name="section_updates">Pembaruan &amp; tentang</string>
@@ -362,7 +362,6 @@
     <string name="could_not_open_github">Tidak dapat membuka rilis GitHub: %1$s</string>
     <string name="update_notification_permissions">Izin notifikasi pembaruan</string>
     <string name="live_agent_access">Akses agen langsung</string>
-    <string name="agent_intro">Masukkan relay Reze Anda sendiri atau impor file pemasangan tepercaya. Hubungkan klien AI ke tab yang terbuka di perangkat ini. Akses mati secara default dan relay tidak menyimpan catatan.</string>
     <string name="relay_origin">Asal HTTPS relay</string>
     <string name="agent_state_connected">Terhubung</string>
     <string name="agent_state_connecting">Menghubungkan</string>
@@ -373,7 +372,6 @@
     <string name="join_pairing">Bergabung dari file pemasangan…</string>
     <string name="export_pairing">Ekspor file pemasangan tepercaya…</string>
     <string name="export_skill">Ekspor paket skill (.zip)…</string>
-    <string name="copy_mcp_url">Salin URL MCP pribadi</string>
     <string name="save_setup">Simpan petunjuk penyiapan…</string>
     <string name="agent_explain">File pemasangan mengotorisasi perangkat tepercaya; bukan untuk klien AI. Berikan hanya URL MCP pribadi kepada klien AI. Setiap ponsel atau jendela aplikasi yang terbuka memiliki kunci perangkat sendiri. Mematikan akses agen langsung memutus aplikasi ini. Mencabut menghapus perangkat ini dari relay dan menghapus kredensialnya.</string>
     <string name="revoke_device">Cabut akses agen langsung untuk perangkat ini</string>
@@ -398,7 +396,6 @@
     <string name="skill_save_failed">Tidak dapat menyimpan paket skill</string>
     <string name="join_first">Buat atau bergabung ke ruang kerja terlebih dahulu</string>
     <string name="could_not_load_skill">Tidak dapat memuat paket skill: %1$s</string>
-    <string name="mcp_copied">URL konektor MCP pribadi disalin. Bagikan hanya dengan klien AI yang dituju.</string>
     <string name="applied_theme">%1$s diterapkan</string>
     <string name="theme_not_applied">Tema tidak diterapkan; tampilan sebelumnya dipertahankan. %1$s</string>
     <string name="removed_item">%1$s dihapus</string>
@@ -524,8 +521,6 @@
     <string name="replaced_count">Diganti: %1$d</string>
     <string name="source_line_numbers">Nomor baris dan lipatan di Sumber</string>
     <string name="report_bug">Laporkan bug</string>
-    <string name="quick_link">Tautan cepat</string>
-    <string name="quick_link_idle">Dapatkan tautan MCP publik dalam beberapa detik. Tanpa akun.</string>
     <string name="get_a_link">Buat tautan</string>
     <string name="getting_link">Membuat tautan Anda…</string>
     <string name="quick_link_online">Daring</string>
@@ -535,13 +530,8 @@
     <string name="token_in_link">Masukkan token akses ke dalam tautan</string>
     <string name="could_not_get_link">Tidak dapat membuat tautan</string>
     <string name="try_again">Coba lagi</string>
-    <string name="quick_link_expired">Tautan terakhir Anda (%1$s) berhenti berfungsi saat Reze ditutup. Tautan cepat selalu berubah: buat yang baru dan berikan ke agen Anda.</string>
-    <string name="quick_link_relay">Relai</string>
-    <string name="quick_link_intro">Akses catatan yang terbuka di sini dari claude.ai, ChatGPT, atau agen di komputer lain. Tekan Dapatkan tautan: Reze membuka tunnel cepat Cloudflare gratis di ponsel ini, tanpa akun dan tanpa server Reze.</string>
     <string name="quick_link_downloading">Mengunduh alat tunnel: %1$s dari %2$s</string>
     <string name="quick_link_first_use">Tautan pertama mengunduh alat tunnel Cloudflare (sekitar 30 MB) ke Reze.</string>
-    <string name="quick_link_online_body">Agen dapat mengakses catatan yang terbuka di sini sampai Anda menekan Berhenti atau menutup Reze.</string>
-    <string name="quick_link_paste">Tempelkan sebagai konektor kustom di claude.ai atau ChatGPT. Tautan ini berisi token Anda, jadi jaga kerahasiaannya. Alamatnya berubah setiap kali Anda mendapatkan tautan.</string>
     <string name="quick_link_header_only">Tautan ini saja ditolak: agen harus mengirim token akses sebagai header (Authorization: Bearer).</string>
     <string name="token_in_link_help">Tautan cepat bersifat publik, jadi setiap permintaan harus membawa token pribadi Anda. Di dalam tautan, ini berfungsi dengan claude.ai dan ChatGPT; jika dimatikan, agen harus mengirimnya sebagai header.</string>
     <string name="rename_item">Ubah nama %1$s</string>
@@ -569,4 +559,33 @@
     <string name="scan_pairing">Pindai kode penyandingan</string>
     <string name="scan_guide">Posisikan kode QR dari perangkat lain di dalam bingkai.</string>
     <string name="scan_unavailable">Kamera tidak tersedia. Izinkan akses kamera di Setelan atau buka file penyandingan.</string>
+    <!-- Settings › Agent connection -->
+    <string name="ai_where">Di mana AI Anda?</string>
+    <string name="ai_on_computer">Di komputer</string>
+    <string name="ai_elsewhere">Di tempat lain</string>
+    <string name="ai_get_link">Dapatkan tautan, lalu tempelkan ke AI Anda.</string>
+    <string name="ai_paste_web">Tempelkan di pengaturan AI Anda sebagai konektor khusus.</string>
+    <string name="ai_paste_computer">Tambahkan ke aplikasi Anda sebagai server jarak jauh.</string>
+    <string name="ai_expired">Tautan terakhir Anda tidak berfungsi lagi. Dapatkan yang baru dan berikan ke AI Anda.</string>
+    <string name="ai_link_changes">Tautan ini berubah setiap kali dan berhenti saat Reze ditutup.</string>
+    <string name="ai_devices">Perangkat Anda</string>
+    <string name="ai_devices_desc">Tambah atau hapus perangkat, atau gunakan server Anda sendiri.</string>
+    <string name="ai_advanced">Lanjutan</string>
+    <string name="ai_advanced_desc">Token akses, penyiapan manual, panduan, dan skill.</string>
+    <string name="ai_open_pairing">Buka berkas penyiapan atau penyandingan</string>
+    <string name="ai_first_device">Perangkat pertama: buka berkas penyiapan dari server Anda dalam 15 menit.</string>
+    <string name="ai_other_device">Perangkat lain: tekan Tambah perangkat di perangkat pertama, lalu buka berkasnya di sini.</string>
+    <string name="ai_add_device">Tambah perangkat</string>
+    <string name="ai_refresh">Segarkan perangkat</string>
+    <string name="ai_remove_all">Hapus semua perangkat</string>
+    <string name="ai_confirm">Tekan lagi untuk mengonfirmasi</string>
+    <string name="ai_this_phone">Ponsel ini</string>
+    <string name="ai_computer">Komputer</string>
+    <string name="ai_once">Gunakan kode ini sekali, dalam lima menit. Jaga kerahasiaannya.</string>
+    <string name="ai_temporary">Tautan sementara</string>
+    <string name="ai_disclosure">Siapa pun dengan tautan AI dapat mencari, membuka, membuat, mengedit, dan mengekspor catatan di folder ini serta mengakses tab yang terbuka.</string>
+    <string name="ai_share">Bagikan tab dan folder kerja</string>
+    <string name="ai_update_relay">Perbarui Worker relai dan sambungkan kembali.</string>
+    <string name="ai_offline">Luring</string>
+    <string name="ai_remove">Hapus</string>
 </resources>

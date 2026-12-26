@@ -225,7 +225,7 @@
     <string name="section_writing">Schrijven en sneltoetsen</string>
     <string name="section_writing_desc">Spelling, LaTeX, geselecteerde tekst en Python</string>
     <string name="section_agent">Agentverbinding</string>
-    <string name="section_agent_desc">Lokale agenttoegang koppelen en beheren</string>
+    <string name="section_agent_desc">AI je open notities laten lezen en bewerken</string>
     <string name="section_storage">Opslag</string>
     <string name="section_storage_desc">Opslag van de app bekijken</string>
     <string name="section_updates">Updates en over</string>
@@ -365,7 +365,6 @@
     <string name="could_not_open_github">GitHub-releases konden niet worden geopend: %1$s</string>
     <string name="update_notification_permissions">Toestemmingen voor updatemeldingen</string>
     <string name="live_agent_access">Live agenttoegang</string>
-    <string name="agent_intro">Voer je eigen Reze-relayserver in of importeer een vertrouwd koppelingsbestand. Verbind een AI-client met de geopende tabbladen op dit apparaat. Toegang staat standaard uit; de relay bewaart geen notities.</string>
     <string name="relay_origin">HTTPS-adres van de relay</string>
     <string name="agent_state_connected">Verbonden</string>
     <string name="agent_state_connecting">Verbinden</string>
@@ -376,7 +375,6 @@
     <string name="join_pairing">Deelnemen met koppelingsbestand…</string>
     <string name="export_pairing">Vertrouwd koppelingsbestand exporteren…</string>
     <string name="export_skill">Skillpakket exporteren (.zip)…</string>
-    <string name="copy_mcp_url">Privé-MCP-URL kopiëren</string>
     <string name="save_setup">Installatie-instructies opslaan…</string>
     <string name="agent_explain">Het koppelingsbestand machtigt vertrouwde apparaten; het is niet voor een AI-client. Geef de AI-client alleen de privé-MCP-URL. Elke telefoon of open app-venster krijgt een eigen sleutel. Live agenttoegang uitzetten verbreekt de verbinding van deze app. Intrekken verwijdert dit apparaat van de relay en wist de inloggegevens ervan.</string>
     <string name="revoke_device">Live agenttoegang van dit apparaat intrekken</string>
@@ -401,7 +399,6 @@
     <string name="skill_save_failed">Skillpakket kon niet worden opgeslagen</string>
     <string name="join_first">Maak eerst een werkruimte of neem er een aan deel</string>
     <string name="could_not_load_skill">Skillpakket kon niet worden geladen: %1$s</string>
-    <string name="mcp_copied">Privé-URL van de MCP-connector gekopieerd. Deel hem alleen met de bedoelde AI-client.</string>
     <string name="applied_theme">%1$s toegepast</string>
     <string name="theme_not_applied">Thema niet toegepast; vorige weergave behouden. %1$s</string>
     <string name="removed_item">%1$s verwijderd</string>
@@ -527,8 +524,6 @@
     <string name="replaced_count">Vervangen: %1$d</string>
     <string name="source_line_numbers">Regelnummers en invouwen in Bron</string>
     <string name="report_bug">Een bug melden</string>
-    <string name="quick_link">Snelle link</string>
-    <string name="quick_link_idle">Krijg binnen enkele seconden een openbare MCP-link. Geen account nodig.</string>
     <string name="get_a_link">Link maken</string>
     <string name="getting_link">Je link wordt gemaakt…</string>
     <string name="quick_link_online">Online</string>
@@ -538,13 +533,8 @@
     <string name="token_in_link">Toegangstoken in de link opnemen</string>
     <string name="could_not_get_link">Kon geen link maken</string>
     <string name="try_again">Opnieuw proberen</string>
-    <string name="quick_link_expired">Je laatste link (%1$s) werkt niet meer sinds Reze werd afgesloten. Snelle links veranderen elke keer: maak een nieuwe en geef die aan je agents.</string>
-    <string name="quick_link_relay">Relay</string>
-    <string name="quick_link_intro">Bereik de notities die hier open zijn vanuit claude.ai, ChatGPT of een agent op een andere computer. Tik op Link ophalen: Reze opent een gratis Cloudflare-snelle tunnel op deze telefoon, zonder account en zonder Reze-server.</string>
     <string name="quick_link_downloading">Tunnelhulpmiddel downloaden: %1$s van %2$s</string>
     <string name="quick_link_first_use">De eerste link downloadt het tunnelhulpmiddel van Cloudflare (ongeveer 30 MB) in Reze.</string>
-    <string name="quick_link_online_body">Agents kunnen de notities die hier open zijn bereiken tot je op Stoppen tikt of Reze sluit.</string>
-    <string name="quick_link_paste">Plak hem als aangepaste connector in claude.ai of ChatGPT. Hij bevat je token, dus houd hem privé. Het adres verandert elke keer dat je een link ophaalt.</string>
     <string name="quick_link_header_only">Deze link alleen wordt geweigerd: agents moeten het toegangstoken als header meesturen (Authorization: Bearer).</string>
     <string name="token_in_link_help">Een snelle link is openbaar, dus elk verzoek moet je privétoken bevatten. In de link werkt het met claude.ai en ChatGPT; uitgeschakeld moeten agents het als header meesturen.</string>
     <string name="rename_item">%1$s hernoemen</string>
@@ -572,4 +562,33 @@
     <string name="scan_pairing">Koppelcode scannen</string>
     <string name="scan_guide">Plaats de QR-code van je andere apparaat binnen het kader.</string>
     <string name="scan_unavailable">Camera niet beschikbaar. Geef toegang in de instellingen of open een koppelbestand.</string>
+    <!-- Settings › Agent connection -->
+    <string name="ai_where">Waar is je AI?</string>
+    <string name="ai_on_computer">Op een computer</string>
+    <string name="ai_elsewhere">Ergens anders</string>
+    <string name="ai_get_link">Maak een link en plak die in je AI.</string>
+    <string name="ai_paste_web">Plak hem in de instellingen van je AI als aangepaste connector.</string>
+    <string name="ai_paste_computer">Voeg hem in je app toe als externe server.</string>
+    <string name="ai_expired">Je laatste link werkt niet meer. Maak een nieuwe en geef die aan je AI.</string>
+    <string name="ai_link_changes">Deze link verandert elke keer en stopt als Reze wordt gesloten.</string>
+    <string name="ai_devices">Je apparaten</string>
+    <string name="ai_devices_desc">Voeg apparaten toe, verwijder ze of gebruik je eigen server.</string>
+    <string name="ai_advanced">Geavanceerd</string>
+    <string name="ai_advanced_desc">Toegangstoken, handmatige instelling, handleidingen en de skill.</string>
+    <string name="ai_open_pairing">Installatie- of koppelbestand openen</string>
+    <string name="ai_first_device">Eerste apparaat: open het installatiebestand van je server binnen 15 minuten.</string>
+    <string name="ai_other_device">Ander apparaat: druk op het eerste op Apparaat toevoegen en open het bestand hier.</string>
+    <string name="ai_add_device">Apparaat toevoegen</string>
+    <string name="ai_refresh">Apparaten vernieuwen</string>
+    <string name="ai_remove_all">Alle apparaten verwijderen</string>
+    <string name="ai_confirm">Druk nogmaals om te bevestigen</string>
+    <string name="ai_this_phone">Deze telefoon</string>
+    <string name="ai_computer">Computer</string>
+    <string name="ai_once">Gebruik deze code één keer, binnen vijf minuten. Houd hem privé.</string>
+    <string name="ai_temporary">Tijdelijke link</string>
+    <string name="ai_disclosure">Iedereen met de AI-link kan notities in deze map zoeken, openen, maken, bewerken en exporteren en heeft toegang tot open tabbladen.</string>
+    <string name="ai_share">Tabbladen en werkmap delen</string>
+    <string name="ai_update_relay">Werk de relay-Worker bij en maak opnieuw verbinding.</string>
+    <string name="ai_offline">Offline</string>
+    <string name="ai_remove">Verwijderen</string>
 </resources>

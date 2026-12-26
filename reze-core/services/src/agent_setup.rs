@@ -33,7 +33,7 @@ const fn step(text: &'static str) -> Step {
 pub const LOCAL_GUIDE: Guide = Guide {
     title: "Connect an agent on this computer",
     steps: &[
-        step("Turn on Live Agent Access above. Agents only see the notes open in Reze."),
+        step("Press Add next to your app. Keep Reze open while your AI uses your notes."),
         step("Press Add next to your agent, or press Copy and paste the configuration into the file shown under its name."),
         step("Restart the agent so it starts the Reze MCP server. The first start sets up the MCP runtime once."),
         step("Optional: export the skill .zip and install it, so the agent writes notes in Reze’s format."),

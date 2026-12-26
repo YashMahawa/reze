@@ -13,7 +13,7 @@ object AgentSetupGuide {
         appendLine()
         appendLine("Keep Reze open and Live Agent Access enabled while the agent is using your tabs.")
         appendLine("Private MCP connector URLs are secret bearer credentials and are not included in saved setup guides.")
-        appendLine("To connect your AI client using Streamable HTTP, open Reze Settings → Agent connection (Live Agent Access) and tap Copy private MCP URL to get your own connector.")
+        appendLine("To connect your AI client using Streamable HTTP, open Reze Settings → Agent connection, tap Get a link and then Copy to get your own private link.")
         appendLine()
         appendLine("Legacy SSE clients require the older Node relay. Pairing keys and device keys belong only to Reze and must not be copied into the AI client's configuration.")
         appendLine("If you have several paired devices online, use list_devices first and choose a deviceId before editing or exporting.")

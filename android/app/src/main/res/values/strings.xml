@@ -253,7 +253,7 @@
     <string name="section_writing">Writing &amp; shortcuts</string>
     <string name="section_writing_desc">Spelling, LaTeX, selected text and Python</string>
     <string name="section_agent">Agent connection</string>
-    <string name="section_agent_desc">Pair and manage local agent access</string>
+    <string name="section_agent_desc">Let AI read and edit your open notes</string>
     <string name="section_storage">Storage</string>
     <string name="section_storage_desc">Inspect app-owned storage</string>
     <string name="section_updates">Updates &amp; about</string>
@@ -410,7 +410,6 @@
 
     <!-- Live Agent Access -->
     <string name="live_agent_access">Live Agent Access</string>
-    <string name="agent_intro">Enter your own Reze relay server or import a trusted pairing file. Connect an AI client to currently open tabs on this device. Access is off by default; the relay does not store notes.</string>
     <string name="relay_origin">HTTPS relay origin</string>
     <string name="agent_state_connected">Connected</string>
     <string name="agent_state_connecting">Connecting</string>
@@ -421,7 +420,6 @@
     <string name="join_pairing">Join from pairing file…</string>
     <string name="export_pairing">Export trusted pairing file…</string>
     <string name="export_skill">Export skill package (.zip)…</string>
-    <string name="copy_mcp_url">Copy private MCP URL</string>
     <string name="save_setup">Save setup instructions…</string>
     <string name="agent_explain">The pairing file authorizes trusted devices; it is not for an AI client. Give the AI client only the private MCP URL. Each phone or open app window gets its own device key. Turning Live Agent Access off disconnects this app. Revoke removes this device from the relay and erases this device\'s credentials.</string>
     <string name="revoke_device">Revoke this device\'s Live Agent access</string>
@@ -446,7 +444,6 @@
     <string name="skill_save_failed">Could not save skill package</string>
     <string name="join_first">Create or join a workspace first</string>
     <string name="could_not_load_skill">Could not load skill package: %1$s</string>
-    <string name="mcp_copied">Private MCP connector URL copied. Share it only with the intended AI client.</string>
 
     <!-- Messages from the workspace -->
     <string name="applied_theme">Applied %1$s</string>
@@ -574,8 +571,6 @@
     <string name="replaced_count">Replaced: %1$d</string>
     <string name="source_line_numbers">Line numbers and folding in Source</string>
     <string name="report_bug">Report a bug</string>
-    <string name="quick_link">Quick link</string>
-    <string name="quick_link_idle">Get a public MCP link in a few seconds. No account needed.</string>
     <string name="get_a_link">Get a link</string>
     <string name="getting_link">Getting your link…</string>
     <string name="quick_link_online">Online</string>
@@ -585,13 +580,8 @@
     <string name="token_in_link">Put the access token in the link</string>
     <string name="could_not_get_link">Could not get a link</string>
     <string name="try_again">Try again</string>
-    <string name="quick_link_expired">Your last link (%1$s) stopped working when Reze quit. Quick links change every time: get a new one and give it to your agents.</string>
-    <string name="quick_link_relay">Relay</string>
-    <string name="quick_link_intro">Reach the notes open here from claude.ai, ChatGPT or an agent on another computer. Press Get a link: Reze opens a free Cloudflare quick tunnel on this phone, with no account and no Reze server.</string>
     <string name="quick_link_downloading">Downloading the tunnel tool: %1$s of %2$s</string>
     <string name="quick_link_first_use">The first link downloads Cloudflare’s tunnel tool (about 30 MB) into Reze.</string>
-    <string name="quick_link_online_body">Agents can reach the notes open here until you press Stop or close Reze.</string>
-    <string name="quick_link_paste">Paste it as a custom connector in claude.ai or ChatGPT. It contains your token, so keep it private. The address changes each time you get a link.</string>
     <string name="quick_link_header_only">This link alone is refused: agents must send the access token as a header (Authorization: Bearer).</string>
     <string name="token_in_link_help">A quick link is public, so every request must carry your private token. In the link it works with claude.ai and ChatGPT; turned off, agents must send it as a header.</string>
     <string name="rename_item">Rename %1$s</string>
@@ -619,4 +609,33 @@
     <string name="scan_pairing">Scan pairing code</string>
     <string name="scan_guide">Fit the QR code from your other device inside the frame.</string>
     <string name="scan_unavailable">Camera unavailable. Allow camera access in Settings or open a pairing file.</string>
+    <!-- Settings › Agent connection -->
+    <string name="ai_where">Where is your AI?</string>
+    <string name="ai_on_computer">On a computer</string>
+    <string name="ai_elsewhere">Somewhere else</string>
+    <string name="ai_get_link">Get a link, then paste it into your AI.</string>
+    <string name="ai_paste_web">Paste it in your AI’s settings as a custom connector.</string>
+    <string name="ai_paste_computer">Add it to your app as a remote server.</string>
+    <string name="ai_expired">Your last link stopped working. Get a new one and give it to your AI.</string>
+    <string name="ai_link_changes">This link changes each time and stops when Reze closes.</string>
+    <string name="ai_devices">Your devices</string>
+    <string name="ai_devices_desc">Add or remove devices, or use your own server.</string>
+    <string name="ai_advanced">Advanced</string>
+    <string name="ai_advanced_desc">Access token, manual setup, guides and the skill.</string>
+    <string name="ai_open_pairing">Open setup or pairing file</string>
+    <string name="ai_first_device">First device: open the setup file from your server within 15 minutes.</string>
+    <string name="ai_other_device">Another device: press Add device on the first one, then open its file here.</string>
+    <string name="ai_add_device">Add device</string>
+    <string name="ai_refresh">Refresh devices</string>
+    <string name="ai_remove_all">Remove all devices</string>
+    <string name="ai_confirm">Press again to confirm</string>
+    <string name="ai_this_phone">This phone</string>
+    <string name="ai_computer">Computer</string>
+    <string name="ai_once">Use this code once, within five minutes. Keep it private.</string>
+    <string name="ai_temporary">Temporary link</string>
+    <string name="ai_disclosure">Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.</string>
+    <string name="ai_share">Share tabs and workspace folder</string>
+    <string name="ai_update_relay">Update your relay Worker and reconnect.</string>
+    <string name="ai_offline">Offline</string>
+    <string name="ai_remove">Remove</string>
 </resources>
