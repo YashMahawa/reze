@@ -39,7 +39,6 @@ pub struct AgentsPage {
     status: Status,
     token_shown: bool,
     advanced: bool,
-    relay_host: gpui::Entity<TextField>,
     relay_busy: bool,
     devices: Vec<serde_json::Value>,
     invitation: Option<(String, Instant)>,
@@ -104,7 +103,6 @@ impl AgentsPage {
             .unwrap_or(false)
         });
         let mut page = Self {
-            relay_host: cx.new(|cx| { let mut field = TextField::new("https://your-worker.workers.dev", cx); field.set_colors(palette.text, palette.muted, palette.primary); field }),
             relay_busy: false, devices: vec![], invitation: None, removing: None,
             palette,
             tab: TabKind::Local,
@@ -699,7 +697,7 @@ impl AgentsPage {
                         page.devices = v["devices"].as_array().cloned().unwrap_or_default();
                         "Devices refreshed."
                     }
-                    Err(_) => "Could not connect. Check the address or ask for a new pairing file.",
+                    Err(_) => "Could not connect. Check the server or use a fresh setup or pairing file.",
                 };
                 page.message = Some(message.into());
                 cx.notify();
@@ -716,39 +714,14 @@ impl AgentsPage {
             "Use your own Reze server to share open tabs. Anyone with the AI link can read and edit them.",
         ));
         let Some(c) = relay::config() else {
-            let field = &self.relay_host;
             return card
-                .child(
-                    div()
-                        .h(px(42.))
-                        .px(px(14.))
-                        .ui_row()
-                        .items_center()
-                        .rounded(px(12.))
-                        .border_1()
-                        .border_color(self.palette.outline)
-                        .relative()
-                        .child(field.clone())
-                        .child(crate::focus_ring::field(field, 12., cx)),
-                )
-                .child(
-                    self.row()
-                        .child(self.pill(
-                            "relay-create",
-                            "Set up sharing",
+                .child(self.text_block("First device", "Open the setup file saved when you deployed Reze. It works once within 15 minutes."))
+                .child(self.text_block("Another device", "On your first device, choose Add device and save the pairing file."))
+                .child(self.row().child(self.pill(
+                            "relay-join",
+                            "Open setup or pairing file",
                             ready,
                             true,
-                            |page, _, cx| {
-                                let raw = page.relay_host.read(cx).text.clone();
-                                page.relay_action(RelayAction::Create(raw), cx);
-                            },
-                            cx,
-                        ))
-                        .child(self.pill(
-                            "relay-join",
-                            "Open pairing file",
-                            ready,
-                            false,
                             |_, _, cx| {
                                 let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
                                     files: true,
@@ -890,7 +863,7 @@ impl AgentsPage {
             let mut row = self.row().child(self.text_block(
                 format!(
                     "{} · {}",
-                    d["platform"].as_str().unwrap_or("Device"),
+                    if target == id { "This computer" } else if d["platform"]=="android" { "Android" } else { "Computer" },
                     target.chars().take(8).collect::<String>()
                 ),
                 if d["connected"] == true { "Online" } else { "Offline" },
@@ -927,7 +900,7 @@ impl AgentsPage {
         card.child(self.pill(
             "forget-relay",
             if confirmed {
-                "Confirm forget · server access stays active"
+                "Confirm forget locally"
             } else {
                 "Forget on this computer"
             },

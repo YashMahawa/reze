@@ -10,7 +10,6 @@ use std::{
 use tungstenite::{client::IntoClientRequest, Message};
 
 pub enum Action {
-    Create(String),
     Join(PathBuf),
     Invite,
     Devices,
@@ -53,26 +52,31 @@ pub fn manage(action: Action) -> Result<Value> {
     let saved = config();
     let current = saved.as_ref().unwrap_or(&Value::Null);
     let group = current["groupId"].as_str().unwrap_or_default();
+    let mut setup = None;
     let (host, endpoint, body) = match action {
-        Action::Create(raw) => (
-            origin(&raw)?,
-            "create".to_owned(),
-            json!({"platform":"desktop"}),
-        ),
         Action::Join(file) => {
             let v = read(std::fs::File::open(file)?)?;
-            ensure!(
-                v["format"] == "reze-agent-pairing"
-                    && v["version"] == 2
-                    && hex(&v["invite"], 64)
-                    && hex(&v["groupId"], 32),
-                "Invalid invitation"
-            );
-            (
-                origin(v["serverOrigin"].as_str().unwrap_or_default())?,
-                format!("{}/join", v["groupId"].as_str().unwrap()),
-                json!({"invite":v["invite"],"platform":"desktop"}),
-            )
+            if v["format"] == "reze-owner-setup" && v["version"] == 2 && hex(&v["code"], 64) {
+                setup = v["code"].as_str().map(str::to_owned);
+                (
+                    origin(v["serverOrigin"].as_str().unwrap_or_default())?,
+                    "create".to_owned(),
+                    json!({"platform":"desktop"}),
+                )
+            } else {
+                ensure!(
+                    v["format"] == "reze-agent-pairing"
+                        && v["version"] == 2
+                        && hex(&v["invite"], 64)
+                        && hex(&v["groupId"], 32),
+                    "Invalid invitation"
+                );
+                (
+                    origin(v["serverOrigin"].as_str().unwrap_or_default())?,
+                    format!("{}/join", v["groupId"].as_str().unwrap()),
+                    json!({"invite":v["invite"],"platform":"desktop"}),
+                )
+            }
         }
         other => {
             let host = origin(current["serverOrigin"].as_str().unwrap_or_default())?;
@@ -93,7 +97,9 @@ pub fn manage(action: Action) -> Result<Value> {
         .post(format!("{host}/v2/{endpoint}"))
         .header("Content-Type", "application/json")
         .body(body.to_string());
-    if !enroll {
+    if let Some(code) = setup {
+        req = req.bearer_auth(code);
+    } else if !enroll {
         req = req.bearer_auth(current["deviceKey"].as_str().unwrap_or_default());
     }
     let res = req.send()?;
