@@ -389,13 +389,27 @@ impl CosmicTextSystemState {
             .db()
             .faces()
             .filter(|face| face.families.iter().any(|family| *name == family.0))
-            .map(|face| (face.id, face.post_script_name.clone()))
+            .map(|face| {
+                let normal_width = face.stretch == cosmic_text::Stretch::Normal;
+                (face.id, face.post_script_name.clone(), normal_width)
+            })
             .collect::<SmallVec<[_; 4]>>();
+        // Reze: a `Font` asks for no width, so a face of normal width always
+        // wins over the condensed and expanded ones. Those are left closed
+        // where the family has a normal one: Noto Sans alone is 72 files, 54
+        // of them condensed, each read and mapped for as long as the app runs.
+        let (normal, other): (SmallVec<[_; 4]>, SmallVec<[_; 4]>) = families
+            .into_iter()
+            .partition(|(_, _, normal_width)| *normal_width);
+        let normal_faces = normal.len();
 
         let cosmic_features = cosmic_font_features(features)?;
 
         let mut loaded_font_ids = SmallVec::new();
-        for (database_id, postscript_name) in families {
+        for (ix, (database_id, postscript_name, _)) in normal.into_iter().chain(other).enumerate() {
+            if ix == normal_faces && !loaded_font_ids.is_empty() {
+                break;
+            }
             let key = LoadedFontKey {
                 database_id,
                 font: loaded_font_key.clone(),

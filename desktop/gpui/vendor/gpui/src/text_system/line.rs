@@ -303,7 +303,9 @@ impl<'a> ShapedLineCursor<'a> {
             self.x_offset = self.line.layout.x_for_index(byte_index);
             return piece;
         }
-        let mut runs = Vec::new();
+        // Reze: nearly every piece is a word with one run, and Reze keeps one
+        // per word of the note; a first push would make room for four.
+        let mut runs = Vec::with_capacity(1);
         let mut next_x = self.line.layout.width;
         while let Some(run) = self.line.layout.runs.get(self.run_index) {
             let start = self.glyph_index;
