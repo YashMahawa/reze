@@ -441,6 +441,10 @@ pub fn live_layout_with_breaks(
                 });
                 None
             }
+            Event::FootnoteReference(_) => {
+                spans.push(LiveSpan { bytes: range.clone(), style: LiveStyle::Link });
+                None
+            }
             Event::Start(Tag::Link { link_type, .. }) => {
                 spans.push(LiveSpan {
                     bytes: range.clone(),

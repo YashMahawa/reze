@@ -212,7 +212,7 @@ struct OpenDetails {
 
 // Hex keeps arbitrary Unicode labels (including percent signs) unambiguous
 // when the host decodes a URL fragment. Footnote labels ignore case.
-fn footnote_anchor(label: &str) -> String {
+pub fn footnote_anchor(label: &str) -> String {
     use std::fmt::Write;
     let mut id = String::from("fn-");
     for byte in label.to_lowercase().bytes() {

@@ -860,7 +860,12 @@ fn link_targets(text: &str, spans: &[reze_document::LiveSpan]) -> Vec<(Range<usi
         .filter(|span| span.style == LiveStyle::Link)
         .filter_map(|span| {
             let source = text.get(span.bytes.clone())?;
-            let href = reze_document::link_at(source, 0)?;
+            let href = reze_document::link_at(source, 0).or_else(|| {
+                // An isolated reference has lost its definition. Only the full
+                // parser can mark it as a link (never code or escaped text).
+                let label = source.strip_prefix("[^")?.strip_suffix(']')?;
+                Some(format!("#{}", reze_document::footnote_anchor(label)))
+            })?;
             Some((span.bytes.clone(), SharedString::from(href)))
         })
         .collect();
@@ -1545,4 +1550,15 @@ fn only_the_element_under_the_caret_opens_and_a_selection_opens_nothing_new() {
     // A block opened by the caret stays open while selected within.
     assert_eq!(shown(block, None).1, 0);
     assert_eq!(shown(block, Some(0..text.len())).1, 0);
+}
+
+#[test]
+fn live_footnote_hover_uses_reader_excerpt() {
+    let text = "See [^É] or `[^É]`.\n\n[^é]: More detail.";
+    let (spans, _) = reze_document::live_layout(text, true);
+    let links = link_targets(text, &spans);
+    assert_eq!(links.len(), 1);
+    let href = link_for(&links, 4, 9).unwrap();
+    let excerpt = reze_document::editing::footnote_excerpt(text, href.strip_prefix('#').unwrap()).unwrap();
+    assert_eq!(excerpt.1, "More detail.");
 }
