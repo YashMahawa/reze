@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { createHash, randomBytes } from 'node:crypto'
 import manifest from '../../android/app/src/main/assets/agent/tools.json' with { type: 'json' }
 
@@ -11,7 +12,9 @@ const deviceId = manifest.find((t) => t.name === 'list_tabs').inputSchema.proper
 const tabId = manifest.find((t) => t.name === 'search_tab').inputSchema.properties.tabId
 const expectedRevision = { type: 'string', pattern: '^[a-f0-9]{64}$' }
 const jobId = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,96}$' }
-const offset = { type: 'integer', minimum: 0 }
+const maxExportBytes = 128 * 1024 * 1024
+const maxChunkBytes = 524288
+const offset = { type: 'integer', minimum: 0, maximum: 20000000 }
 const page = { offset, limit: { type: 'integer', minimum: 1, maximum: 40 } }
 const noteId = {
   type: 'string',
@@ -95,8 +98,12 @@ tools.push(
   ),
   tool(
     'export_chunk',
-    'Download a completed export. Decode each base64 body separately and concatenate in byte offset order. Follow nextOffset until null and verify sha256.',
-    { jobId, offset, limit: { type: 'integer', minimum: 1, maximum: 524288 } },
+    'Download the latest completed export before disconnecting or starting another. Use up to 524288 bytes per call and retry the same offset after rate limiting. Decode each base64 body separately and concatenate in byte offset order. Follow nextOffset until null and verify sha256.',
+    {
+      jobId,
+      offset: { ...offset, maximum: maxExportBytes },
+      limit: { type: 'integer', minimum: 1, maximum: maxChunkBytes },
+    },
     ['jobId'],
   ),
 )
@@ -374,6 +381,32 @@ export class Room {
           }[name] ||
             'Check sharing, the current workspace folder, filename, tab and size. Existing notes cannot be replaced.',
         )
+      if (name === 'export_chunk') {
+        // Only forward a contiguous chunk of the requested job. A client may
+        // retry this offset after a lost response without skipping any bytes.
+        const { jobId, bytes, offset, body, nextOffset, sha256 } = result
+        if (
+          jobId !== a.jobId ||
+          offset !== (a.offset ?? 0) ||
+          !Number.isSafeInteger(bytes) ||
+          bytes < offset ||
+          bytes > maxExportBytes ||
+          !/^[a-f0-9]{64}$/.test(sha256) ||
+          typeof body !== 'string' ||
+          body.length > 4 * Math.ceil(maxChunkBytes / 3)
+        )
+          throw Error()
+        const decoded = Buffer.from(body, 'base64')
+        const end = offset + decoded.length
+        if (
+          decoded.toString('base64') !== body ||
+          decoded.length > (a.limit ?? maxChunkBytes) ||
+          end > bytes ||
+          (end < bytes && !decoded.length) ||
+          nextOffset !== (end < bytes ? end : null)
+        )
+          throw Error()
+      }
       if (name !== 'get_figure') return { content: [text(result)] }
       if (!['image/png', 'image/jpeg'].includes(result.mime_type) || !result.data) throw Error()
       return { content: [{ type: 'image', mimeType: result.mime_type, data: result.data }] }

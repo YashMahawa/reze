@@ -102,7 +102,14 @@ test('workspace routes, version gate, isolated figures and export chunks', async
         request.action === 'get_figure'
           ? { mime_type: 'image/png', data: 'Zm9v' }
           : request.action === 'export_chunk'
-            ? { body: Buffer.alloc(524288).toString('base64'), nextOffset: 524288 }
+            ? {
+                jobId: 'a',
+                bytes: 524289,
+                offset: 0,
+                sha256: 'b'.repeat(64),
+                body: Buffer.alloc(524288).toString('base64'),
+                nextOffset: 524288,
+              }
             : { action: request.action }
       room.webSocketMessage(ws, JSON.stringify({ type: 'reply', requestId: request.requestId, result }))
     },
@@ -138,6 +145,9 @@ test('workspace routes, version gate, isolated figures and export chunks', async
   }
   const image = await call('get_figure', { ...tab, figureId: 'diagram:5' })
   assert.deepEqual(image.content, [{ type: 'image', data: 'Zm9v', mimeType: 'image/png' }])
+  await assert.rejects(call('export_chunk', { jobId: 'wrong' }))
+  await assert.rejects(call('export_chunk', { jobId: 'a', offset: 1 }))
+  await assert.rejects(call('export_chunk', { jobId: 'a', limit: 1 }))
   const chunk = await call('export_chunk', { jobId: 'a', offset: 0, limit: 524288 })
   assert.equal(Buffer.from(JSON.parse(chunk.content[0].text).body, 'base64').length, 524288)
 })

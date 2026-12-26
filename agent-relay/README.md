@@ -219,7 +219,9 @@ Use `list_devices` and pass `deviceId` when several devices are online.
   or failed. Use `export_chunk` on the same device, starting at byte 0,
   decoding each base64 body separately. Append bytes, follow `nextOffset`
   until null and check the final SHA-256. Each chunk is at most 512 KiB,
-  each file at most 128 MiB. Download the latest export before starting
+  each file at most 128 MiB. The Worker checks each chunk's job ID, offset,
+  size and next offset. If you hit the request rate limit, wait for the next
+  minute and retry the same byte offset. Download the latest export before starting
   another or disconnecting. Desktop keeps bytes in memory for up to 15
   minutes of download access. Android allows 10 minutes and stages files
   in its private cache.
