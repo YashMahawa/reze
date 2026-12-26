@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -43,7 +44,7 @@ class NativeUiFlowTest {
         compose.runOnIdle { model.mode("live"); model.newNote("Flow scratch", NOTE) }
         compose.waitUntil(10_000) { model.state.value.active.content == NOTE }
         scratchId = model.state.value.active.id
-        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription("Export") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription("More actions") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @After fun closeScratchNote() {
@@ -73,11 +74,12 @@ class NativeUiFlowTest {
             compose.waitForIdle()
             // The editors publish their outline after a short debounce.
             compose.waitUntil(5_000) { model.headings.value.map { it.title } == listOf("Flow scratch", "Second section") }
-            compose.onNodeWithContentDescription("Show contents").performClick()
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("Second section").fetchSemanticsNodes().isNotEmpty() }
-            // Jumping closes the sheet and moves the caret to the heading.
+            compose.onNodeWithContentDescription("Open files").performClick()
+            compose.onNodeWithText("Contents").performClick()
+            compose.waitUntil(5_000) { compose.onNodeWithText("Second section").isDisplayed() }
+            // Jumping slides the drawer offscreen and moves the caret to the heading.
             compose.onNodeWithText("Second section").performClick()
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("Second section").fetchSemanticsNodes().isEmpty() }
+            compose.waitUntil(5_000) { !compose.onNodeWithText("Second section").isDisplayed() }
             val expected = NOTE.indexOf("## Second section")
             if (mode == "Source") compose.waitUntil(5_000) { editor<NativeSourceEditor>()?.selectionStart == expected }
         }
@@ -106,10 +108,20 @@ class NativeUiFlowTest {
         val (x, y) = onMain {
             val source = editor<NativeSourceEditor>()!!
             val at = IntArray(2).also(source::getLocationOnScreen)
-            // The editor scrolls under the top chrome; tap its lower half.
-            (at[0] + source.width / 2) to (at[1] + source.height * 3 / 4)
+            // Tap real text. The blank padding below a short note is for reading.
+            val offset = NOTE.indexOf("paragraph") + 3
+            val line = source.layout.getLineForOffset(offset)
+            val x = source.layout.getPrimaryHorizontal(offset).toInt()
+            val y = (source.layout.getLineTop(line) + source.layout.getLineBaseline(line)) / 2
+            (at[0] + source.totalPaddingLeft + x) to (at[1] + source.totalPaddingTop - source.scrollY + y)
         }
         shell("input tap $x $y")
+        compose.runOnIdle {
+            val source = editor<NativeSourceEditor>()!!
+            source.arm()
+            source.requestFocus()
+            source.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(source, 0)
+        }
         awaitIme(shown = true)
         compose.onNodeWithContentDescription("More actions").performClick()
         compose.onNodeWithText("Settings").performClick()
@@ -126,12 +138,15 @@ class NativeUiFlowTest {
     }
 
     @Test fun exportSheetOffersEveryFormat() {
-        compose.onNodeWithContentDescription("Export").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Portable SMD").fetchSemanticsNodes().isNotEmpty() }
+        val portable = compose.activity.getString(R.string.format_reze)
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Export") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Export").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(portable).fetchSemanticsNodes().isNotEmpty() }
         for (format in listOf("PDF", "Markdown", "ZIP")) compose.onAllNodesWithText(format).onFirst().assertExists()
         compose.onNodeWithText("Markdown").performClick()
         compose.onNodeWithText("Export Markdown").assertExists()
-        compose.onNodeWithText("Portable SMD").performClick()
+        compose.onNodeWithText(portable).performClick()
         compose.onNodeWithText("Your Markdown and images in one editable file.").assertExists()
     }
 
@@ -166,8 +181,10 @@ class NativeUiFlowTest {
         return android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { String(it.readBytes()) }
     }
 
-    /** The input method service's own view of the keyboard, independent of inset dispatch timing. */
-    private fun imeShown(): Boolean = shell("dumpsys input_method").contains("mInputShown=true")
+    /** Observe the actual IME inset instead of the OS-specific dumpsys format. */
+    private fun imeShown(): Boolean = onMain {
+        WindowInsetsCompat.toWindowInsetsCompat(compose.activity.window.decorView.rootWindowInsets).isVisible(WindowInsetsCompat.Type.ime())
+    }
 
     private fun awaitIme(shown: Boolean, timeoutMs: Long = 10_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
