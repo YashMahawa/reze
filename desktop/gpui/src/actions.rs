@@ -3,7 +3,7 @@
 //! defaults) for the app's commands, and the editor's own keys. Ctrl in
 //! the table is Command on macOS, as the AppKit app has it.
 
-use gpui::{actions, App, KeyBinding};
+use gpui::{actions, App, KeyBinding, KeyBindingContextPredicate};
 
 actions!(
     editor,
@@ -41,6 +41,7 @@ pub fn app_action(id: &str) -> Option<Box<dyn gpui::Action>> {
         "open" => Box::new(Open),
         "save" => Box::new(Save),
         "save_as" => Box::new(SaveAs),
+        "undo" => Box::new(Undo),
         "redo" => Box::new(Redo),
         "find" => Box::new(Find),
         "replace" => Box::new(Replace),
@@ -117,7 +118,7 @@ pub fn keystroke(combo: &reze_services::shortcuts::Combo) -> String {
 /// A binding with "secondary" as Command on macOS and Ctrl elsewhere.
 pub fn key<A: gpui::Action>(cx: &App, keys: &str, action: A, context: Option<&str>) -> KeyBinding {
     let keys = keys.replace("secondary", if cfg!(target_os = "macos") { "cmd" } else { "ctrl" });
-    let predicate = context.map(|context| std::rc::Rc::new(gpui::KeyBindingContextPredicate::parse(context).expect("context")));
+    let predicate = context.map(|context| std::rc::Rc::new(KeyBindingContextPredicate::parse(context).expect("context")));
     KeyBinding::load(&keys, Box::new(action), predicate, false, None, cx).expect("a valid key binding")
 }
 
@@ -206,7 +207,9 @@ pub fn bind(cx: &mut App) {
                     continue;
                 }
                 if let Some(action) = app_action(shortcut.id) {
-                    keys.push(KeyBinding::load(&text, action, None, false, None, cx).ok());
+                    // Text fields undo their own typing, so Undo stays with the note.
+                    let context = (shortcut.id == "undo").then(|| KeyBindingContextPredicate::parse("Editor").unwrap().into());
+                    keys.push(KeyBinding::load(&text, action, context, false, None, cx).ok());
                 }
             }
         }

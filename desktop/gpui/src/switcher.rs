@@ -60,7 +60,7 @@ pub fn commands() -> Vec<Candidate> {
     commands.extend(reze_services::shortcuts::SHORTCUTS
         .iter()
         .filter(|shortcut| {
-            !matches!(shortcut.id, "quick_switcher" | "find_next" | "find_previous" | "redo")
+            !matches!(shortcut.id, "quick_switcher" | "find_next" | "find_previous" | "undo" | "redo")
                 && !shortcut.id.starts_with("tab_")
                 && crate::actions::app_action(shortcut.id).is_some()
         })

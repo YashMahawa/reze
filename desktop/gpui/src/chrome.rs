@@ -79,6 +79,7 @@ fn action_keys(id: &str) -> Option<&'static str> {
         "find" => "find",
         "settings" => "settings",
         "new-tab" => "new_note",
+        "undo" => "undo",
         "redo" => "redo",
         "fullscreen" => "fullscreen",
         _ => return None,

@@ -22,6 +22,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     entry("open", "Open note", &["Ctrl+O"]),
     entry("save", "Save note", &["Ctrl+S"]),
     entry("save_as", "Save as", &["Ctrl+Shift+S"]),
+    entry("undo", "Undo", &["Ctrl+Z"]),
     entry("redo", "Redo", &["Ctrl+Y"]),
     entry("find", "Find in note", &["Ctrl+F"]),
     entry("replace", "Find and replace", &["Ctrl+H"]),
@@ -248,7 +249,7 @@ mod tests {
         let bindings = Bindings::default();
         assert_eq!(bindings.action(&Combo::parse("Ctrl+T").unwrap()), Some("new_note"));
         assert_eq!(bindings.action(&Combo::parse("Ctrl+N").unwrap()), Some("new_window"));
-        assert_eq!(SHORTCUTS.len(), 40);
+        assert_eq!(SHORTCUTS.len(), 41);
     }
 
     #[test]
