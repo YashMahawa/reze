@@ -3227,8 +3227,6 @@ internal fun OpenNotesGlyph() {
 
 @Composable private fun AgentAccessSettings(activity: MainActivity) {
     val scope = rememberCoroutineScope()
-    val saved = activity.agentAccessState.currentConfig()
-    var origin by remember { mutableStateOf(saved?.serverOrigin.orEmpty()) }
     var message by remember { mutableStateOf("") }
     var enabled by remember { mutableStateOf(activity.agentAccessState.enabled) }
     var busy by remember { mutableStateOf(false) }
@@ -3244,17 +3242,16 @@ internal fun OpenNotesGlyph() {
                 val reply = withContext(Dispatchers.IO) { task() }
                 done(reply)
             } catch (_: Exception) {
-                message = "Could not connect. Check the address or ask for a new invitation."
+                message = "Could not connect. Check your server or use a fresh setup or pairing file."
             } finally { busy = false }
         }
     }
-    fun enroll(host: String, file: JSONObject?) {
+    fun enroll(host: String, file: JSONObject) {
         runRequest({
             PersonalRelay.enroll(activity.agentAccessState, host, file)
             JSONObject()
         }) {
             pending = null
-            origin = host
             enabled = false
             activity.refreshAgentRelay()
             message = "Paired. Turn on Live Agent Access to share open tabs."
@@ -3296,7 +3293,7 @@ internal fun OpenNotesGlyph() {
     val skillExport = rememberByteDocumentExporter("application/zip", stringResource(R.string.skill_write_failed), stringResource(R.string.skill_saved), stringResource(R.string.skill_save_failed), activity.contentResolver) { message = it }
     val config = activity.agentConfigForThisWindow() ?: activity.agentAccessState.currentConfig()
     // The desktops' Cloud MCP quick link, or the relay (a server of your own).
-    var tab by rememberSaveable { mutableStateOf(if (config != null && enabled) "relay" else "quick") }
+    var tab by rememberSaveable { mutableStateOf(if (config != null) "relay" else "quick") }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         listOf("quick" to stringResource(R.string.quick_link), "relay" to stringResource(R.string.quick_link_relay)).forEachIndexed { index, (key, name) ->
             ToggleButton(checked = tab == key, onCheckedChange = { tab = key }, shapes = connectedShapes(index, 1), colors = connectedColors(),
@@ -3306,11 +3303,13 @@ internal fun OpenNotesGlyph() {
     Spacer(Modifier.height(12.dp))
     if (tab == "quick") { QuickLinkSettings(activity); return }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(stringResource(R.string.agent_intro), style = MaterialTheme.typography.bodyMedium)
-        if (config == null) OutlinedTextField(value = origin, onValueChange = { origin = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text(stringResource(R.string.relay_origin)) }, placeholder = { Text("https://relay.example.com") })
+        if (config == null) {
+            Text("Connect your device", style = MaterialTheme.typography.titleMedium)
+            Text("On your first device, open Reze-setup.json within 15 minutes of setting up your server.")
+            Text("For another device, choose Add device on your first one. Scan its code or open the pairing file.")
+        } else Text(config.serverOrigin, style = MaterialTheme.typography.bodyMedium)
         val relayState = stringResource(when (activity.agentRelayState) { AgentRelayClient.State.CONNECTED -> R.string.agent_state_connected; AgentRelayClient.State.CONNECTING -> R.string.agent_state_connecting; else -> R.string.agent_state_disconnected })
-        SwitchRow(stringResource(R.string.live_agent_access), enabled, enabled = config != null,
+        if (config != null) SwitchRow(if (config.personal) "Share open tabs" else stringResource(R.string.live_agent_access), enabled,
             description = if (enabled) stringResource(R.string.agent_status_on, relayState) else stringResource(R.string.agent_status_off)) { checked ->
             enabled = checked
             activity.agentAccessState.setEnabled(checked)
@@ -3318,24 +3317,24 @@ internal fun OpenNotesGlyph() {
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (config == null) {
-                FilledTonalButton(enabled = !busy && origin.isNotBlank(), onClick = { enroll(origin, null) }) { Text("Set up sharing") }
-                OutlinedButton(enabled = !busy, onClick = { pairingImport.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text(stringResource(R.string.join_pairing)) }
+                FilledTonalButton(enabled = !busy, onClick = { pairingImport.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Open file") }
                 OutlinedButton(enabled = !busy, onClick = {
                     scanner.launch(com.journeyapps.barcodescanner.ScanOptions().setDesiredBarcodeFormats("QR_CODE").setBeepEnabled(false).setPrompt("Scan the code in Reze"))
                 }) { Text("Scan code") }
                 pending?.let { file ->
                     val host = AgentAccessState.validateOrigin(file.getString("serverOrigin"))
-                    Text("Only join a server you trust. It can read and change shared notes.")
+                    Text("Only trust a server you control. It can read and change shared notes.")
+                    Text(host, modifier = Modifier.fillMaxWidth())
                     FilledTonalButton(enabled = !busy, onClick = {
                         if (file.optInt("version") == 1) {
                             runCatching { activity.agentAccessState.joinPairingFile(file.toString()) }
-                                .onSuccess { origin = host; message = activity.getString(R.string.agent_joined); pending = null }
+                                .onSuccess { message = activity.getString(R.string.agent_joined); pending = null }
                                 .onFailure { message = "Invalid pairing file." }
                         } else enroll(host, file)
-                    }) { Text("Join $host") }
+                    }) { Text(if (file.optString("format") == "reze-owner-setup") "Set up sharing" else "Join devices") }
                 }
             } else if (config.personal) {
-                Text("This phone · ${config.deviceId.take(8)}")
+                Text("This phone · ${config.deviceId.take(8)}", modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium)
                 if (config.owner) OutlinedButton(enabled = !busy, onClick = {
                     runRequest({ PersonalRelay.post(config.serverOrigin, "${config.groupId}/invite", JSONObject(), config) }) {
                         require(it.getString("invite").matches(Regex("[0-9a-f]{64}")))
@@ -3351,37 +3350,44 @@ internal fun OpenNotesGlyph() {
                 }) { Text("Refresh devices") }
                 devices.forEach { row ->
                     val id = row.optString("deviceId")
-                    Text("${row.optString("platform")} · ${id.take(8)} · ${if (row.optBoolean("connected")) "Online" else "Offline"}")
-                    if (config.owner && id != config.deviceId) TextButton(enabled = !busy, onClick = {
-                        if (confirm != id) confirm = id else {
-                            runRequest({ PersonalRelay.post(config.serverOrigin, "${config.groupId}/remove", JSONObject().put("deviceId", id), config) }) {
-                                devices = devices.filterNot { it.optString("deviceId") == id }
-                                invite = null
-                                confirm = ""
-                            }
+                    if (id == config.deviceId) return@forEach
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${if (row.optString("platform") == "android") "Android" else "Computer"} · ${id.take(8)}")
+                            Text(if (row.optBoolean("connected")) "Online" else "Offline", style = MaterialTheme.typography.bodySmall)
                         }
-                    }) { Text(if (confirm == id) "Confirm removal" else "Remove") }
+                        if (config.owner) TextButton(enabled = !busy, onClick = {
+                            if (confirm != id) confirm = id else {
+                                runRequest({ PersonalRelay.post(config.serverOrigin, "${config.groupId}/remove", JSONObject().put("deviceId", id), config) }) {
+                                    devices = devices.filterNot { it.optString("deviceId") == id }
+                                    invite = null
+                                    confirm = ""
+                                }
+                            }
+                        }) { Text(if (confirm == id) "Confirm removal" else "Remove") }
+                    }
                 }
             } else OutlinedButton(onClick = {
                 activity.agentAccessState.currentPairingFile()?.let { pairingExport("Reze-pairing.json", it.toByteArray()) }
             }) { Text(stringResource(R.string.export_pairing)) }
-            OutlinedButton(onClick = {
-                runCatching { activity.assets.open("bundled/reze-skill.zip").use { it.readBytes() } }
-                    .onSuccess { bytes -> skillExport("reze-skill.zip", bytes) }
-                    .onFailure { message = activity.getString(R.string.could_not_load_skill, it.message.orEmpty()) }
-            }) { Text(stringResource(R.string.export_skill)) }
+
         }
         if (config != null) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = {
+                FilledTonalButton(onClick = {
                     val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Reze MCP connector", config.mcpUrl))
                     message = activity.getString(R.string.mcp_copied)
-                }) { Text(stringResource(R.string.copy_mcp_url)) }
+                }) { Text(if (config.personal) "Copy AI link" else stringResource(R.string.copy_mcp_url)) }
                 TextButton(onClick = {
                     val skill = runCatching { activity.assets.open("bundled/reze-agent-SKILL.md").bufferedReader().use { it.readText() } }.getOrNull()
                     guideExport("Reze-Live-Agent-setup.md", AgentSetupGuide.instructions(config, skill).toByteArray(Charsets.UTF_8))
-                }) { Text(stringResource(R.string.save_setup)) }
+                }) { Text(if (config.personal) "Save guide" else stringResource(R.string.save_setup)) }
+                TextButton(onClick = {
+                    runCatching { activity.assets.open("bundled/reze-skill.zip").use { it.readBytes() } }
+                        .onSuccess { bytes -> skillExport("reze-skill.zip", bytes) }
+                        .onFailure { message = activity.getString(R.string.could_not_load_skill, it.message.orEmpty()) }
+                }) { Text(if (config.personal) "Export skill" else stringResource(R.string.export_skill)) }
             }
         }
         invite?.let { raw ->
@@ -3394,7 +3400,7 @@ internal fun OpenNotesGlyph() {
             androidx.compose.foundation.Image(qr, "Pairing code", Modifier.size(256.dp))
             OutlinedButton(onClick = { pairingExport("Reze-pairing.json", raw.toByteArray()) }) { Text(stringResource(R.string.export_pairing)) }
         }
-        if (config?.personal == true) Text("Only the main window shares notes. Anyone with the AI link can read and edit them.") else
+        if (config?.personal == true) Text("Only the main window shares notes. Anyone with the AI link can read and edit them.") else if (config != null)
         Text(stringResource(R.string.agent_explain), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (config != null) TextButton(enabled = !busy, onClick = {
             if (config.owner && confirm != "all") { confirm = "all"; return@TextButton }
