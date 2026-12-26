@@ -361,6 +361,7 @@ class ExternalDocumentEntryPointTest {
     }
 
     @Test
+    @Config(shadows = [DescriptorLinks::class])
     fun maliciousContentProviderRedirectingDescriptorToAppPrivateFileIsRejectedWhileGrantedShareUriWorks() {
         val model = newModel(attachOpenHandler = true)
         val privateTarget = File(app.filesDir, "workspaces/hijack.json").apply {
@@ -640,5 +641,27 @@ private class PrivateFileRedirectProvider(private val target: File) : ContentPro
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_READ_ONLY)
+        ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_READ_ONLY).also {
+            DescriptorLinks.record(it, target)
+        }
+}
+
+// Robolectric runs on the host. macOS has no Linux procfs. Supply only the
+// kernel readlink result for the actual descriptor opened by the provider.
+// On Linux retain real descriptor resolution, including the CI coverage.
+@org.robolectric.annotation.Implements(android.system.Os::class)
+class DescriptorLinks {
+    companion object {
+        private val targets = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+        fun record(descriptor: ParcelFileDescriptor, file: File) {
+            if (!File("/proc/self/fd").isDirectory) {
+                targets["/proc/self/fd/${descriptor.fd}"] = file.canonicalPath
+            }
+        }
+
+        @JvmStatic @org.robolectric.annotation.Implementation
+        fun readlink(path: String): String = targets.remove(path)
+            ?: Files.readSymbolicLink(java.nio.file.Paths.get(path)).toString()
+    }
 }
