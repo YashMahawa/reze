@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "Compartilhar abas e pasta de trabalho",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "Quem tiver o link de IA poderá pesquisar, abrir, criar, editar e exportar notas nesta pasta e acessar as abas abertas.",
+ "Update your relay Worker and reconnect.": "Atualize o Worker de retransmissão e reconecte-se.",
  "Report a bug": "Relatar um bug",
  "Image could not be loaded": "Não foi possível carregar a imagem",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "As imagens vinculadas são baixadas ao serem exibidas e ficam no cache deste computador. Com a opção desativada, só aparece a descrição e nada é baixado.",

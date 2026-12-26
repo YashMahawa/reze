@@ -254,7 +254,7 @@ impl AgentsPage {
 
     fn toggle(&self, id: &'static str, on: bool, act: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let p = &self.palette;
-        let label = tr(if id == "relay-sharing" { "Share open tabs" } else if id == "live-access" { "Live Agent Access" } else { "Put the access token in the link" });
+        let label = tr(if id == "relay-sharing" { "Share tabs and workspace folder" } else if id == "live-access" { "Live Agent Access" } else { "Put the access token in the link" });
         div()
             .id(id)
             .named(gpui::Role::Switch, label)
@@ -711,7 +711,7 @@ impl AgentsPage {
         let ready = !self.relay_busy;
         let mut card = self.card().child(self.text_block(
             "Your devices",
-            "Use your own Reze server to share open tabs. Anyone with the AI link can read and edit them.",
+            tr("Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs."),
         ));
         let Some(c) = relay::config() else {
             return card
@@ -752,7 +752,7 @@ impl AgentsPage {
         let sharing = c["sharing"] == true && reze_services::agent_bridge::is_running();
         card = card.child(
             self.row()
-                .child(self.text_block("Share open tabs", c["serverOrigin"].as_str().unwrap_or_default().to_string()))
+                .child(self.text_block(tr("Share tabs and workspace folder"), c["serverOrigin"].as_str().unwrap_or_default().to_string()))
                 .child(self.toggle(
                     "relay-sharing",
                     sharing,
@@ -773,7 +773,7 @@ impl AgentsPage {
                 self.row()
                     .child(self.text_block(
                         format!("This computer · {}", id.chars().take(8).collect::<String>()),
-                        if relay::online() { "Connected" } else { "Offline" },
+                        if sharing && relay::INCOMPATIBLE.load(std::sync::atomic::Ordering::Relaxed) { tr("Update your relay Worker and reconnect.") } else if relay::online() { "Connected" } else { "Offline" },
                     ))
                     .child(self.pill(
                         "relay-url",

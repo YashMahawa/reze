@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "ট্যাব ও কর্মক্ষেত্রের ফোল্ডার শেয়ার করুন",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "এআই লিঙ্ক থাকলে যে কেউ এই ফোল্ডারে নোট খুঁজতে, খুলতে, তৈরি করতে, সম্পাদনা ও রপ্তানি করতে এবং খোলা ট্যাব দেখতে পারবেন।",
+ "Update your relay Worker and reconnect.": "রিলে Worker আপডেট করে আবার সংযোগ করুন।",
  "Report a bug": "বাগ রিপোর্ট করুন",
  "Image could not be loaded": "ছবি লোড করা যায়নি",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "ওয়েবের লিঙ্ক থেকে ছবি দেখানোর সময় তা ডাউনলোড করে এই কম্পিউটারে ক্যাশে রাখা হয়। বন্ধ থাকলে শুধু ছবির বিবরণ দেখা যায় এবং কিছুই ডাউনলোড হয় না।",

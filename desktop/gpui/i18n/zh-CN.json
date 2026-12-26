@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "共享标签页和工作文件夹",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "任何拥有 AI 链接的人都可以搜索、打开、创建、编辑和导出此文件夹中的笔记，并访问已打开的标签页。",
+ "Update your relay Worker and reconnect.": "请更新中继 Worker 并重新连接。",
  "Report a bug": "报告问题",
  "Image could not be loaded": "无法加载图片",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "显示时会下载链接指向的网络图片，并缓存在本机上。关闭后只显示图片描述，不会下载任何内容。",

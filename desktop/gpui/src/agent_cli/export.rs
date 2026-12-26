@@ -294,7 +294,16 @@ pub fn pdf(store: &Store, source: &str, output: &str, options: Option<&Value>, f
 
 pub fn pdf_entry(store: &Store, source: PathBuf, entry: Entry, target: PathBuf, options: Option<&Value>, font_dir: Option<&str>) -> Result<Value> {
     let (options, normalized) = pdf_options(options)?;
-    let folder = note_dir(&source)?;
+    let data = pdf_bytes(Some(store), &source, &entry, &options, font_dir)?;
+    let mut result = published(store, &target, &data, MAX_PDF)?;
+    result.insert("source".into(), store.display(&source).into());
+    result.insert("format".into(), "pdf".into());
+    result.insert("options".into(), normalized);
+    Ok(result.into())
+}
+
+/// The relay returns bytes directly and never publishes a file on the host.
+pub(super) fn pdf_bytes(store: Option<&Store>, source: &Path, entry: &Entry, options: &PdfOptions, font_dir: Option<&str>) -> Result<Vec<u8>> {
     let mut assets = HashMap::new();
     for picture in reze_core::image_sources(&entry.text) {
         let held = entry.assets.get(&picture).map(String::as_str).or(picture.starts_with("data:").then_some(picture.as_str()));
@@ -310,7 +319,8 @@ pub fn pdf_entry(store: &Store, source: PathBuf, entry: Entry, target: PathBuf, 
             if picture.contains("://") {
                 return Err(bad(format!("Unsupported image URL scheme in {shown:?}")));
             }
-            let file = local_picture(&folder, &picture)?;
+            if source.as_os_str().is_empty() { return Err(bad("No folder for linked picture")); }
+            let file = local_picture(&note_dir(source)?, &picture)?;
             if !file.is_file() {
                 return Err(bad(format!("Local image is unavailable: {shown:?}")));
             }
@@ -323,15 +333,11 @@ pub fn pdf_entry(store: &Store, source: PathBuf, entry: Entry, target: PathBuf, 
     }
     if let Some(folder) = font_dir {
         // A caller's font folder is read like any other input.
-        fonts(&store.resolve(folder, true)?, &mut assets)?;
+        fonts(&store.ok_or_else(|| bad("No font folder"))?.resolve(folder, true)?, &mut assets)?;
     }
-    let data = reze_core::export(&entry.text, &options, &assets).map_err(|e| bad(format!("{e:#}")))?;
+    let data = reze_core::export(&entry.text, options, &assets).map_err(|e| bad(format!("{e:#}")))?;
     if !data.starts_with(b"%PDF-") {
         return Err(bad("Native PDF export produced an invalid PDF"));
     }
-    let mut result = published(store, &target, &data, MAX_PDF)?;
-    result.insert("source".into(), store.display(&source).into());
-    result.insert("format".into(), "pdf".into());
-    result.insert("options".into(), normalized);
-    Ok(result.into())
+    Ok(data)
 }

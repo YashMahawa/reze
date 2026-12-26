@@ -32,6 +32,14 @@ pub fn is_running() -> bool {
     RUNNING.with(|running| running.borrow().is_some())
 }
 
+/// Namespace for addressing this process's tabs over the live bridge.
+pub fn session_id() -> Option<String> {
+    RUNNING.with(|running| {
+        let running = running.borrow();
+        Some(running.as_ref()?.discovery.file_stem()?.to_str()?.to_owned())
+    })
+}
+
 pub fn enabled_setting() -> bool {
     (get().load)()["agentAccess"] == true
 }

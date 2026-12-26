@@ -374,3 +374,36 @@ impl agent_bridge::Tab for Tab {
         with_app(|cx| self.view.update(cx, |view, cx| view.save(cx).is_ok())).unwrap_or(false)
     }
 }
+
+/// Schedule only while this process still shares its workspace. An expired
+/// request must not open a tab when the UI thread becomes responsive again.
+pub(crate) fn relay_ui<T: Send + 'static>(f: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let timeout = Duration::from_secs(10);
+    let start = std::time::Instant::now();
+    let task = move || {
+        if start.elapsed() < timeout && crate::agent_cli::relay::sharing() {
+            let _ = tx.send(f());
+        }
+    };
+    QUEUE.lock().ok()?.as_ref()?.unbounded_send((Duration::ZERO, Box::new(task))).ok()?;
+    rx.recv_timeout(timeout).ok().flatten()
+}
+
+/// Never fall back to recent files or the CLI's configured roots.
+pub(crate) fn relay_window<T: Send + 'static>(
+    f: impl FnOnce(&mut Workspace, &mut gpui::Window, &mut gpui::Context<Workspace>) -> Option<T> + Send + 'static,
+) -> Option<T> {
+    relay_ui(move || front(|ws, window, cx| Ok(f(ws, window, cx))).ok().flatten())
+}
+
+pub(crate) fn relay_outputs(id: String, revision: String) -> Vec<crate::note_view::CompletedCell> {
+    relay_ui(move || {
+        let session = agent_bridge::session_id()?;
+        let tab = tabs().into_iter().find(|tab| format!("{session}:{}:{}", tab.window_id, tab.id) == id)?;
+        with_app(|cx| {
+            let view = tab.view.read(cx);
+            (agent_bridge::revision(&view.text) == revision).then(|| view.relay_outputs())
+        }).flatten()
+    }).unwrap_or_default()
+}

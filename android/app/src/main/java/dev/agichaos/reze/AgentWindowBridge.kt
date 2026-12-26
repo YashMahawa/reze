@@ -273,7 +273,17 @@ private fun encodeImage(bitmap: Bitmap, jpeg: Boolean): JSONObject {
                     val effectiveFormat = if (archive) "mdzip" else format
                     listOf("pageSize", "margin", "fontSize", "lineHeight", "paragraphSpacing", "fontFamily", "pageNumbers", "themed")
                         .forEach { key -> if (provided.has(key)) pdfOptions.put(key, provided.get(key)) }
-                    val (uri, filename) = model.writeAgentExport(
+                    val (uri, filename) = if (safeArgs.optBoolean("privateDownload")) {
+                        require(effectiveFormat in setOf("pdf", "md"))
+                        val file = java.io.File.createTempFile("relay-", ".$effectiveFormat", activity.cacheDir)
+                        Handler(Looper.getMainLooper()).postDelayed({ file.delete() }, AGENT_EXPORT_LEASE_MILLIS + 120_000)
+                        val destination = Uri.fromFile(file)
+                        val content = safeArgs.getString("content")
+                        if (effectiveFormat == "pdf") {
+                            model.export(content, pdfOptions.toString(), safeArgs.getJSONObject("assets"), destination = destination, announce = false)
+                        } else withContext(Dispatchers.IO) { file.writeText(content) }
+                        destination to "note.$effectiveFormat"
+                    } else model.writeAgentExport(
                         safeArgs.getString("content"), safeArgs.optJSONObject("assets") ?: JSONObject(),
                         effectiveFormat, requestedName, pdfOptions.toString(), archive = archive,
                     )

@@ -337,7 +337,9 @@ pub fn edit_json(request: &str) -> String {
         }
         "diagramSvg" => {
             let kind = text("kind");
-            if matches!(kind.as_str(), "svg" | "reze-tree" | "reze-diagram") {
+            if kind == "reze-chart" {
+                json!(crate::render_visual_block(&kind, &text("text")).ok())
+            } else if matches!(kind.as_str(), "svg" | "reze-tree" | "reze-diagram") {
                 json!(crate::diagram::render_vector_block(&kind, &text("text")).ok())
             } else {
                 Value::Null

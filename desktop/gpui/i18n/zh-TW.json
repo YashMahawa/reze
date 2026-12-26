@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "分享分頁和工作資料夾",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "任何擁有 AI 連結的人都能搜尋、開啟、建立、編輯及匯出此資料夾中的筆記，並存取已開啟的分頁。",
+ "Update your relay Worker and reconnect.": "請更新中繼 Worker 並重新連線。",
  "Report a bug": "回報問題",
  "Image could not be loaded": "無法載入圖片",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "顯示時會下載連結指向的網路圖片，並在這台電腦上建立快取。關閉後只會顯示圖片說明，不會下載任何內容。",

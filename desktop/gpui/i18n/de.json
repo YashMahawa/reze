@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "Tabs und Arbeitsordner teilen",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "Wer den KI-Link hat, kann Notizen in diesem Ordner suchen, öffnen, erstellen, bearbeiten und exportieren und auf offene Tabs zugreifen.",
+ "Update your relay Worker and reconnect.": "Aktualisiere den Relay-Worker und verbinde dich erneut.",
  "Report a bug": "Fehler melden",
  "Image could not be loaded": "Bild konnte nicht geladen werden",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Verlinkte Bilder werden beim Anzeigen aus dem Web geladen und auf diesem Computer zwischengespeichert. Ist die Option aus, erscheint nur die Beschreibung und es wird nichts heruntergeladen.",

@@ -63,6 +63,59 @@ class AgentRelayClientTest {
         fun register(pair: Pair<RecordingWebSocket, WebSocketListener>) { pair.second.onMessage(pair.first, registeredFrame); Shadows.shadowOf(Looper.getMainLooper()).idle() }
     }
 
+    @Test fun personalRelayRequiresCompatibleWorkerAndHidesPaths() {
+        val h = FakeRelayHarness(FakeRelayHarness().config.copy(personal = true))
+        h.relay.connect(h.config) { _, _ -> fail("Old Worker cannot issue requests") }
+        val old = h.awaitSocket()
+        assertEquals("3", old.first.request().header("X-Reze-Tools"))
+        h.register(old)
+        assertEquals(AgentRelayClient.State.INCOMPATIBLE, h.relay.currentState())
+        h.relay.connect(h.config) { _, reply ->
+            reply(JSONObject().put("tabs", JSONArray().put(JSONObject().put("path", "/private/a").put("uri", "content://private/a"))), null)
+        }
+        val (socket, listener) = h.awaitSocket()
+        listener.onMessage(socket, JSONObject(h.registeredFrame).put("protocol", 3).toString())
+        listener.onMessage(socket, JSONObject().put("type","request").put("requestId","abc").put("action","list_tabs").toString())
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(socket.sent.single().contains("private"))
+        h.relay.disconnect()
+    }
+
+    @Test fun personalExportsUseTheNativeJobAndStayOnTheirConnection() {
+        val h = FakeRelayHarness(FakeRelayHarness().config.copy(personal = true))
+        val actions = mutableListOf<String>()
+        h.relay.connect(h.config) { request, reply ->
+            assertEquals("document_action", request.getString("action"))
+            actions.add(request.getString("documentAction"))
+            if (actions.size == 1) assertTrue(request.getBoolean("privateDownload"))
+            reply(JSONObject().put("ok", true), null)
+        }
+        val (socket, listener) = h.awaitSocket()
+        listener.onMessage(socket, JSONObject(h.registeredFrame).put("protocol", 3).toString())
+        fun ask(id: String, action: String, args: JSONObject) {
+            listener.onMessage(socket, args.put("type", "request").put("action", action).put("requestId", id).toString())
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        ask("job", "export", JSONObject().put("tabId", "tab").put("expectedRevision", revision).put("format", "pdf"))
+        ask("other", "job_status", JSONObject().put("jobId", "another"))
+        assertTrue(JSONObject(socket.sent.last()).has("error"))
+        ask("poll", "job_status", JSONObject().put("jobId", "job"))
+        ask("chunk", "export_chunk", JSONObject().put("jobId", "job").put("offset", 100000000).put("limit", 524288))
+        assertEquals(listOf("export", "job_status", "export_chunk"), actions)
+        assertNull(socket.closedCode)
+        h.relay.disconnect()
+    }
+
+    @Test fun workspaceAndFigureRequestsAreBounded() {
+        for (name in listOf("../a.md", "sub/../a.md", "/file.md", "file:///note.md", ".secret.md", "sub\\a.md", "C:/a.md", "a.pdf"))
+            assertFalse(relayNoteName(name))
+        assertTrue(relayNoteName("folder/研究.reze"))
+        val request = JSONObject().put("requestId", "fig").put("action", "get_figure").put("tabId", "tab")
+            .put("figureId", "diagram:42").put("expectedRevision", revision)
+        client.validateRequest(request)
+        assertRejected(request.put("expectedRevision", "old"))
+    }
+
     private fun connectTestSession(
         handler: (JSONObject, (Any?, String?) -> Unit) -> Unit = { _, reply -> reply(JSONObject().put("ok", true), null) },
     ): Triple<AgentRelayClient, RecordingWebSocket, WebSocketListener> {

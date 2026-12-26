@@ -157,6 +157,10 @@ pub fn diagram_image(text: &str, current: &str, id: &str, revision: &str, width:
     if kind == "image" {
         return Err(bad("This is a picture, not a drawn diagram; get it with document_assets (action extract)"));
     }
+    draw(kind, source, width, 6 * 1024 * 1024)
+}
+
+pub(super) fn draw(kind: &str, source: &str, width: u32, budget: usize) -> Result<(Vec<u8>, u32, u32)> {
     // A drawing must not pull other files into its picture.
     let checked = if kind == "svg" {
         let inert = reze_portable::inert_svg_bytes(source.as_bytes()).ok_or_else(|| bad("This SVG is not a self-contained drawing"))?;
@@ -173,6 +177,6 @@ pub fn diagram_image(text: &str, current: &str, id: &str, revision: &str, width:
         Some(at) if !svg[..at].ends_with("/>") => format!("{}<rect x=\"-50000\" y=\"-50000\" width=\"100000\" height=\"100000\" fill=\"#ffffff\"/>{}", &svg[..at], &svg[at..]),
         _ => svg,
     };
-    crate::snapshot::raster_within(&svg, 8.0, false, width as f32, 6 * 1024 * 1024)
+    crate::snapshot::raster_within(&svg, 8.0, false, width as f32, budget)
         .ok_or_else(|| bad("This diagram could not be drawn as a picture"))
 }

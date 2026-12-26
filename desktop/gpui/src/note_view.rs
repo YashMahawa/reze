@@ -6414,3 +6414,16 @@ fn a_formula_copies_as_a_picture_on_paper() {
     assert_eq!(image.get_pixel(0, 0).0, [255, 255, 255, 255]);
     assert!(image.pixels().any(|pixel| pixel.0[0] < 128));
 }
+
+pub(crate) type CompletedCell = (usize, std::sync::Arc<Result<crate::python::Output, String>>);
+
+impl NoteView {
+    /// Only completed results whose code is still present. Never start a cell.
+    pub(crate) fn relay_outputs(&self) -> Vec<CompletedCell> {
+        self.cells.iter().filter_map(|(&number, (code, cell))| {
+            let crate::read::PyCell::Done(result) = cell else { return None };
+            let shown = self.editor.code.get(number) == Some(code) || self.reader.code.get(number) == Some(code);
+            (shown && result.is_ok() && self.text.contains(code.trim())).then(|| (number, result.clone()))
+        }).collect()
+    }
+}

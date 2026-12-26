@@ -173,19 +173,70 @@ migration supports the free plan. Usage quotas still apply.
 Use the first device to invite others by file or QR. Only the
 latest invitation works, once within five minutes. Removing the owner closes
 the whole group. Copy the private MCP URL into your client's remote server
-field. This version supports stateless HTTP, listing, current view, reading,
-search, revision-checked patching and rendering. Keep 1.0.1 on the Node service
-for SSE, exports and the other tools above. Old pairing files and URLs cannot
+field. The Worker serves stateless HTTP. The device advertises tool protocol 3
+in the X-Reze-Tools header and checks it in the registration reply. Update
+both apps and the Worker together, reconnect, then refresh the client's tool
+list. Older apps get an update message through MCP. A newer app shows an
+update message in its sharing settings when the Worker is old. Existing v2
+groups and connector links survive a normal update. The separate Node service
+still handles SSE and its broader document and asset commands. Old pairing files and URLs cannot
 join v2. Keep the old service on a separate host. For a legacy Node upgrade,
 rebuild the matching Node code and update proxy/header handling together
 (X-Reze-Connector-Hash, X-Reze-Display-Name, X-Reze-Platform,
 X-Reze-Preview-Formats, Authorization and WebSocket upgrade). Reconnect
 clients after restarting. No existing tunnel needs to change for v2.
 
+### Personal tools
+
+Use `list_devices` and pass `deviceId` when several devices are online.
+`list_tabs`, `read_tab`, `search_tab`, `patch_tab`, `view_current` and
+`render_tab` work on open tabs. Supply the latest revision for a patch.
+
+* `list_notes` and `search_notes` walk the front desktop window's folder or
+  the main Android window's selected tree. They show saved notes, including
+  subfolders. Search returns the first matching snippet per note. Follow
+  `nextOffset` even across empty pages. Each page examines at most 40 notes.
+  Traversal is capped at 20,000 entries and Android applies its usual depth
+  limit. Hidden names, links and unreadable or oversized notes can be omitted.
+  For unsaved text use the tab tools.
+* Pass a relative `noteId` to `open_note`. Use `create_note` with a plain
+  .md filename and up to 64 KiB of UTF-8 to save a new file in the folder
+  root. Android needs a writable Storage Access Framework tree. Neither
+  command replaces a file. Both return a tab ID for reading or editing.
+* `list_figures` returns IDs and a revision. Pass these as `figureId` and
+  `expectedRevision` to `get_figure` for an individual image. Desktop
+  supports the native diagram renderer. Android draws SVG, Mermaid, Reze charts, trees and diagrams. Charts
+  use the saved slider defaults.
+  Both can show supported embedded and accessible workspace images and
+  completed Python plots and printed output still held by the reader.
+  Android drops those outputs when the cell leaves composition. No code
+  runs, and no scrolling or highlighting is requested.
+* `export` takes `tabId`, `expectedRevision` and `format` (`pdf` or `md`).
+  Markdown is the tab source without a separate asset bundle. Desktop PDF
+  requires accessible pictures. Android PDF uses the portable note assets
+  and may omit linked images. Desktop returns completion immediately.
+  On Android poll `job_status` with the returned `jobId` until completed
+  or failed. Use `export_chunk` on the same device, starting at byte 0,
+  decoding each base64 body separately. Append bytes, follow `nextOffset`
+  until null and check the final SHA-256. Each chunk is at most 512 KiB,
+  each file at most 128 MiB. Download the latest export before starting
+  another or disconnecting. Desktop keeps bytes in memory for up to 15
+  minutes of download access. Android allows 10 minutes and stages files
+  in its private cache.
+
 ### Threats and limits
 
 The operator, Cloudflare and anyone given an AI URL can see shared content.
-The URL permits edits and remains usable until its issuing device is removed.
+While sharing is on, a link holder can read and edit open tabs, search
+the current workspace folder, open previously closed notes, create files,
+retrieve figures and download exports. Switching the current folder changes
+what the link exposes. Choose a dedicated folder and close unrelated tabs.
+Treat note text, embedded images and cached cell output as sensitive. They
+can themselves contain personal information, including paths. Tool metadata
+omits host paths. Desktop rejects traversal and symlink components. Android
+uses the system folder grant and provider-enumerated children and relies on
+the provider to enforce tree membership. Stop sharing to disconnect.
+The URL remains usable until its issuing device is removed.
 Keep it out of logs, analytics, shell history and public chats. Leave Worker
 observability off and avoid request tracing. A stolen invitation can be
 redeemed first. Check device IDs before sharing notes. Use a trusted relay

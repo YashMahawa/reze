@@ -18,10 +18,12 @@ import kotlin.random.Random
 
 /** Outbound-only WebSocket bridge from this app instance to the Reze relay. */
 class AgentRelayClient(private val onState: (State) -> Unit = {}) {
-    enum class State { DISCONNECTED, CONNECTING, CONNECTED }
+    enum class State { DISCONNECTED, CONNECTING, CONNECTED, INCOMPATIBLE }
 
     private class SocketSession(val sessionId: Long, val config: AgentAccessConfig, val handler: (JSONObject, (Any?, String?) -> Unit) -> Unit) {
         @Volatile var socket: WebSocket? = null; @Volatile var closing = false; val activeRequests = linkedSetOf<String>()
+        @Volatile var compatible = false
+        @Volatile var exportId: String? = null
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -120,7 +122,7 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
     @Synchronized private fun onSocketTerminated(slot: SocketSession, ws: WebSocket) {
         synchronized(slot.activeRequests) { slot.activeRequests.clear() }
         if (activeSocket !== slot || (slot.socket != null && slot.socket !== ws)) return
-        activeSocket = null; if (ownsSession(slot.sessionId)) scheduleReconnect(slot.sessionId)
+        activeSocket = null; if (ownsSession(slot.sessionId) && state != State.INCOMPATIBLE) scheduleReconnect(slot.sessionId)
     }
 
     @Synchronized private fun openSocket(expectedSession: Long, current: AgentAccessConfig) {
@@ -138,6 +140,12 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
                     when (message.optString("type")) {
                         "registered" -> synchronized(this@AgentRelayClient) {
                             require(message.getString("groupId") == slot.config.groupId && message.getString("deviceId") == slot.config.deviceId)
+                            if (slot.config.personal && message.optInt("protocol") != 3) {
+                                setState(State.INCOMPATIBLE)
+                                closeSocket(slot, webSocket, 1008, "Update your Reze Worker")
+                                return
+                            }
+                            slot.compatible = true
                             if (ownsSocket(slot, webSocket)) { retryAttempt = 0; setState(State.CONNECTED) }
                         }
                         "request" -> acceptRequest(slot, webSocket, message)
@@ -162,6 +170,7 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
             .header("X-Reze-Display-Name", asciiHeaderValue(current.displayName.take(80)))
             .header("X-Reze-Platform", current.platform)
             .header("X-Reze-Preview-Formats", "png,jpeg")
+            .header("X-Reze-Tools", "3")
             .build()
     }
 
@@ -170,7 +179,17 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
         val requestId = message.optString("requestId")
         require(REQUEST_ID.matches(requestId)) { "Invalid request id" }
         require(message.length() <= 16) { "Too many RPC fields" }
-        require(message.optString("action") in ACTIONS) { "Action is not supported" }
+        val action = message.getString("action")
+        if (slot.config.personal) {
+            require(slot.compatible && action in PERSONAL_ACTIONS)
+            if (action == "export") {
+                require(message.getString("format") in setOf("pdf", "md"))
+                require(REVISION.matches(message.getString("expectedRevision")))
+            }
+            if (action in setOf("export", "job_status", "export_chunk")) {
+                message.put("action", "document_action").put("documentAction", action)
+            }
+        } else require(action in ACTIONS) { "Action is not supported" }
         // The authenticated socket already identifies this device. The relay
         // drops deviceId when a tool call leaves it out (JSON has no undefined),
         // so only a request naming another device is refused.
@@ -180,12 +199,23 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
             require(slot.activeRequests.add(requestId)) { "Duplicate request id" }
         }
         val request = try {
+            if (slot.config.personal && action in setOf("job_status", "export_chunk")) {
+                require(message.getString("jobId") == slot.exportId) { "No export on this connection" }
+            }
             JSONObject(message.toString()).apply { remove("type"); remove("deviceId") }.also(::validateRequest)
         } catch (error: Exception) { finish(slot, socket, requestId, null, error.message ?: "Invalid request"); return }
         main.post {
             if (!ownsSocket(slot, socket)) return@post
             val completed = java.util.concurrent.atomic.AtomicBoolean(false)
-            try { slot.handler(request) { result, error -> if (completed.compareAndSet(false, true)) finish(slot, socket, requestId, result, error) } }
+            if (slot.config.personal && action == "export") request.put("privateDownload", true)
+            try {
+                slot.handler(request) { result, error ->
+                    if (completed.compareAndSet(false, true)) {
+                        if (slot.config.personal && action == "export" && error == null) slot.exportId = requestId
+                        finish(slot, socket, requestId, result, error)
+                    }
+                }
+            }
             catch (error: Exception) { if (completed.compareAndSet(false, true)) finish(slot, socket, requestId, null, error.message ?: "The app request failed") }
         }
     }
@@ -221,6 +251,12 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
             require(action in setOf("render_tab", "get_diagram_image")) { "imageFormat is only supported for viewport or diagram images" }
             require(request.getString("imageFormat") in setOf("png", "jpeg")) { "Invalid imageFormat" }
         }
+        if (action == "get_figure") {
+            require(REVISION.matches(request.getString("expectedRevision")))
+            require(request.getString("figureId").length in 1..128)
+        }
+        if (action == "open_note") require(relayNoteName(request.getString("noteId")))
+        if (action == "search_notes") require(request.getString("query").length in 1..500)
         if (action in TAB_ACTIONS) require(request.optString("tabId").isNotBlank() && request.optString("tabId").length <= 512) { "tabId is required" }
         if (action in setOf("outline_tab", "latex_review", "latex_apply", "get_context")) require(request.optString("tabId").isNotBlank()) { "tabId is required" }
         if (action in setOf("list_diagrams", "get_diagram", "get_diagram_image", "replace_tab_asset", "asset_action")) require(request.optString("tabId").isNotBlank()) { "tabId is required" }
@@ -323,9 +359,19 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
         val removed = synchronized(slot.activeRequests) { slot.activeRequests.remove(requestId) }
         if (!removed || !ownsSocket(slot, socket) || socket.queueSize() > MAX_MESSAGE_BYTES) return
         val reply = JSONObject().put("type", "reply").put("requestId", requestId)
-        if (error != null) reply.put("error", error.take(MAX_ERROR_LENGTH)) else if (result != null) reply.put("result", result)
+        if (slot.config.personal && result is JSONObject) {
+            result.remove("error")
+            result.optJSONArray("tabs")?.let { tabs ->
+                for (i in 0 until tabs.length()) tabs.getJSONObject(i).apply { remove("uri"); remove("path") }
+            }
+            result.optJSONArray("diagrams")?.let { diagrams ->
+                for (i in 0 until diagrams.length()) diagrams.getJSONObject(i).remove("assetReference")
+            }
+        }
+        if (error != null) reply.put("error", if (slot.config.personal) "Request rejected" else error.take(MAX_ERROR_LENGTH)) else if (result != null) reply.put("result", result)
         val encoded = reply.toString()
         if (encoded.toByteArray(Charsets.UTF_8).size <= MAX_MESSAGE_BYTES) socket.send(encoded)
+        else socket.send(JSONObject().put("type", "reply").put("requestId", requestId).put("error", "Reply too large").toString())
     }
 
     @Synchronized private fun scheduleReconnect(expectedSession: Long) {
@@ -355,8 +401,10 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
         val RETRY_TOKEN = Any()
         val REQUEST_ID = Regex("^[a-zA-Z0-9_-]{1,96}$")
         val REVISION = Regex("^[a-f0-9]{64}$", RegexOption.IGNORE_CASE)
+        val PERSONAL_ACTIONS = setOf("list_tabs", "read_tab", "search_tab", "patch_tab", "render_tab", "get_context",
+            "list_notes", "search_notes", "create_note", "open_note", "list_figures", "get_figure", "export", "job_status", "export_chunk")
         val ACTIONS = setOf("list_tabs", "read_tab", "search_tab", "patch_tab", "render_tab", "list_diagrams", "get_diagram", "get_diagram_image", "replace_tab_asset", "asset_action", "document_action", "outline_tab", "get_context", "latex_review", "latex_apply")
-        val TAB_ACTIONS = setOf("read_tab", "search_tab", "patch_tab", "render_tab")
+        val TAB_ACTIONS = setOf("list_figures", "get_figure", "read_tab", "search_tab", "patch_tab", "render_tab")
         val TAB_DOCUMENT_ACTIONS = setOf("export", "latexfix", "latex_review", "latex_apply", "save", "snapshot", "get_context", "activate", "close", "outline")
         val DOCUMENT_ACTIONS = setOf("create", "export", "latexfix", "latex_review", "latex_apply", "open", "save", "snapshot", "job_status", "get_context", "activate", "close", "outline", "export_chunk")
         val REVISIONED_DOCUMENT_ACTIONS = setOf("save", "close", "latex_apply")
@@ -365,7 +413,7 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
         const val MAX_ASSET_BASE64 = 1_400_000
         const val MAX_EXPORT_CHUNK_BYTES = 524_288
         val ASSET_MIMES = setOf("image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/svg+xml")
-        val RPC_FIELDS = setOf("requestId", "action", "tabId", "offset", "limit", "query", "context", "expectedRevision", "operations", "width", "imageFormat", "documentAction", "content", "options", "diagramId", "format", "repairIndices", "jobId", "heading", "filename", "titleHint", "title", "windowId", "assetName", "assetPath", "assetAction", "mimeType", "body", "view", "caseSensitive", "wholeWord", "regex", "excludeDiagrams")
+        val RPC_FIELDS = setOf("noteId", "figureId", "requestId", "action", "tabId", "offset", "limit", "query", "context", "expectedRevision", "operations", "width", "imageFormat", "documentAction", "content", "options", "diagramId", "format", "repairIndices", "jobId", "heading", "filename", "titleHint", "title", "windowId", "assetName", "assetPath", "assetAction", "mimeType", "body", "view", "caseSensitive", "wholeWord", "regex", "excludeDiagrams")
     }
 }
 

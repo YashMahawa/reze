@@ -43,26 +43,73 @@ try {
   const base = '/v2/' + owner.groupId
   const invite = await post(base + '/invite', {}, owner.deviceKey)
   const peer = await post(base + '/join', invite)
-  const result = await mf.dispatchFetch(site + '/device?groupId=' + owner.groupId + '&deviceId=' + peer.deviceId, {
-    headers: { Authorization: 'Bearer ' + peer.deviceKey, Upgrade: 'websocket' },
-  })
+  const result = await mf.dispatchFetch(
+    site + '/device?groupId=' + owner.groupId + '&deviceId=' + peer.deviceId,
+    {
+      headers: { 'X-Reze-Tools': '3', Authorization: 'Bearer ' + peer.deviceKey, Upgrade: 'websocket' },
+    },
+  )
   assert.equal(result.status, 101)
   const ws = result.webSocket
   const registered = new Promise((resolve) =>
     ws.addEventListener('message', ({ data }) => {
       const msg = JSON.parse(data)
-      if (msg.type === 'registered') return resolve(msg.deviceId)
-      ws.send(JSON.stringify({ type: 'reply', requestId: msg.requestId, result: { tabs: [{ id: 'example' }] } }))
+      if (msg.type === 'registered') return resolve([msg.deviceId, msg.protocol])
+      if (msg.action === 'export_chunk') {
+        const result = { body: Buffer.alloc(524288).toString('base64'), nextOffset: null }
+        return ws.send(JSON.stringify({ type: 'reply', requestId: msg.requestId, result }))
+      }
+      ws.send(
+        JSON.stringify({ type: 'reply', requestId: msg.requestId, result: { tabs: [{ id: 'example' }] } }),
+      )
     }),
   )
   ws.accept()
-  assert.equal(await registered, peer.deviceId)
+  assert.deepEqual(await registered, [peer.deviceId, 3])
   const url = '/mcp/' + owner.groupId + '/' + peer.connectorKey
   const rpc = (method, params) => post(url, { jsonrpc: '2.0', id: 1, method, params })
   assert.equal((await rpc('initialize', {})).result.serverInfo.name, 'Reze')
-  assert.equal((await rpc('tools/list', {})).result.tools.length, 7)
+  const inventory = (await rpc('tools/list', {})).result.tools
+  assert.deepEqual(
+    inventory.map((t) => t.name).sort(),
+    [
+      'list_devices',
+      'list_tabs',
+      'read_tab',
+      'search_tab',
+      'patch_tab',
+      'render_tab',
+      'view_current',
+      'list_notes',
+      'search_notes',
+      'open_note',
+      'create_note',
+      'list_figures',
+      'get_figure',
+      'export',
+      'job_status',
+      'export_chunk',
+    ].sort(),
+  )
+  for (const item of inventory)
+    assert.doesNotMatch(item.description, /resource link|document_action|\.reze export/)
   const response = await rpc('tools/call', { name: 'list_tabs' })
   assert.equal(JSON.parse(response.result.content[0].text).tabs[0].id, 'example')
+  const part = await rpc('tools/call', {
+    name: 'export_chunk',
+    arguments: { jobId: 'example', limit: 524288 },
+  })
+  assert.equal(Buffer.from(JSON.parse(part.result.content[0].text).body, 'base64').length, 524288)
+  const legacy = await mf.dispatchFetch(
+    site + '/device?groupId=' + owner.groupId + '&deviceId=' + peer.deviceId,
+    {
+      headers: { Authorization: 'Bearer ' + peer.deviceKey, Upgrade: 'websocket' },
+    },
+  )
+  legacy.webSocket.accept()
+  const mismatch = await rpc('tools/call', { name: 'list_notes' })
+  assert.equal(mismatch.result.isError, true)
+  assert.match(mismatch.result.content[0].text, /Update the Reze app/)
   await post(base + '/remove', { deviceId: peer.deviceId }, owner.deviceKey)
   assert.equal((await mf.dispatchFetch(site + url, { method: 'HEAD' })).status, 403)
   console.log('Worker socket, MCP and revocation passed')

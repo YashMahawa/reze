@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "タブと作業フォルダを共有",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "AI リンクを持つ人は、このフォルダのノートの検索、開く操作、作成、編集、エクスポートができ、開いているタブにアクセスできます。",
+ "Update your relay Worker and reconnect.": "中継用の Worker を更新し、再接続してください。",
  "Report a bug": "バグを報告",
  "Image could not be loaded": "画像を読み込めませんでした",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "ウェブ上の画像は表示時にダウンロードされ、このコンピュータにキャッシュされます。オフにすると説明だけが表示され、何もダウンロードされません。",

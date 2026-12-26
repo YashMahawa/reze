@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "Tabbladen en werkmap delen",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "Iedereen met de AI-link kan notities in deze map zoeken, openen, maken, bewerken en exporteren en heeft toegang tot open tabbladen.",
+ "Update your relay Worker and reconnect.": "Werk de relay-Worker bij en maak opnieuw verbinding.",
  "Report a bug": "Een bug melden",
  "Image could not be loaded": "Afbeelding kon niet worden geladen",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Gekoppelde afbeeldingen worden bij weergave gedownload en op deze computer in de cache opgeslagen. Als je dit uitschakelt, zie je alleen de beschrijving en wordt er niets gedownload.",

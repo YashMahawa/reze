@@ -7,6 +7,7 @@ mod export;
 mod integrations;
 mod live;
 pub(crate) mod relay;
+mod relay_tools;
 mod live_cli;
 mod server;
 mod source;
