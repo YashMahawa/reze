@@ -684,7 +684,8 @@ fn follow_role(palette: &SystemPalette, scheme: &str, role: &str) -> Option<Rgb>
 
 /// The desktop's colour for `role` in `scheme`, when it has one.
 pub fn system_role(scheme: &str, role: &str) -> Option<Rgb> {
-    follow_role(&system_palette()?, scheme, role)
+    let palette = system_palette()?;
+    follow_role(&palette, scheme, role)
 }
 
 /// Whether Caelestia's palette is dark, when there is one: GTK's
