@@ -1,7 +1,9 @@
 # Personal relay v2
 
 Keep the Node v1 service and desktop local MCP independent. Use a separate
-Workers endpoint with one SQLite Durable Object per randomly assigned group.
+Worker with one active SQLite Durable Object per deployment. The deployer
+issues a 15-minute setup file. A secret digest selects a stable room so all
+claims race on one persistent record. Rotation disconnects the old directory.
 The first app is the owner. It can mint one five-minute, single-use invitation
 at a time, carried as identical JSON by QR or file. Only this owner can add or
 remove peers. Each registration gets separate random socket and AI credentials.

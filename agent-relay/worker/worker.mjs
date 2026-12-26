@@ -24,12 +24,22 @@ export default {
       if (!(await env.TRAFFIC.limit({ key })).success) return reject(429)
       const create = url.pathname === '/v2/create'
       if (create && !(await env.CREATE.limit({ key })).success) return reject(429)
+      // One room per deployment generation. A reset makes the old directory
+      // unreachable, including through existing connector URLs.
+      const setup = /^([a-f0-9]{64}):(\d{13})$/.exec(env.OWNER_SETUP ?? '')
+      if (!setup) return reject()
+      const room = hash(setup[1]).slice(0, 32)
+      if (create) {
+        const auth = req.headers.get('Authorization') ?? ''
+        if (req.method !== 'POST' || !/^Bearer [a-f0-9]{64}$/.test(auth) ||
+            hash(auth.slice(7)) !== setup[1] || Date.now() >= Number(setup[2])) return reject()
+      }
       const group = create
-        ? secret().slice(0, 32)
+        ? room
         : url.pathname === '/device'
           ? url.searchParams.get('groupId')
           : url.pathname.split('/')[2]
-      if (!/^[a-f0-9]{32}$/.test(group)) return reject(404)
+      if (group !== room) return reject(404)
       return await env.ROOMS.getByName(group).fetch(
         new Request(req, {
           headers: new Headers([...req.headers].filter(([k]) => k !== 'x-room').concat([['x-room', group]])),

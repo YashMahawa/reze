@@ -145,14 +145,32 @@ responses and do not contact a deployed service.
 
 ## Personal Worker (v2, separate deployment)
 
-After review, from the repository root with Node 22+ run
-`cd agent-relay/worker && npx wrangler@4 deploy`. Sign in to your own
-Cloudflare account when prompted. Pick a unique Worker name in wrangler.jsonc
-if that name is taken. Use the printed HTTPS origin in Reze. The SQLite
-Durable Object migration supports the free plan. Usage quotas still apply.
-Run `node --test worker.test.mjs` for a local SQLite and socket simulation.
+Use Node 22+ and a Cloudflare account with workers.dev enabled. From the
+repository root run the following after review. Choose an unused Worker name
+in wrangler.jsonc first if you already use reze-personal for something else.
 
-Create once. Use the first device to invite others by file or QR. Only the
+```sh
+cd agent-relay/worker
+node setup.mjs
+```
+
+Sign in to Wrangler if prompted. The script deploys the Worker and saves a
+private Reze-setup.json in a new directory under your home folder. In Reze,
+open Settings → AI agents → Cloud MCP on desktop or Settings → Agent connection
+→ Relay on Android. Open that file on your first device and enable sharing.
+The file works once, within 15 minutes. Delete it after use. Keep it private
+even during transfer. Whoever redeems it first becomes the owner.
+
+Running the same command again updates the Worker without changing an existing
+OWNER_SETUP secret. If the file expires, the owner is lost or you removed
+the group, run `node setup.mjs --reset` from the same directory and account.
+**Reset invalidates all previous links, devices and invitations.** Forget the
+old connection locally, open the fresh file and pair each device again. The
+prior directory is no longer routed. Reset does not erase its stored hashes.
+Pre-protection Worker groups must also pair again. The SQLite Durable Object
+migration supports the free plan. Usage quotas still apply.
+
+Use the first device to invite others by file or QR. Only the
 latest invitation works, once within five minutes. Removing the owner closes
 the whole group. Copy the private MCP URL into your client's remote server
 field. This version supports stateless HTTP, listing, current view, reading,
@@ -172,13 +190,15 @@ Keep it out of logs, analytics, shell history and public chats. Leave Worker
 observability off and avoid request tracing. A stolen invitation can be
 redeemed first. Check device IDs before sharing notes. Use a trusted relay
 and trusted pairing files only. Someone controlling the owner's account can
-enroll peers. Loss of the owner requires a new group and disabling the old
-deployment. The directory stores credential hashes, platform and IDs, never
+enroll peers. The Worker rejects requests without a configured OWNER_SETUP. It
+checks the expiring setup code against a private digest before allocating
+a room. A single persistent directory serializes competing claims. The directory stores credential hashes, platform and IDs, never
 note bodies. IP rate limits, 16 registrations per group, eight in-flight
-requests, 128 KiB MCP bodies and bounded replies limit abuse. Anyone knowing
-the host can create independent groups and consume quota. Free-tier exhaustion
+requests, 128 KiB MCP bodies and bounded replies limit abuse. Public requests
+can still consume Worker quota. Free-tier exhaustion
 can interrupt service. A timed-out edit may already have applied.
 
+Run `node --test worker.test.mjs setup.test.mjs` for local tests.
 For the actual local Workers runtime check, install Miniflare 4 and esbuild
 in the Worker directory and run `node runtime-check.mjs`. It uses an isolated
 SQLite directory and synthetic WebSocket peer without deploying anything.

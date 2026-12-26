@@ -1,3 +1,7 @@
+import { createHash, randomBytes } from 'node:crypto'
+const code = randomBytes(32).toString('hex')
+const digest = createHash('sha256').update(code).digest('hex')
+const binding = digest + ':' + (Date.now() + 900000)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
@@ -27,7 +31,15 @@ test('one-use invitation, owner permissions, socket routing and persistent remov
       }),
       env,
     )
-  const owner = await (await post('v2/create')).json()
+  assert.equal((await post('v2/create', code)).status, 403)
+  env.OWNER_SETUP = digest + ':' + (Date.now() - 1)
+  assert.equal((await post('v2/create', code)).status, 403)
+  env.OWNER_SETUP = binding
+  assert.equal((await post('v2/create')).status, 403)
+  assert.equal((await post('v2/create', randomBytes(32).toString('hex'))).status, 403)
+  const claims = await Promise.all([post('v2/create', code), post('v2/create', code)])
+  assert.deepEqual(claims.map(r => r.status).sort(), [200, 403])
+  const owner = await claims.find(r => r.ok).json()
   const base = 'v2/' + owner.groupId + '/'
   const expired = await (await post(base + 'invite', owner.deviceKey)).json()
   const clock = Date.now
@@ -70,4 +82,8 @@ test('one-use invitation, owner permissions, socket routing and persistent remov
   assert.equal((await call()).status, 403)
   assert.equal((await post(base + 'devices', peer.deviceKey)).status, 403)
   assert.equal((await post(base + 'devices', owner.deviceKey, { x: 'a'.repeat(3000) })).status, 400)
+  assert.equal((await post('v2/create', code)).status, 403)
+  env.OWNER_SETUP = randomBytes(32).toString('hex') + ':' + (Date.now() + 900000)
+  assert.equal((await post(base + 'devices', owner.deviceKey)).status, 404)
+  assert.equal((await post('v2/create', code)).status, 403)
 })

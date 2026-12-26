@@ -1,3 +1,7 @@
+import { createHash, randomBytes } from 'node:crypto'
+const code = randomBytes(32).toString('hex')
+const digest = createHash('sha256').update(code).digest('hex')
+const binding = digest + ':' + (Date.now() + 900000)
 // Optional integration check. Install miniflare@4 and esbuild
 // locally and run with Node 22+. No Cloudflare credentials or network service.
 import { Miniflare, Log, LogLevel } from 'miniflare'
@@ -13,6 +17,7 @@ const bundle = await build({
   platform: 'node',
 })
 const mf = new Miniflare({
+  bindings: { OWNER_SETUP: binding },
   log: new Log(LogLevel.NONE),
   modules: true,
   script: bundle.outputFiles[0].text,
@@ -34,7 +39,7 @@ try {
     assert.equal(res.status, 200)
     return res.json()
   }
-  const owner = await post('/v2/create')
+  const owner = await post('/v2/create', {}, code)
   const base = '/v2/' + owner.groupId
   const invite = await post(base + '/invite', {}, owner.deviceKey)
   const peer = await post(base + '/join', invite)
