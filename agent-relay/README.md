@@ -178,3 +178,7 @@ note bodies. IP rate limits, 16 registrations per group, eight in-flight
 requests, 128 KiB MCP bodies and bounded replies limit abuse. Anyone knowing
 the host can create independent groups and consume quota. Free-tier exhaustion
 can interrupt service. A timed-out edit may already have applied.
+
+For the actual local Workers runtime check, install Miniflare 4 and esbuild
+in the Worker directory and run `node runtime-check.mjs`. It uses an isolated
+SQLite directory and synthetic WebSocket peer without deploying anything.
