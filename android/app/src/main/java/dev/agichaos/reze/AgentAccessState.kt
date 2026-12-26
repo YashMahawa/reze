@@ -23,6 +23,8 @@ data class AgentAccessConfig(
     val connectorKey: String,
     val displayName: String,
     val platform: String,
+    val personal: Boolean = false,
+    val owner: Boolean = false,
 ) {
     val mcpUrl: String get() = "${serverOrigin.trimEnd('/')}/mcp/$groupId/$connectorKey"
 }
@@ -81,6 +83,7 @@ class AgentAccessState(context: Context) {
         val base = currentConfig() ?: return null
         require(workspaceKey == "main" || runCatching { UUID.fromString(workspaceKey) }.isSuccess)
         if (workspaceKey == "main") return base
+        if (base.personal) return null
         val key = KEY_WORKSPACE_PREFIX + MessageDigest.getInstance("SHA-256")
             .digest(workspaceKey.toByteArray(Charsets.UTF_8)).take(8).joinToString("") { "%02x".format(it) }
         prefs.getString(key, null)?.let { encoded -> return runCatching { decode(secretBox.open(encoded)) }.getOrNull() }
@@ -93,7 +96,7 @@ class AgentAccessState(context: Context) {
     }
 
     /** Recreate the trusted pairing JSON only after an explicit user request. */
-    @Synchronized fun currentPairingFile(): String? = currentConfig()?.let(::pairingJson)
+    @Synchronized fun currentPairingFile(): String? = currentConfig()?.takeUnless { it.personal }?.let(::pairingJson)
 
     fun setEnabled(value: Boolean) {
         check(prefs.edit().putBoolean(KEY_ENABLED, value).commit()) { "Could not save Live Agent access setting" }
@@ -106,13 +109,25 @@ class AgentAccessState(context: Context) {
         secretBox.clearKey()
     }
 
+    @Synchronized internal fun savePersonal(origin: String, reply: JSONObject) {
+        check(currentConfig() == null)
+        val group = reply.getString("groupId")
+        require(group.matches(Regex("[0-9a-f]{32}")))
+        val device = UUID.fromString(reply.getString("deviceId")).toString()
+        val key = reply.getString("deviceKey").also { require(TOKEN.matches(it)) }
+        val connector = reply.getString("connectorKey").also { require(TOKEN.matches(it)) }
+        removeWorkspaceConfigs()
+        save(AgentAccessConfig(validateOrigin(origin), group, device, key, randomToken(), connector,
+            "Reze Android", "android", personal = true, owner = reply.getBoolean("owner")))
+    }
+
     private fun save(config: AgentAccessConfig) {
         check(prefs.edit().putString(KEY_CREDENTIALS, secretBox.seal(configJson(config))).commit()) {
             "Could not save Live Agent credentials"
         }
     }
 
-    private fun configJson(config: AgentAccessConfig): String = JSONObject().put("serverOrigin", config.serverOrigin).put("groupId", config.groupId)
+    private fun configJson(config: AgentAccessConfig): String = JSONObject().put("personal", config.personal).put("owner", config.owner).put("serverOrigin", config.serverOrigin).put("groupId", config.groupId)
             .put("deviceId", config.deviceId).put("deviceKey", config.deviceKey)
             .put("pairingKey", config.pairingKey).put("connectorKey", config.connectorKey)
             .put("displayName", config.displayName).put("platform", config.platform).toString()
@@ -134,11 +149,12 @@ class AgentAccessState(context: Context) {
         val connectorKey = json.getString("connectorKey").also { require(TOKEN.matches(it)) }
         val origin = validateOrigin(json.getString("serverOrigin"))
         val groupId = json.getString("groupId")
-        require(groupId == groupIdFor(pairingKey, connectorKey))
+        val personal = json.optBoolean("personal")
+        require(if (personal) groupId.matches(Regex("[0-9a-f]{32}")) else groupId == groupIdFor(pairingKey, connectorKey))
         return AgentAccessConfig(
             origin, groupId, UUID.fromString(json.getString("deviceId")).toString(),
             json.getString("deviceKey").also { require(TOKEN.matches(it)) }, pairingKey, connectorKey,
-            json.optString("displayName", "Reze Android").take(80), "android",
+            json.optString("displayName", "Reze Android").take(80), "android", personal, json.optBoolean("owner"),
         )
     }
 

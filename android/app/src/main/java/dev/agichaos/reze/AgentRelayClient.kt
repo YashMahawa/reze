@@ -27,7 +27,7 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
     private val main = Handler(Looper.getMainLooper())
     internal var client = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(25, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true).build()
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(true).build()
     internal var webSocketFactory: WebSocket.Factory = client
     @Volatile private var stopped = true
     @Volatile private var sessionId = 0L
@@ -61,7 +61,10 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
     fun revokeDevice(config: AgentAccessConfig, completion: (Boolean) -> Unit) {
         val body = JSONObject().put("groupId", config.groupId).put("pairingKey", config.pairingKey)
             .put("deviceId", config.deviceId).toString().toRequestBody(JSON_MEDIA_TYPE)
-        val request = Request.Builder().url(config.serverOrigin.trimEnd('/') + "/device/revoke").post(body).build()
+        val request = if (config.personal) Request.Builder().url("${config.serverOrigin}/v2/${config.groupId}/remove")
+            .header("Authorization", "Bearer ${config.deviceKey}")
+            .post(JSONObject().put("deviceId", config.deviceId).toString().toRequestBody(JSON_MEDIA_TYPE)).build()
+        else Request.Builder().url(config.serverOrigin.trimEnd('/') + "/device/revoke").post(body).build()
         client.newCall(request).apply { timeout().timeout(15, TimeUnit.SECONDS) }.enqueue(object : okhttp3.Callback {
             override fun onFailure(call: okhttp3.Call, e: java.io.IOException) { main.post { completion(false) } }
             override fun onResponse(call: okhttp3.Call, response: Response) { response.use { val success = it.isSuccessful && revocationConfirmed(it.peekBody(8193).string(), config.groupId); main.post { completion(success) } } }
@@ -71,6 +74,7 @@ class AgentRelayClient(private val onState: (State) -> Unit = {}) {
     /** Pairing keys travel only in this TLS registration request, never to MCP clients. */
     private fun enroll(expectedSession: Long, current: AgentAccessConfig) {
         synchronized(this) { if (!ownsSession(expectedSession) || config !== current || activeSocket != null) return; setState(State.CONNECTING) }
+        if (current.personal) { openSocket(expectedSession, current); return }
         val body = JSONObject().put("groupId", current.groupId).put("deviceId", current.deviceId)
             .put("deviceKey", current.deviceKey).put("displayName", current.displayName)
             .put("platform", current.platform).put("pairingKey", current.pairingKey)

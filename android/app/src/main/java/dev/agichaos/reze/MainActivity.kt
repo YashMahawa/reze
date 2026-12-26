@@ -120,6 +120,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.compose.ui.graphics.asImageBitmap
 
 
 internal fun isSystemMotionEnabled(context: android.content.Context): Boolean =
@@ -3230,37 +3231,63 @@ internal fun OpenNotesGlyph() {
     var origin by remember { mutableStateOf(saved?.serverOrigin.orEmpty()) }
     var message by remember { mutableStateOf("") }
     var enabled by remember { mutableStateOf(activity.agentAccessState.enabled) }
-    fun revokeThen(action: () -> Unit) {
-        message = activity.getString(R.string.agent_revoking_previous)
-        activity.revokeAgentAccess { confirmed ->
+    var busy by remember { mutableStateOf(false) }
+    var invite by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf<JSONObject?>(null) }
+    var devices by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var confirm by remember { mutableStateOf("") }
+    fun runRequest(task: () -> JSONObject, done: (JSONObject) -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                val reply = withContext(Dispatchers.IO) { task() }
+                done(reply)
+            } catch (_: Exception) {
+                message = "Could not connect. Check the address or ask for a new invitation."
+            } finally { busy = false }
+        }
+    }
+    fun enroll(host: String, file: JSONObject?) {
+        runRequest({
+            PersonalRelay.enroll(activity.agentAccessState, host, file)
+            JSONObject()
+        }) {
+            pending = null
+            origin = host
             enabled = false
-            action()
-            if (!confirmed) message = activity.getString(R.string.agent_revoke_unconfirmed)
+            activity.refreshAgentRelay()
+            message = "Paired. Turn on Live Agent Access to share open tabs."
         }
     }
     fun joinWorkspace(text: String) {
-        runCatching { activity.agentAccessState.joinPairingFile(text) }
-            .onSuccess { config -> enabled = false; origin = config.serverOrigin; activity.refreshAgentRelay(); message = activity.getString(R.string.agent_joined) }
-            .onFailure { message = activity.getString(R.string.could_not_join_workspace, it.message.orEmpty()) }
+        pending = runCatching {
+            require(text.toByteArray().size <= 8192)
+            JSONObject(text).also { AgentAccessState.validateOrigin(it.getString("serverOrigin")) }
+        }.getOrNull()
+        if (pending == null) message = "Invalid pairing file."
+    }
+    val scanner = rememberLauncherForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { result ->
+        result.contents?.let(::joinWorkspace)
     }
     val pairingExport = rememberByteDocumentExporter("application/json", stringResource(R.string.pairing_write_failed), stringResource(R.string.pairing_saved), stringResource(R.string.pairing_save_failed), activity.contentResolver) { message = it }
-    fun createWorkspace() {
-        runCatching { activity.agentAccessState.createPairingFile(origin) }
-            .onSuccess { origin = activity.agentAccessState.currentConfig()?.serverOrigin.orEmpty(); activity.refreshAgentRelay(); pairingExport("Reze-pairing.json", it.toByteArray(Charsets.UTF_8)) }
-            .onFailure { message = activity.getString(R.string.could_not_create_workspace, it.message.orEmpty()) }
-    }
     val pairingImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             val raw = runCatching { withContext(Dispatchers.IO) {
                 activity.contentResolver.openGuardedInputStream(uri)?.use { input ->
-                    val bytes = ByteArray(8 * 1024 + 1); val count = input.read(bytes)
+                    val bytes = ByteArray(8193)
+                    var count = 0
+                    while (count < bytes.size) {
+                        val read = input.read(bytes, count, bytes.size - count)
+                        if (read <= 0) break
+                        count += read
+                    }
                     require(count in 1..8 * 1024) { activity.getString(R.string.pairing_empty) }
                     String(bytes, 0, count, Charsets.UTF_8)
                 } ?: error(activity.getString(R.string.pairing_unreadable))
             } }
             raw.onSuccess { text ->
-                if (activity.agentAccessState.currentConfig() != null) revokeThen { joinWorkspace(text) }
-                else joinWorkspace(text)
+                joinWorkspace(text)
             }
                 .onFailure { message = activity.getString(R.string.could_not_read_pairing, it.message.orEmpty()) }
         }
@@ -3280,7 +3307,7 @@ internal fun OpenNotesGlyph() {
     if (tab == "quick") { QuickLinkSettings(activity); return }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stringResource(R.string.agent_intro), style = MaterialTheme.typography.bodyMedium)
-        OutlinedTextField(value = origin, onValueChange = { origin = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+        if (config == null) OutlinedTextField(value = origin, onValueChange = { origin = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
             label = { Text(stringResource(R.string.relay_origin)) }, placeholder = { Text("https://relay.example.com") })
         val relayState = stringResource(when (activity.agentRelayState) { AgentRelayClient.State.CONNECTED -> R.string.agent_state_connected; AgentRelayClient.State.CONNECTING -> R.string.agent_state_connecting; else -> R.string.agent_state_disconnected })
         SwitchRow(stringResource(R.string.live_agent_access), enabled, enabled = config != null,
@@ -3290,14 +3317,53 @@ internal fun OpenNotesGlyph() {
             activity.refreshAgentRelay()
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilledTonalButton(enabled = origin.isNotBlank(), onClick = {
-                if (activity.agentAccessState.currentConfig() != null) revokeThen(::createWorkspace) else createWorkspace()
-            }) { Text(stringResource(R.string.create_workspace)) }
-            OutlinedButton(onClick = { pairingImport.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text(stringResource(R.string.join_pairing)) }
-            OutlinedButton(enabled = config != null, onClick = {
-                val file = activity.agentAccessState.currentPairingFile()
-                if (file == null) message = activity.getString(R.string.join_first)
-                else pairingExport("Reze-pairing.json", file.toByteArray(Charsets.UTF_8))
+            if (config == null) {
+                FilledTonalButton(enabled = !busy && origin.isNotBlank(), onClick = { enroll(origin, null) }) { Text("Set up sharing") }
+                OutlinedButton(enabled = !busy, onClick = { pairingImport.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text(stringResource(R.string.join_pairing)) }
+                OutlinedButton(enabled = !busy, onClick = {
+                    scanner.launch(com.journeyapps.barcodescanner.ScanOptions().setDesiredBarcodeFormats("QR_CODE").setBeepEnabled(false).setPrompt("Scan the code in Reze"))
+                }) { Text("Scan code") }
+                pending?.let { file ->
+                    val host = AgentAccessState.validateOrigin(file.getString("serverOrigin"))
+                    Text("Only join a server you trust. It can read and change shared notes.")
+                    FilledTonalButton(enabled = !busy, onClick = {
+                        if (file.optInt("version") == 1) {
+                            runCatching { activity.agentAccessState.joinPairingFile(file.toString()) }
+                                .onSuccess { origin = host; message = activity.getString(R.string.agent_joined); pending = null }
+                                .onFailure { message = "Invalid pairing file." }
+                        } else enroll(host, file)
+                    }) { Text("Join $host") }
+                }
+            } else if (config.personal) {
+                Text("This phone · ${config.deviceId.take(8)}")
+                if (config.owner) OutlinedButton(enabled = !busy, onClick = {
+                    runRequest({ PersonalRelay.post(config.serverOrigin, "${config.groupId}/invite", JSONObject(), config) }) {
+                        require(it.getString("invite").matches(Regex("[0-9a-f]{64}")))
+                        invite = JSONObject().put("format", "reze-agent-pairing").put("version", 2)
+                            .put("serverOrigin", config.serverOrigin).put("groupId", config.groupId).put("invite", it.getString("invite")).toString()
+                    }
+                }) { Text("Add device") }
+                OutlinedButton(enabled = !busy, onClick = {
+                    runRequest({ PersonalRelay.post(config.serverOrigin, "${config.groupId}/devices", JSONObject(), config) }) {
+                        val rows = it.getJSONArray("devices")
+                        devices = List(rows.length()) { i -> rows.getJSONObject(i) }
+                    }
+                }) { Text("Refresh devices") }
+                devices.forEach { row ->
+                    val id = row.optString("deviceId")
+                    Text("${row.optString("platform")} · ${id.take(8)} · ${if (row.optBoolean("connected")) "Online" else "Offline"}")
+                    if (config.owner && id != config.deviceId) TextButton(enabled = !busy, onClick = {
+                        if (confirm != id) confirm = id else {
+                            runRequest({ PersonalRelay.post(config.serverOrigin, "${config.groupId}/remove", JSONObject().put("deviceId", id), config) }) {
+                                devices = devices.filterNot { it.optString("deviceId") == id }
+                                invite = null
+                                confirm = ""
+                            }
+                        }
+                    }) { Text(if (confirm == id) "Confirm removal" else "Remove") }
+                }
+            } else OutlinedButton(onClick = {
+                activity.agentAccessState.currentPairingFile()?.let { pairingExport("Reze-pairing.json", it.toByteArray()) }
             }) { Text(stringResource(R.string.export_pairing)) }
             OutlinedButton(onClick = {
                 runCatching { activity.assets.open("bundled/reze-skill.zip").use { it.readBytes() } }
@@ -3318,15 +3384,29 @@ internal fun OpenNotesGlyph() {
                 }) { Text(stringResource(R.string.save_setup)) }
             }
         }
+        invite?.let { raw ->
+            LaunchedEffect(raw) { kotlinx.coroutines.delay(300000); invite = null }
+            val qr = remember(raw) {
+                val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(raw, com.google.zxing.BarcodeFormat.QR_CODE, 640, 640)
+                android.graphics.Bitmap.createBitmap(IntArray(640*640) { if (matrix[it%640,it/640]) -16777216 else -1 }, 640, 640, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+            }
+            Text("Use once within five minutes. Keep this code private.")
+            androidx.compose.foundation.Image(qr, "Pairing code", Modifier.size(256.dp))
+            OutlinedButton(onClick = { pairingExport("Reze-pairing.json", raw.toByteArray()) }) { Text(stringResource(R.string.export_pairing)) }
+        }
+        if (config?.personal == true) Text("Only the main window shares notes. Anyone with the AI link can read and edit them.") else
         Text(stringResource(R.string.agent_explain), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (config != null) TextButton(onClick = {
+        if (config != null) TextButton(enabled = !busy, onClick = {
+            if (config.owner && confirm != "all") { confirm = "all"; return@TextButton }
+            invite = null
+            devices = emptyList()
             message = activity.getString(R.string.agent_revoking)
             activity.revokeAgentAccess { confirmed ->
                 enabled = false
                 message = activity.getString(if (confirmed) R.string.agent_revoked else R.string.agent_revoke_unconfirmed)
                 activity.refreshAgentRelay()
             }
-        }) { Text(stringResource(R.string.revoke_device)) }
+        }) { Text(if (config.owner) (if (confirm == "all") "Confirm remove all" else "Remove all devices") else stringResource(R.string.revoke_device)) }
         if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
 }
