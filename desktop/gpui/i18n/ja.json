@@ -838,5 +838,7 @@
  "Show or hide formatting buttons": "書式ボタンの表示を切り替え",
  "Format": "書式",
  "Copy source": "ソースをコピー",
- "Copied the source.": "ソースをコピーしました。"
+ "Copied the source.": "ソースをコピーしました。",
+  "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Claude、Codex、Cursor、ChatGPT を接続します。非公開リンクをリモートサーバーの欄に貼り付けてください。",
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "AI クライアントが、このパソコンや各デバイスで開いているタブを読み取り、編集できるようにします。"
 }

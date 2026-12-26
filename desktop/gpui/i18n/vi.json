@@ -838,5 +838,7 @@
  "Show or hide formatting buttons": "Hiện hoặc ẩn nút định dạng",
  "Format": "Định dạng",
  "Copy source": "Sao chép mã nguồn",
- "Copied the source.": "Đã sao chép mã nguồn."
+ "Copied the source.": "Đã sao chép mã nguồn.",
+  "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Kết nối Claude, Codex, Cursor hoặc ChatGPT. Dán liên kết riêng tư vào ô máy chủ từ xa.",
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "Cho phép ứng dụng AI của bạn đọc và chỉnh sửa các thẻ đang mở trên máy tính này hoặc trên các thiết bị của bạn."
 }

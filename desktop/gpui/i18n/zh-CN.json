@@ -838,5 +838,7 @@
  "Show or hide formatting buttons": "显示或隐藏格式按钮",
  "Format": "格式",
  "Copy source": "复制源代码",
- "Copied the source.": "已复制源代码。"
+ "Copied the source.": "已复制源代码。",
+  "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "连接 Claude、Codex、Cursor 或 ChatGPT。将私密链接粘贴到远程服务器字段中。",
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "让你的 AI 客户端读取并编辑本机或各台设备上打开的标签页。"
 }

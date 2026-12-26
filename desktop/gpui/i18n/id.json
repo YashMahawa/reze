@@ -838,5 +838,7 @@
  "Show or hide formatting buttons": "Tampilkan atau sembunyikan tombol pemformatan",
  "Format": "Format",
  "Copy source": "Salin sumber",
- "Copied the source.": "Sumber disalin."
+ "Copied the source.": "Sumber disalin.",
+  "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Hubungkan Claude, Codex, Cursor, atau ChatGPT. Tempel tautan pribadi di kolom server jarak jauh.",
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "Izinkan klien AI Anda membaca dan mengedit tab yang terbuka di komputer ini atau di semua perangkat Anda."
 }

@@ -838,5 +838,7 @@
  "Show or hide formatting buttons": "Opmaakknoppen tonen of verbergen",
  "Format": "Opmaak",
  "Copy source": "Bron kopiëren",
- "Copied the source.": "Bron gekopieerd."
+ "Copied the source.": "Bron gekopieerd.",
+  "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Verbind Claude, Codex, Cursor of ChatGPT. Plak de privélink in het veld voor de externe server.",
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "Laat je AI-client geopende tabbladen op deze computer of op al je apparaten lezen en bewerken."
 }

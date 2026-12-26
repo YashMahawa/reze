@@ -838,5 +838,7 @@
  "Show or hide formatting buttons": "Показать или скрыть кнопки форматирования",
  "Format": "Формат",
  "Copy source": "Копировать исходник",
- "Copied the source.": "Исходник скопирован."
+ "Copied the source.": "Исходник скопирован.",
+  "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Подключите Claude, Codex, Cursor или ChatGPT. Вставьте личную ссылку в поле удалённого сервера.",
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "Разрешите ИИ-клиенту читать и редактировать открытые вкладки на этом компьютере и на других ваших устройствах."
 }

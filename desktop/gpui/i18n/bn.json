@@ -838,5 +838,7 @@
  "Show or hide formatting buttons": "ফরম্যাটিং বোতাম দেখান বা লুকান",
  "Format": "ফরম্যাট",
  "Copy source": "সোর্স কপি করুন",
- "Copied the source.": "সোর্স কপি হয়েছে।"
+ "Copied the source.": "সোর্স কপি হয়েছে।",
+  "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Claude, Codex, Cursor বা ChatGPT সংযুক্ত করুন। ব্যক্তিগত লিঙ্কটি রিমোট সার্ভার ঘরে পেস্ট করুন।",
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "আপনার AI ক্লায়েন্টকে এই কম্পিউটারে বা আপনার বিভিন্ন ডিভাইসে খোলা ট্যাব পড়তে ও সম্পাদনা করতে দিন।"
 }

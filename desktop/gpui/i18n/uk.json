@@ -838,5 +838,7 @@
  "Show or hide formatting buttons": "Показати або сховати кнопки форматування",
  "Format": "Формат",
  "Copy source": "Копіювати джерело",
- "Copied the source.": "Джерело скопійовано."
+ "Copied the source.": "Джерело скопійовано.",
+  "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Підключіть Claude, Codex, Cursor або ChatGPT. Вставте приватне посилання в поле віддаленого сервера.",
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "Дозвольте ШІ-клієнту читати й редагувати відкриті вкладки на цьому комп’ютері та на інших ваших пристроях."
 }

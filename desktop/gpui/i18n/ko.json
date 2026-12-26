@@ -838,5 +838,7 @@
  "Show or hide formatting buttons": "서식 버튼 보기 또는 숨기기",
  "Format": "서식",
  "Copy source": "소스 복사",
- "Copied the source.": "소스를 복사했습니다."
+ "Copied the source.": "소스를 복사했습니다.",
+  "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Claude, Codex, Cursor 또는 ChatGPT를 연결하세요. 비공개 링크를 원격 서버 입력란에 붙여 넣으세요.",
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "AI 클라이언트가 이 컴퓨터나 여러 기기에서 열려 있는 탭을 읽고 편집할 수 있게 합니다."
 }

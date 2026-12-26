@@ -838,5 +838,7 @@
  "Show or hide formatting buttons": "Biçimlendirme düğmelerini göster veya gizle",
  "Format": "Biçim",
  "Copy source": "Kaynağı kopyala",
- "Copied the source.": "Kaynak kopyalandı."
+ "Copied the source.": "Kaynak kopyalandı.",
+  "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Claude, Codex, Cursor veya ChatGPT’yi bağlayın. Özel bağlantıyı uzak sunucu alanına yapıştırın.",
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "Yapay zekâ istemcinizin bu bilgisayarda veya cihazlarınızda açık sekmeleri okuyup düzenlemesine izin verin."
 }

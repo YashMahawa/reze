@@ -838,5 +838,7 @@
  "Show or hide formatting buttons": "Mostra o nascondi i pulsanti di formattazione",
  "Format": "Formato",
  "Copy source": "Copia sorgente",
- "Copied the source.": "Sorgente copiato."
+ "Copied the source.": "Sorgente copiato.",
+  "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Collega Claude, Codex, Cursor o ChatGPT. Incolla il link privato nel campo del server remoto.",
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "Consenti al tuo client IA di leggere e modificare le schede aperte su questo computer o su tutti i tuoi dispositivi."
 }
