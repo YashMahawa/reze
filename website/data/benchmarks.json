@@ -5,7 +5,7 @@
   "note": "large",
   "metrics": [
    "memory_mb",
-   "ready_s",
+   "window_s",
    "scroll_cpu_pct"
   ]
  },
@@ -13,78 +13,47 @@
   {
    "id": "linux",
    "name": "Linux",
-   "date": "2026-12-24",
+   "date": "2026-12-27",
    "run": "Median of 5 runs",
-   "reze": "0.9.0-beta.1",
-   "commit": "6a5ca0de",
+   "reze": "1.0.1 + next update’s memory fix",
+   "commit": "659766e0",
    "obsidian": "1.16.2",
    "machine": "Intel Core i3-1315U laptop, 16 GB, Arch Linux, 1920×1080",
    "memory": "PSS over every process of the app",
    "notes": {
     "small": {
-     "window_s": [0.16, 0.52],
-     "ready_s": [0.24, 0.99],
-     "memory_mb": [79.5, 337.2],
-     "gpu_mb": [88.1, 139.4],
-     "idle_cpu_pct": [0.0, 0.63],
-     "idle_wakeups_s": [0.0, 23.3]
+     "window_s": [0.16, 0.51],
+     "ready_s": [0.22, 0.95],
+     "memory_mb": [78.1, 349.6],
+     "gpu_mb": [96.1, 147.1],
+     "idle_cpu_pct": [0.0, 0.67],
+     "idle_wakeups_s": [0.2, 23.4]
     },
     "medium": {
      "window_s": [0.2, 0.51],
-     "ready_s": [0.26, 1.65],
-     "memory_mb": [86.1, 373.1],
-     "gpu_mb": [90.1, 139.6],
-     "idle_cpu_pct": [0.0, 0.87],
-     "idle_wakeups_s": [0.0, 29.6],
-     "scroll_cpu_pct": [3.2, 44.1]
+     "ready_s": [0.27, 1.64],
+     "memory_mb": [77.7, 384.0],
+     "gpu_mb": [98.1, 149.4],
+     "idle_cpu_pct": [0.0, 0.93],
+     "idle_wakeups_s": [0.2, 28.2],
+     "scroll_cpu_pct": [3.5, 44.9]
     },
     "large": {
-     "window_s": [0.22, 0.53],
-     "ready_s": [0.32, 4.01],
-     "memory_mb": [115.6, 421.4],
-     "gpu_mb": [90.1, 139.7],
-     "idle_cpu_pct": [0.0, 1.27],
-     "idle_wakeups_s": [0.0, 29.1],
-     "scroll_cpu_pct": [4.1, 48.1]
-    }
-   },
-   "also": {
-    "obsidian": "1.15.1",
-    "notes": {
-     "small": {
-      "window_s": [0.16, 0.57],
-      "ready_s": [0.24, 1.08],
-      "memory_mb": [79.5, 369.9],
-      "gpu_mb": [88.1, 149.4],
-      "idle_cpu_pct": [0.0, 0.77],
-      "idle_wakeups_s": [0.0, 22.2]
-     },
-     "medium": {
-      "window_s": [0.2, 0.53],
-      "ready_s": [0.26, 1.22],
-      "memory_mb": [86.1, 408.5],
-      "gpu_mb": [90.1, 139.6],
-      "idle_cpu_pct": [0.0, 0.9],
-      "idle_wakeups_s": [0.0, 26.4],
-      "scroll_cpu_pct": [3.2, 49.3]
-     },
-     "large": {
-      "window_s": [0.22, 0.57],
-      "ready_s": [0.32, 1.37],
-      "memory_mb": [115.6, 458.2],
-      "gpu_mb": [90.1, 136.1],
-      "idle_cpu_pct": [0.0, 1.5],
-      "idle_wakeups_s": [0.0, 29.7],
-      "scroll_cpu_pct": [4.1, 59.9]
-     }
+     "window_s": [0.18, 0.49],
+     "ready_s": [0.27, 3.55],
+     "memory_mb": [103.6, 420.8],
+     "gpu_mb": [98.1, 136.2],
+     "idle_cpu_pct": [0.0, 1.23],
+     "idle_wakeups_s": [0.2, 28.8],
+     "scroll_cpu_pct": [4.0, 49.5]
     }
    },
    "caveats": [
     "The Linux memory figure (PSS) includes Reze's program and font files, which the system can drop at any time; the macOS and Windows figures leave such files out, so do not compare platforms.",
-    "Obsidian 1.16.2 shows the large note’s text after about 1.2 s, but its maths is not typeset until 4 s. The older 1.15.1 finished in 1.37 s. “Fully drawn” waits for the last change on screen.",
+    "Obsidian shows the large note’s text well before its maths is typeset, and “Fully drawn” waits for the last change on screen, so its 3.6 s is later than when you could start reading. In an earlier run, 1.16.2 showed text after about 1.2 s and the older 1.15.1 had finished in 1.37 s.",
     "Scrolling is CPU use only, not smoothness. Obsidian animates each wheel step over several frames, and part of its higher figure pays for that motion."
    ],
-   "raw": "https://github.com/YashMahawa/reze/blob/main/benchmarks/results/2026-12-24-linux.json"
+   "raw": "https://github.com/YashMahawa/reze/blob/main/benchmarks/results/2026-12-27-linux.json"
   },
   {
    "id": "macos",

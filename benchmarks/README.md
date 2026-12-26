@@ -1,5 +1,11 @@
 # Reze vs Obsidian: how the numbers are measured
 
+## Linux, 27 December 2026
+
+The website's Linux figures: Reze at `659766e0` (1.0.1 plus the font and text
+layout memory fix) against Obsidian 1.16.2 (official tarball), same laptop,
+notes and method as below. Raw runs: `results/2026-12-27-linux.json`.
+
 ## Run of 24 December 2026
 
 Linux, macOS and Windows (ARM64 virtual machine) are measured in full.

@@ -1,0 +1,285 @@
+{
+ "date": "2026-12-27",
+ "diff_pct": "(reze - obsidian) / obsidian * 100; negative means Reze is lower",
+ "platforms": {
+  "linux": {
+   "commit": "659766e0",
+   "versions": {
+    "reze": "1.0.1",
+    "obsidian": "1.16.2"
+   },
+   "notes": {
+    "small": {
+     "window_s": {
+      "label": "Window shown",
+      "unit": "s",
+      "reze": 0.16,
+      "obsidian": 0.51,
+      "diff_pct": -68.6,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "ready_s": {
+      "label": "Note fully drawn",
+      "unit": "s",
+      "reze": 0.22,
+      "obsidian": 0.95,
+      "diff_pct": -76.8,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "memory_mb": {
+      "label": "Memory (PSS, without GPU)",
+      "unit": "MB",
+      "reze": 78.1,
+      "obsidian": 349.6,
+      "diff_pct": -77.7,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "gpu_mb": {
+      "label": "GPU memory",
+      "unit": "MB",
+      "reze": 96.1,
+      "obsidian": 147.1,
+      "diff_pct": -34.7,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "idle_cpu_pct": {
+      "label": "Idle CPU",
+      "unit": "%",
+      "reze": 0.0,
+      "obsidian": 0.67,
+      "diff_pct": -100.0,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "idle_wakeups_s": {
+      "label": "Idle wakeups",
+      "unit": "/s",
+      "reze": 0.2,
+      "obsidian": 23.4,
+      "diff_pct": -99.1,
+      "runs": [
+       5,
+       5
+      ]
+     }
+    },
+    "medium": {
+     "window_s": {
+      "label": "Window shown",
+      "unit": "s",
+      "reze": 0.2,
+      "obsidian": 0.51,
+      "diff_pct": -60.8,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "ready_s": {
+      "label": "Note fully drawn",
+      "unit": "s",
+      "reze": 0.27,
+      "obsidian": 1.64,
+      "diff_pct": -83.5,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "memory_mb": {
+      "label": "Memory (PSS, without GPU)",
+      "unit": "MB",
+      "reze": 77.7,
+      "obsidian": 384.0,
+      "diff_pct": -79.8,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "gpu_mb": {
+      "label": "GPU memory",
+      "unit": "MB",
+      "reze": 98.1,
+      "obsidian": 149.4,
+      "diff_pct": -34.3,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "idle_cpu_pct": {
+      "label": "Idle CPU",
+      "unit": "%",
+      "reze": 0.0,
+      "obsidian": 0.93,
+      "diff_pct": -100.0,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "idle_wakeups_s": {
+      "label": "Idle wakeups",
+      "unit": "/s",
+      "reze": 0.2,
+      "obsidian": 28.2,
+      "diff_pct": -99.3,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "scroll_cpu_pct": {
+      "label": "CPU while scrolling",
+      "unit": "%",
+      "reze": 3.5,
+      "obsidian": 44.9,
+      "diff_pct": -92.2,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "memory_after_scroll_mb": {
+      "label": "Memory after scrolling",
+      "unit": "MB",
+      "reze": 87.1,
+      "obsidian": 420.1,
+      "diff_pct": -79.3,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "gpu_after_scroll_mb": {
+      "label": "GPU memory after scrolling",
+      "unit": "MB",
+      "reze": 114.1,
+      "obsidian": 138.6,
+      "diff_pct": -17.7,
+      "runs": [
+       5,
+       5
+      ]
+     }
+    },
+    "large": {
+     "window_s": {
+      "label": "Window shown",
+      "unit": "s",
+      "reze": 0.18,
+      "obsidian": 0.49,
+      "diff_pct": -63.3,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "ready_s": {
+      "label": "Note fully drawn",
+      "unit": "s",
+      "reze": 0.27,
+      "obsidian": 3.55,
+      "diff_pct": -92.4,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "memory_mb": {
+      "label": "Memory (PSS, without GPU)",
+      "unit": "MB",
+      "reze": 103.6,
+      "obsidian": 420.8,
+      "diff_pct": -75.4,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "gpu_mb": {
+      "label": "GPU memory",
+      "unit": "MB",
+      "reze": 98.1,
+      "obsidian": 136.2,
+      "diff_pct": -28.0,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "idle_cpu_pct": {
+      "label": "Idle CPU",
+      "unit": "%",
+      "reze": 0.0,
+      "obsidian": 1.23,
+      "diff_pct": -100.0,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "idle_wakeups_s": {
+      "label": "Idle wakeups",
+      "unit": "/s",
+      "reze": 0.2,
+      "obsidian": 28.8,
+      "diff_pct": -99.3,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "scroll_cpu_pct": {
+      "label": "CPU while scrolling",
+      "unit": "%",
+      "reze": 4.0,
+      "obsidian": 49.5,
+      "diff_pct": -91.9,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "memory_after_scroll_mb": {
+      "label": "Memory after scrolling",
+      "unit": "MB",
+      "reze": 115.3,
+      "obsidian": 470.4,
+      "diff_pct": -75.5,
+      "runs": [
+       5,
+       5
+      ]
+     },
+     "gpu_after_scroll_mb": {
+      "label": "GPU memory after scrolling",
+      "unit": "MB",
+      "reze": 114.1,
+      "obsidian": 122.2,
+      "diff_pct": -6.6,
+      "runs": [
+       5,
+       5
+      ]
+     }
+    }
+   }
+  }
+ }
+}
