@@ -142,3 +142,39 @@ npm test
 The tests start an isolated local relay and connect with the official MCP
 Streamable HTTP and legacy SSE SDK transports. They use synthetic document
 responses and do not contact a deployed service.
+
+## Personal Worker (v2, separate deployment)
+
+After review, from the repository root with Node 22+ run
+`cd agent-relay/worker && npx wrangler@4 deploy`. Sign in to your own
+Cloudflare account when prompted. Pick a unique Worker name in wrangler.jsonc
+if that name is taken. Use the printed HTTPS origin in Reze. The SQLite
+Durable Object migration supports the free plan. Usage quotas still apply.
+Run `node --test worker.test.mjs` for a local SQLite and socket simulation.
+
+Create once. Use the first device to invite others by file or QR. Only the
+latest invitation works, once within five minutes. Removing the owner closes
+the whole group. Copy the private MCP URL into your client's remote server
+field. This version supports stateless HTTP, listing, current view, reading,
+search, revision-checked patching and rendering. Keep 1.0.1 on the Node service
+for SSE, exports and the other tools above. Old pairing files and URLs cannot
+join v2. Keep the old service on a separate host. For a legacy Node upgrade,
+rebuild the matching Node code and update proxy/header handling together
+(X-Reze-Connector-Hash, X-Reze-Display-Name, X-Reze-Platform,
+X-Reze-Preview-Formats, Authorization and WebSocket upgrade). Reconnect
+clients after restarting. No existing tunnel needs to change for v2.
+
+### Threats and limits
+
+The operator, Cloudflare and anyone given an AI URL can see shared content.
+The URL permits edits and remains usable until its issuing device is removed.
+Keep it out of logs, analytics, shell history and public chats. Leave Worker
+observability off and avoid request tracing. A stolen invitation can be
+redeemed first. Check device IDs before sharing notes. Use a trusted relay
+and trusted pairing files only. Someone controlling the owner's account can
+enroll peers. Loss of the owner requires a new group and disabling the old
+deployment. The directory stores credential hashes, platform and IDs, never
+note bodies. IP rate limits, 16 registrations per group, eight in-flight
+requests, 128 KiB MCP bodies and bounded replies limit abuse. Anyone knowing
+the host can create independent groups and consume quota. Free-tier exhaustion
+can interrupt service. A timed-out edit may already have applied.

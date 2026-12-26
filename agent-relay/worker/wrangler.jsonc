@@ -1,0 +1,13 @@
+{
+  "name": "reze-personal",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {"enabled": false},
+  "durable_objects": {"bindings":[{"name":"ROOMS","class_name":"Room"}]},
+  "migrations": [{"tag":"v1","new_sqlite_classes":["Room"]}],
+  "ratelimits": [
+    {"name":"TRAFFIC","namespace_id":"101","simple":{"limit":120,"period":60}},
+    {"name":"CREATE","namespace_id":"102","simple":{"limit":4,"period":60}}
+  ]
+}
