@@ -80,6 +80,7 @@
     }
    },
    "caveats": [
+    "The Linux memory figure (PSS) includes Reze's program and font files, which the system can drop at any time; the macOS and Windows figures leave such files out, so do not compare platforms.",
     "Obsidian 1.16.2 shows the large note’s text after about 1.2 s, but its maths is not typeset until 4 s. The older 1.15.1 finished in 1.37 s. “Fully drawn” waits for the last change on screen.",
     "Scrolling is CPU use only, not smoothness. Obsidian animates each wheel step over several frames, and part of its higher figure pays for that motion."
    ],

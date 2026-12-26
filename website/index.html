@@ -216,7 +216,7 @@
     <div>
       <p class="statement">There is no browser inside. The desktop app is Rust from the window to the PDF, so nothing has to boot Chromium before you can read a note.</p>
       <!-- bench:gains --><ul class="gains"><li><strong>73%</strong><span>less memory</span></li><li><strong>92%</strong><span>sooner to a fully drawn note</span></li><li><strong>91%</strong><span>less CPU while scrolling</span></li></ul><!-- /bench:gains -->
-      <!-- bench:foot --><p class="bench-foot">Reze 0.9.0-beta.1 for Linux against Obsidian 1.16.2, the same 241 KB note, median of 5 runs. Memory leaves GPU memory out for both. Obsidian 1.16.2 shows the large note’s text after about 1.2 s, but its maths is not typeset until 4 s. The older 1.15.1 finished in 1.37 s. “Fully drawn” waits for the last change on screen.</p><!-- /bench:foot -->
+      <!-- bench:foot --><p class="bench-foot">Reze 0.9.0-beta.1 for Linux against Obsidian 1.16.2, the same 241 KB note, median of 5 runs. Memory leaves GPU memory out for both. The Linux memory figure (PSS) includes Reze&#x27;s program and font files, which the system can drop at any time; the macOS and Windows figures leave such files out, so do not compare platforms.</p><!-- /bench:foot -->
       <a class="btn" href="/benchmarks">View full benchmarks</a>
     </div>
   </div>
