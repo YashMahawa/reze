@@ -566,4 +566,7 @@
     <string name="copy_source">複製原始碼</string>
     <string name="source_copied">已複製原始碼。</string>
     <string name="formula">公式</string>
+    <string name="scan_pairing">掃描配對碼</string>
+    <string name="scan_guide">將另一部裝置上的 QR 碼對準框內。</string>
+    <string name="scan_unavailable">無法使用相機。請在設定中允許使用相機，或開啟配對檔案。</string>
 </resources>

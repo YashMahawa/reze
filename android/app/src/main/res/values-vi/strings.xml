@@ -566,4 +566,7 @@
     <string name="copy_source">Sao chép mã nguồn</string>
     <string name="source_copied">Đã sao chép mã nguồn.</string>
     <string name="formula">Công thức</string>
+    <string name="scan_pairing">Quét mã ghép nối</string>
+    <string name="scan_guide">Đặt mã QR từ thiết bị kia vào trong khung.</string>
+    <string name="scan_unavailable">Máy ảnh không khả dụng. Hãy cho phép truy cập máy ảnh trong phần cài đặt hoặc mở tệp ghép nối.</string>
 </resources>

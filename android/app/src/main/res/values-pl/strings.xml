@@ -575,4 +575,7 @@
     <string name="copy_source">Kopiuj źródło</string>
     <string name="source_copied">Skopiowano źródło.</string>
     <string name="formula">Wzór</string>
+    <string name="scan_pairing">Skanuj kod parowania</string>
+    <string name="scan_guide">Umieść kod QR z drugiego urządzenia w ramce.</string>
+    <string name="scan_unavailable">Kamera niedostępna. Zezwól na dostęp w ustawieniach lub otwórz plik parowania.</string>
 </resources>

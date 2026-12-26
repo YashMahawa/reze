@@ -569,4 +569,7 @@
     <string name="copy_source">स्रोत कॉपी करें</string>
     <string name="source_copied">स्रोत कॉपी हो गया।</string>
     <string name="formula">सूत्र</string>
+    <string name="scan_pairing">पेयरिंग कोड स्कैन करें</string>
+    <string name="scan_guide">दूसरे डिवाइस का QR कोड फ़्रेम में रखें।</string>
+    <string name="scan_unavailable">कैमरा उपलब्ध नहीं है। सेटिंग में कैमरे की अनुमति दें या पेयरिंग फ़ाइल खोलें।</string>
 </resources>

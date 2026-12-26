@@ -569,4 +569,7 @@
     <string name="copy_source">Kaynağı kopyala</string>
     <string name="source_copied">Kaynak kopyalandı.</string>
     <string name="formula">Formül</string>
+    <string name="scan_pairing">Eşleme kodunu tara</string>
+    <string name="scan_guide">Diğer cihazdaki QR kodunu çerçeveye yerleştirin.</string>
+    <string name="scan_unavailable">Kamera kullanılamıyor. Ayarlardan kameraya erişim izni verin veya bir eşleme dosyası açın.</string>
 </resources>

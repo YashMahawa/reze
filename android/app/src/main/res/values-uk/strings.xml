@@ -575,4 +575,7 @@
     <string name="copy_source">Копіювати джерело</string>
     <string name="source_copied">Джерело скопійовано.</string>
     <string name="formula">Формула</string>
+    <string name="scan_pairing">Сканувати код</string>
+    <string name="scan_guide">Розмістіть QR-код з іншого пристрою в рамці.</string>
+    <string name="scan_unavailable">Камера недоступна. Дозвольте доступ у налаштуваннях або відкрийте файл сполучення.</string>
 </resources>

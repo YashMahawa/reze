@@ -581,4 +581,7 @@
     <string name="copy_source">نسخ المصدر</string>
     <string name="source_copied">تم نسخ المصدر.</string>
     <string name="formula">صيغة</string>
+    <string name="scan_pairing">مسح رمز الاقتران</string>
+    <string name="scan_guide">ضع رمز الاستجابة السريعة من جهازك الآخر داخل الإطار.</string>
+    <string name="scan_unavailable">الكاميرا غير متاحة. اسمح بالوصول إليها في الإعدادات أو افتح ملف الاقتران.</string>
 </resources>

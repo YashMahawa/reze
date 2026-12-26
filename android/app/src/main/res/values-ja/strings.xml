@@ -566,4 +566,7 @@
     <string name="copy_source">ソースをコピー</string>
     <string name="source_copied">ソースをコピーしました。</string>
     <string name="formula">数式</string>
+    <string name="scan_pairing">ペアリングコードを読み取る</string>
+    <string name="scan_guide">もう一方の端末の QR コードを枠内に収めてください。</string>
+    <string name="scan_unavailable">カメラが使えません。設定でカメラへのアクセスを許可するか、ペアリングファイルを開いてください。</string>
 </resources>

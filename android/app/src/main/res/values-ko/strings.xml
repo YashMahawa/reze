@@ -566,4 +566,7 @@
     <string name="copy_source">소스 복사</string>
     <string name="source_copied">소스를 복사했습니다.</string>
     <string name="formula">수식</string>
+    <string name="scan_pairing">페어링 코드 스캔</string>
+    <string name="scan_guide">다른 기기의 QR 코드를 프레임 안에 맞추세요.</string>
+    <string name="scan_unavailable">카메라를 사용할 수 없습니다. 설정에서 카메라 접근을 허용하거나 페어링 파일을 여세요.</string>
 </resources>

@@ -566,4 +566,7 @@
     <string name="copy_source">复制源代码</string>
     <string name="source_copied">已复制源代码。</string>
     <string name="formula">公式</string>
+    <string name="scan_pairing">扫描配对码</string>
+    <string name="scan_guide">将另一台设备上的二维码对准框内。</string>
+    <string name="scan_unavailable">相机不可用。请在设置中允许访问相机，或打开配对文件。</string>
 </resources>

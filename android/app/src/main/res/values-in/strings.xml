@@ -566,4 +566,7 @@
     <string name="copy_source">Salin sumber</string>
     <string name="source_copied">Sumber disalin.</string>
     <string name="formula">Rumus</string>
+    <string name="scan_pairing">Pindai kode penyandingan</string>
+    <string name="scan_guide">Posisikan kode QR dari perangkat lain di dalam bingkai.</string>
+    <string name="scan_unavailable">Kamera tidak tersedia. Izinkan akses kamera di Setelan atau buka file penyandingan.</string>
 </resources>

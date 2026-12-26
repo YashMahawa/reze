@@ -569,4 +569,7 @@
     <string name="copy_source">Bron kopiëren</string>
     <string name="source_copied">Bron gekopieerd.</string>
     <string name="formula">Formule</string>
+    <string name="scan_pairing">Koppelcode scannen</string>
+    <string name="scan_guide">Plaats de QR-code van je andere apparaat binnen het kader.</string>
+    <string name="scan_unavailable">Camera niet beschikbaar. Geef toegang in de instellingen of open een koppelbestand.</string>
 </resources>

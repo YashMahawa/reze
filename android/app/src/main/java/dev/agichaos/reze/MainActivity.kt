@@ -3264,9 +3264,7 @@ internal fun OpenNotesGlyph() {
         }.getOrNull()
         if (pending == null) message = "Invalid pairing file."
     }
-    val scanner = rememberLauncherForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { result ->
-        result.contents?.let(::joinWorkspace)
-    }
+    var scanning by remember { mutableStateOf(false) }
     val pairingExport = rememberByteDocumentExporter("application/json", stringResource(R.string.pairing_write_failed), stringResource(R.string.pairing_saved), stringResource(R.string.pairing_save_failed), activity.contentResolver) { message = it }
     val pairingImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -3317,10 +3315,17 @@ internal fun OpenNotesGlyph() {
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (config == null) {
-                FilledTonalButton(enabled = !busy, onClick = { pairingImport.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Open file") }
-                OutlinedButton(enabled = !busy, onClick = {
-                    scanner.launch(com.journeyapps.barcodescanner.ScanOptions().setDesiredBarcodeFormats("QR_CODE").setBeepEnabled(false).setPrompt("Scan the code in Reze"))
-                }) { Text("Scan code") }
+                val openFile = {
+                    scanning = false
+                    pairingImport.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
+                }
+                FilledTonalButton(enabled = !busy, onClick = openFile) { Text(stringResource(R.string.open_file)) }
+                OutlinedButton(enabled = !busy, onClick = { scanning = true }) { Text(stringResource(R.string.scan_pairing)) }
+                if (scanning) PairingScanner(
+                    onDismiss = { scanning = false },
+                    onFile = openFile,
+                    onCode = { scanning = false; joinWorkspace(it) },
+                )
                 pending?.let { file ->
                     val host = AgentAccessState.validateOrigin(file.getString("serverOrigin"))
                     Text("Only trust a server you control. It can read and change shared notes.")

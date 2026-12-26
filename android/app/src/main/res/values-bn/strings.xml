@@ -569,4 +569,7 @@
     <string name="copy_source">সোর্স কপি করুন</string>
     <string name="source_copied">সোর্স কপি হয়েছে।</string>
     <string name="formula">সূত্র</string>
+    <string name="scan_pairing">পেয়ারিং কোড স্ক্যান করুন</string>
+    <string name="scan_guide">অন্য ডিভাইসের QR কোডটি ফ্রেমের মধ্যে রাখুন।</string>
+    <string name="scan_unavailable">ক্যামেরা উপলব্ধ নেই। সেটিংসে ক্যামেরার অনুমতি দিন বা পেয়ারিং ফাইল খুলুন।</string>
 </resources>

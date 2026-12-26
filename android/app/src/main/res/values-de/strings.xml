@@ -569,4 +569,7 @@
     <string name="copy_source">Quelltext kopieren</string>
     <string name="source_copied">Quelltext kopiert.</string>
     <string name="formula">Formel</string>
+    <string name="scan_pairing">Kopplungscode scannen</string>
+    <string name="scan_guide">Halte den QR-Code des anderen Geräts in den Rahmen.</string>
+    <string name="scan_unavailable">Kamera nicht verfügbar. Erlaube den Kamerazugriff in den Einstellungen oder öffne eine Kopplungsdatei.</string>
 </resources>

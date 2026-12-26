@@ -572,4 +572,7 @@
     <string name="copy_source">Copia sorgente</string>
     <string name="source_copied">Sorgente copiato.</string>
     <string name="formula">Formula</string>
+    <string name="scan_pairing">Scansiona il codice</string>
+    <string name="scan_guide">Inquadra il codice QR dell’altro dispositivo.</string>
+    <string name="scan_unavailable">Fotocamera non disponibile. Consenti l’accesso nelle impostazioni o apri un file di abbinamento.</string>
 </resources>

@@ -572,4 +572,7 @@
     <string name="copy_source">Copiar código-fonte</string>
     <string name="source_copied">Código-fonte copiado.</string>
     <string name="formula">Fórmula</string>
+    <string name="scan_pairing">Ler código de pareamento</string>
+    <string name="scan_guide">Enquadre o código QR do outro dispositivo.</string>
+    <string name="scan_unavailable">Câmera indisponível. Permita o acesso nas configurações ou abra um arquivo de pareamento.</string>
 </resources>

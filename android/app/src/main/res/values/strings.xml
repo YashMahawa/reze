@@ -616,4 +616,7 @@
     <string name="copy_source">Copy source</string>
     <string name="source_copied">Copied the source.</string>
     <string name="formula">Formula</string>
+    <string name="scan_pairing">Scan pairing code</string>
+    <string name="scan_guide">Fit the QR code from your other device inside the frame.</string>
+    <string name="scan_unavailable">Camera unavailable. Allow camera access in Settings or open a pairing file.</string>
 </resources>
