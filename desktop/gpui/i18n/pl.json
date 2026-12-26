@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "Udostępnij karty i folder roboczy",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "Każdy, kto ma link AI, może wyszukiwać, otwierać, tworzyć, edytować i eksportować notatki w tym folderze oraz korzystać z otwartych kart.",
+ "Update your relay Worker and reconnect.": "Zaktualizuj Worker przekaźnika i połącz się ponownie.",
  "Report a bug": "Zgłoś błąd",
  "Image could not be loaded": "Nie udało się wczytać obrazu",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Obrazy z linków są pobierane podczas wyświetlania i zapisywane w pamięci podręcznej komputera. Po wyłączeniu tej opcji widać tylko opis i nic nie jest pobierane.",

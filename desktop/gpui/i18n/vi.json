@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "Chia sẻ thẻ và thư mục làm việc",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "Bất kỳ ai có liên kết AI đều có thể tìm, mở, tạo, chỉnh sửa và xuất ghi chú trong thư mục này cũng như truy cập các thẻ đang mở.",
+ "Update your relay Worker and reconnect.": "Cập nhật Worker chuyển tiếp rồi kết nối lại.",
  "Report a bug": "Báo lỗi",
  "Image could not be loaded": "Không thể tải ảnh",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Ảnh được liên kết từ web sẽ được tải xuống khi hiển thị và lưu vào bộ nhớ đệm trên máy tính này. Khi tắt, chỉ phần mô tả ảnh được hiển thị và không có gì được tải xuống.",

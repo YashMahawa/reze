@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "Partager les onglets et le dossier de travail",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "Toute personne disposant du lien IA peut rechercher, ouvrir, créer, modifier et exporter des notes dans ce dossier et accéder aux onglets ouverts.",
+ "Update your relay Worker and reconnect.": "Mettez à jour le Worker du relais et reconnectez-vous.",
  "Report a bug": "Signaler un bug",
  "Image could not be loaded": "Impossible de charger l’image",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Les images liées sont téléchargées à l’affichage et mises en cache sur cet ordinateur. Si cette option est désactivée, seule leur description apparaît et rien n’est téléchargé.",

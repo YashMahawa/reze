@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "Compartir pestañas y carpeta de trabajo",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "Quien tenga el enlace de IA puede buscar, abrir, crear, editar y exportar notas en esta carpeta y acceder a las pestañas abiertas.",
+ "Update your relay Worker and reconnect.": "Actualiza el Worker de retransmisión y vuelve a conectarte.",
  "Report a bug": "Informar de un error",
  "Image could not be loaded": "No se pudo cargar la imagen",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Las imágenes enlazadas se descargan al mostrarse y se guardan en la caché de este equipo. Si desactivas esta opción, solo verás su descripción y no se descargará nada.",

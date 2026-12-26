@@ -1507,6 +1507,11 @@ private fun CodeContents(block: NativeReadBlock, context: ReadContext, language:
     LaunchedEffect(wanted) { if (wanted != null) context.folds[fold] = 0 }
     val (found, marks) = rememberFoundText(code, context)
     val cell = remember(block.plainText) { CellRun() }
+    val host = androidx.activity.compose.LocalActivity.current as? MainActivity
+    androidx.compose.runtime.DisposableEffect(host, cell) {
+        if (host != null) host.relayCells.cells[cell] = host.relayActiveId() to block.plainText
+        onDispose { host?.relayCells?.cells?.remove(cell) }
+    }
     val cellScope = rememberCoroutineScope()
     val failed = stringResource(R.string.python_failed)
     val lines = code.count { it == '\n' } + 1

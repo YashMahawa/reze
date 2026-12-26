@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "Поделиться вкладками и рабочей папкой",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "Любой, у кого есть ссылка для ИИ, может искать, открывать, создавать, изменять и экспортировать заметки в этой папке и получать доступ к открытым вкладкам.",
+ "Update your relay Worker and reconnect.": "Обновите Worker ретранслятора и подключитесь снова.",
  "Report a bug": "Сообщить об ошибке",
  "Image could not be loaded": "Не удалось загрузить изображение",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Изображения по ссылкам загружаются при показе и сохраняются в кеше на этом компьютере. Если отключить эту настройку, будет видно только описание и ничего не загрузится.",

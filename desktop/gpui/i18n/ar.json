@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "مشاركة علامات التبويب ومجلد العمل",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "يمكن لأي شخص لديه رابط الذكاء الاصطناعي البحث في الملاحظات في هذا المجلد وفتحها وإنشاؤها وتعديلها وتصديرها والوصول إلى علامات التبويب المفتوحة.",
+ "Update your relay Worker and reconnect.": "حدّث Worker الخاص بالترحيل وأعد الاتصال.",
  "Report a bug": "الإبلاغ عن خطأ",
  "Image could not be loaded": "تعذر تحميل الصورة",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "تُنزّل الصور المرتبطة بالويب عند عرضها وتُحفظ مؤقتًا على هذا الكمبيوتر. عند التعطيل، يظهر وصف الصور فقط ولا يُنزّل أي شيء.",

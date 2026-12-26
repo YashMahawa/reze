@@ -1,4 +1,4 @@
-//! Each paired desktop exposes only open tabs, never the CLI's disk tools.
+//! Personal relay for open tabs and the currently shared workspace.
 use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 use std::{
@@ -141,6 +141,10 @@ pub fn share(enabled: bool) -> Result<()> {
 }
 pub static ENABLED: AtomicBool = AtomicBool::new(false);
 static ONLINE: AtomicBool = AtomicBool::new(false);
+pub static INCOMPATIBLE: AtomicBool = AtomicBool::new(false);
+pub fn sharing() -> bool {
+    ENABLED.load(Ordering::Acquire) && config().is_some_and(|c| c["sharing"] == true)
+}
 pub fn online() -> bool {
     ONLINE.load(Ordering::Relaxed)
 }
@@ -182,6 +186,7 @@ fn session(c: &Value) -> Result<()> {
         "Authorization",
         format!("Bearer {}", c["deviceKey"].as_str().unwrap()).parse()?,
     );
+    req.headers_mut().insert("X-Reze-Tools", "3".parse()?);
     let limits = tungstenite::protocol::WebSocketConfig::default()
         .max_message_size(Some(150000))
         .max_frame_size(Some(150000));
@@ -189,6 +194,7 @@ fn session(c: &Value) -> Result<()> {
     if let tungstenite::stream::MaybeTlsStream::Rustls(s) = ws.get_mut() {
         s.sock.set_read_timeout(Some(Duration::from_secs(2)))?;
     }
+    let mut download = None;
     let mut ping = std::time::Instant::now();
     let mut heard = ping;
     let valid = || ENABLED.load(Ordering::Acquire) && config().as_ref() == Some(c);
@@ -212,28 +218,54 @@ fn session(c: &Value) -> Result<()> {
             && v["deviceId"] == c["deviceId"]
             && v["groupId"] == c["groupId"]
         {
+            INCOMPATIBLE.store(v["protocol"] != 3, Ordering::Relaxed);
+            ensure!(v["protocol"] == 3, "Update the relay Worker");
             ONLINE.store(true, Ordering::Relaxed);
             continue;
         }
         ensure!(online() && valid() && v["type"] == "request", "Bad frame");
         let mut reply = json!({"type":"reply","requestId":v["requestId"]});
-        if let Ok(mut result) = dispatch(&v) {
+        if let Ok(mut result) = dispatch(&v, &mut download) {
             super::tools::redact_host_paths(&mut result, 0);
+            if result.get("tabId").is_some() && v["tabId"].is_string() {
+                result["tabId"] = v["tabId"].clone();
+            }
             reply["result"] = result;
         } else {
             reply["error"] = "Request rejected".into()
         }
-        let raw = reply.to_string();
-        ensure!(raw.len() <= 5 * 1024 * 1024 && valid(), "Response refused");
+        let mut raw = reply.to_string();
+        if raw.len() > 5 * 1024 * 1024 {
+            raw = json!({"type":"reply","requestId":v["requestId"],"error":"Reply too large"})
+                .to_string();
+        }
+        ensure!(valid(), "Response refused");
         ws.send(Message::Text(raw.into()))?;
     }
     Ok(())
 }
-fn dispatch(v: &Value) -> super::Result<Value> {
+fn dispatch(
+    v: &Value,
+    download: &mut Option<super::relay_tools::Download>,
+) -> super::Result<Value> {
     let live = super::live::Live::new(&crate::agent_clients::sessions_dir())?;
     let id = v["tabId"].as_str().unwrap_or_default();
     let offset = v["offset"].as_i64().unwrap_or(0);
     match v["action"].as_str().unwrap_or_default() {
+        "list_notes" | "search_notes" | "open_note" | "create_note" => {
+            super::relay_tools::workspace(v)
+        }
+        "list_figures" | "get_figure" => super::relay_tools::figure(&live, id, v),
+        "export" => {
+            let job = super::relay_tools::Download::new(live.note(id)?, v)?;
+            let status = job.status();
+            *download = Some(job);
+            Ok(status)
+        }
+        "job_status" | "export_chunk" => download
+            .as_ref()
+            .ok_or_else(|| super::Error::usage("No export"))?
+            .read(v),
         "list_tabs" => Ok(live.list_tabs()),
         "read_tab" => live.read(
             id,
@@ -261,11 +293,14 @@ fn dispatch(v: &Value) -> super::Result<Value> {
             &v["operations"],
         ),
         "get_context" => live.tab_call(id, "get_context", Default::default()),
-        "render_tab" => live.tab_call(
-            id,
-            "render_tab",
-            super::live::params(json!({"width":v["width"],"imageFormat":v["imageFormat"]})),
-        ),
+        "render_tab" => {
+            super::relay_tools::check_capture(&live.note(id)?)?;
+            live.tab_call(
+                id,
+                "render_tab",
+                super::live::params(json!({"width":v["width"],"imageFormat":v["imageFormat"]})),
+            )
+        }
         _ => Err(super::Error::usage("Unsupported request")),
     }
 }

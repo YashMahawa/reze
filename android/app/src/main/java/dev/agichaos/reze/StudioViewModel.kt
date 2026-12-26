@@ -2525,6 +2525,12 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
         return markdown
     }
     /** [note]'s local pictures that [content] uses, as base64 keyed by source; PDF keys must be plain names. */
+    // A personal download cannot import arbitrary app attachments or write to the configured save folder.
+    internal suspend fun relayPdfAssets(note: Note): JSONObject = withContext(Dispatchers.IO) {
+        val assets = media.portableAssets(note.assetDirectory)
+        JSONObject().apply { assets.keys().forEach { key -> if (isPdfStagingKey(key)) put(key, assets.get(key)) } }
+    }
+
     internal suspend fun nativeExportAssets(note: Note, content: String = note.content, pdf: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
         val all = runCatching { collectNativePortableAssets(note.copy(content = content)) }.getOrDefault(JSONObject())
         if (!pdf) all else JSONObject().apply { all.keys().forEach { key -> if (isPdfStagingKey(key)) put(key, all.get(key)) } }

@@ -1,4 +1,7 @@
 {
+ "Share tabs and workspace folder": "Bagikan tab dan folder kerja",
+ "Anyone with the AI link can search, open, create, edit and export notes in this folder and access open tabs.": "Siapa pun dengan tautan AI dapat mencari, membuka, membuat, mengedit, dan mengekspor catatan di folder ini serta mengakses tab yang terbuka.",
+ "Update your relay Worker and reconnect.": "Perbarui Worker relai dan sambungkan kembali.",
  "Report a bug": "Laporkan bug",
  "Image could not be loaded": "Gambar tidak dapat dimuat",
  "Pictures linked from the web are downloaded when shown and cached on this computer. Off, they show their description and nothing is fetched.": "Gambar yang ditautkan dari web diunduh saat ditampilkan dan disimpan dalam cache di komputer ini. Jika dinonaktifkan, hanya deskripsi gambar yang ditampilkan dan tidak ada yang diunduh.",

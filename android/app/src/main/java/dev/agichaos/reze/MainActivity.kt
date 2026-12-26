@@ -136,6 +136,8 @@ class MainActivity : ComponentActivity() {
     /** Undo (false) or redo (true) in the open editor; false when no editor can take it. */
     var editorHistory: ((Boolean) -> Boolean)? = null
     val agentAccessState: AgentAccessState by lazy { AgentAccessState(this) }
+    internal val relayCells = RelayCells()
+    internal fun relayActiveId() = model.state.value.activeId
     var agentRelayState by mutableStateOf(AgentRelayClient.State.DISCONNECTED)
         private set
     @Volatile private var agentBridgeHandler: ((JSONObject, (Any?, String?) -> Unit) -> Unit)? = null
@@ -809,6 +811,13 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                 request.put("action", action)
             }
             when (request.optString("action")) {
+                "list_notes", "search_notes", "open_note", "create_note" -> scope.launch {
+                    try { reply(activity.relayWorkspace(model, request), null) }
+                    catch (error: Exception) { reply(null, "Shared workspace request failed") }
+                }
+                "list_figures", "get_figure" -> withTab { note, base ->
+                    base.with(activity.relayFigures(note, request, model))
+                }
                 "list_tabs" -> {
                     val tabs = org.json.JSONArray()
                     val liveState = model.state.value
@@ -917,12 +926,7 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                 "get_diagram_image" -> withTab { note, base ->
                     val diagram = activity.nativeAgent(JSONObject(request.toString()).put("action", "diagram_source"), note.content)
                     val width = request.optInt("width", 1600).coerceIn(64, 1600)
-                    val drawn = when (val kind = diagram.getString("kind")) {
-                        "svg", "mermaid" -> Pictures.vector(diagram.getString("source"), kind == "mermaid", false, width)
-                        "image" -> model.resolveReaderAsset(note.id, diagram.getString("url")).second.let { Pictures.image(it.fingerprint, width, it.mime.contains("svg"), open = it.open) }
-                        else -> error("Android draws only SVG, Mermaid and image diagrams; read this one's source with get_diagram")
-                    } ?: error("Could not draw this diagram")
-                    base.with(encodeAgentImage(drawn.bitmap, request.optString("imageFormat"))).put("diagramId", diagram.getString("id"))
+                    base.with(agentDiagramImage(model, note, diagram, width, request.optString("imageFormat"), false))
                 }
                 "get_context" -> withTab(visible = true) { note, base -> context(note, base) }
                 "snapshot", "render_tab" -> withTab(visible = true) { note, base ->
@@ -942,7 +946,10 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                     options.remove("section"); options.remove("archive")
                     val content = section?.getString("text") ?: note.content
                     activity.requestAgentExport(JSONObject().put("requestId", request.optString("requestId")).put("expectedRevision", base.getString("revision"))
-                        .put("content", content).put("assets", model.nativeExportAssets(note, content, pdf = format == "pdf"))
+                        .put("privateDownload", request.optBoolean("privateDownload"))
+                        .put("content", content).put("assets", if (request.optBoolean("privateDownload")) {
+                            if (format == "pdf") model.relayPdfAssets(note) else JSONObject()
+                        } else model.nativeExportAssets(note, content, pdf = format == "pdf"))
                         .put("format", if (archive) "mdzip" else format).put("archive", archive).put("options", options)
                         .put("filename", request.optString("filename").ifBlank { noteStem(note.name).ifBlank { "Untitled" } }))
                     JSONObject().put("accepted", true).put("jobId", request.optString("requestId")).apply {
@@ -3254,7 +3261,7 @@ internal fun OpenNotesGlyph() {
             pending = null
             enabled = false
             activity.refreshAgentRelay()
-            message = "Paired. Turn on Live Agent Access to share open tabs."
+            message = "Paired. Sharing lets anyone with the AI link search, open, create, edit and export notes in the current folder and access open tabs."
         }
     }
     fun joinWorkspace(text: String) {
@@ -3307,7 +3314,11 @@ internal fun OpenNotesGlyph() {
             Text("For another device, choose Add device on your first one. Scan its code or open the pairing file.")
         } else Text(config.serverOrigin, style = MaterialTheme.typography.bodyMedium)
         val relayState = stringResource(when (activity.agentRelayState) { AgentRelayClient.State.CONNECTED -> R.string.agent_state_connected; AgentRelayClient.State.CONNECTING -> R.string.agent_state_connecting; else -> R.string.agent_state_disconnected })
-        if (config != null) SwitchRow(if (config.personal) "Share open tabs" else stringResource(R.string.live_agent_access), enabled,
+        if (config?.personal == true) {
+            Text("Anyone with the AI link can search, open, create, edit and export notes in the current folder and access open tabs.")
+            if (activity.agentRelayState == AgentRelayClient.State.INCOMPATIBLE) Text("Update your relay Worker and reconnect.")
+        }
+        if (config != null) SwitchRow(if (config.personal) "Share tabs and workspace folder" else stringResource(R.string.live_agent_access), enabled,
             description = if (enabled) stringResource(R.string.agent_status_on, relayState) else stringResource(R.string.agent_status_off)) { checked ->
             enabled = checked
             activity.agentAccessState.setEnabled(checked)
