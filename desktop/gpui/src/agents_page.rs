@@ -256,7 +256,7 @@ impl AgentsPage {
 
     fn toggle(&self, id: &'static str, on: bool, act: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let p = &self.palette;
-        let label = tr(if id == "live-access" { "Live Agent Access" } else { "Put the access token in the link" });
+        let label = tr(if id == "relay-sharing" { "Share open tabs" } else if id == "live-access" { "Live Agent Access" } else { "Put the access token in the link" });
         div()
             .id(id)
             .named(gpui::Role::Switch, label)
@@ -506,7 +506,7 @@ impl AgentsPage {
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .child(div().text_color(p.muted).child(tr("Reach the notes open here from claude.ai, ChatGPT or an agent on another computer. Press Get a link: Reze opens a free Cloudflare quick tunnel on this computer, with no account and no Reze server.")))
+            .child(div().text_color(p.muted).child(tr("Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.")))
             .child(self.personal(cx))
             .child(hero)
             .child(self.row().child(div().flex_1().font_weight(FontWeight(600.0)).child(tr("Connect an agent"))))
@@ -654,7 +654,7 @@ impl Render for AgentsPage {
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .child(div().text_color(p.muted).child(tr("Let AI agents read and edit the notes open in Reze through its MCP server: on this computer, or from the web through your own Cloudflare tunnel.")))
+            .child(div().text_color(p.muted).child(tr("Let your AI client read and edit open tabs on this computer or across your devices.")))
             .children(self.message.clone().map(|message| div().px(px(14.0)).py(px(10.0)).rounded(px(14.0)).bg(p.secondary_container).text_color(p.on_secondary_container).child(message)))
             .child(tabs)
             .child(body)
@@ -666,7 +666,9 @@ fn unused(_: &agent_setup::AddOutcome) {}
 
 impl AgentsPage {
     fn relay_action(&mut self, action: RelayAction, cx: &mut Context<Self>) {
-        if self.relay_busy { return }
+        if self.relay_busy {
+            return;
+        }
         self.relay_busy = true;
         self.removing = None;
         self.invitation = None;
@@ -675,91 +677,271 @@ impl AgentsPage {
             let _ = this.update(cx, |page, cx| {
                 page.relay_busy = false;
                 let message = match result {
-                    Ok(v) if v["joined"] == true => {
-                        if !reze_services::agent_bridge::is_running() { page.switch_live(cx); }
-                        "Paired. Turn on Live Agent Access to share open tabs."
-                    }
+                    Ok(v) if v["joined"] == true => "Paired. Check the server before turning on sharing.",
                     Ok(v) if v["version"] == 2 => {
                         page.invitation = Some((v.to_string(), Instant::now()));
-                        cx.spawn(async move |this,cx| {
+                        cx.spawn(async move |this, cx| {
                             cx.background_executor().timer(Duration::from_secs(300)).await;
-                            let _ = this.update(cx, |_,cx| cx.notify());
-                        }).detach();
+                            let _ = this.update(cx, |_, cx| cx.notify());
+                        })
+                        .detach();
                         "Scan in Reze or save the file. Use once within five minutes."
                     }
-                    Ok(v) if v["revoked"] == true => {page.devices.clear(); "Access removed."}
-                    Ok(v) => {page.devices=v["devices"].as_array().cloned().unwrap_or_default(); "Devices refreshed."}
+                    Ok(v) if v["forgotten"] == true => {
+                        page.devices.clear();
+                        "Forgot this connection. Remove the device on the owner too."
+                    }
+                    Ok(v) if v["revoked"] == true => {
+                        page.devices.clear();
+                        "Access removed."
+                    }
+                    Ok(v) => {
+                        page.devices = v["devices"].as_array().cloned().unwrap_or_default();
+                        "Devices refreshed."
+                    }
                     Err(_) => "Could not connect. Check the address or ask for a new pairing file.",
                 };
-                page.message=Some(message.into());
+                page.message = Some(message.into());
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
         cx.notify();
     }
 
-    fn personal(&self,cx:&mut Context<Self>)->gpui::Div {
+    fn personal(&self, cx: &mut Context<Self>) -> gpui::Div {
         let ready = !self.relay_busy;
-        let mut card=self.card().child(self.text_block("Your devices", "Use your own Reze server to share open tabs. Anyone with the AI link can read and edit them."));
-        let Some(c)=relay::config() else {
-            let field=&self.relay_host;
-            return card.child(div().h(px(42.)).px(px(14.)).ui_row().items_center().rounded(px(12.)).border_1().border_color(self.palette.outline).relative().child(field.clone()).child(crate::focus_ring::field(field,12.,cx)))
-                .child(self.row().child(self.pill("relay-create","Set up sharing",ready,true,|page,_,cx|{
-                    let raw=page.relay_host.read(cx).text.clone();
-                    page.relay_action(RelayAction::Create(raw),cx);
-                },cx)).child(self.pill("relay-join","Open pairing file",ready,false,|_,_,cx|{
-                    let paths=cx.prompt_for_paths(gpui::PathPromptOptions{files:true,directories:false,multiple:false,prompt:None});
-                    cx.spawn(async move |this,cx|{
-                        let Ok(Ok(Some(mut files)))=paths.await else{return};
-                        if let Some(file)=files.pop(){let _=this.update(cx,|page,cx|page.relay_action(RelayAction::Join(file),cx));}
-                    }).detach();
-                },cx)));
+        let mut card = self.card().child(self.text_block(
+            "Your devices",
+            "Use your own Reze server to share open tabs. Anyone with the AI link can read and edit them.",
+        ));
+        let Some(c) = relay::config() else {
+            let field = &self.relay_host;
+            return card
+                .child(
+                    div()
+                        .h(px(42.))
+                        .px(px(14.))
+                        .ui_row()
+                        .items_center()
+                        .rounded(px(12.))
+                        .border_1()
+                        .border_color(self.palette.outline)
+                        .relative()
+                        .child(field.clone())
+                        .child(crate::focus_ring::field(field, 12., cx)),
+                )
+                .child(
+                    self.row()
+                        .child(self.pill(
+                            "relay-create",
+                            "Set up sharing",
+                            ready,
+                            true,
+                            |page, _, cx| {
+                                let raw = page.relay_host.read(cx).text.clone();
+                                page.relay_action(RelayAction::Create(raw), cx);
+                            },
+                            cx,
+                        ))
+                        .child(self.pill(
+                            "relay-join",
+                            "Open pairing file",
+                            ready,
+                            false,
+                            |_, _, cx| {
+                                let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+                                    files: true,
+                                    directories: false,
+                                    multiple: false,
+                                    prompt: None,
+                                });
+                                cx.spawn(async move |this, cx| {
+                                    let Ok(Ok(Some(mut files))) = paths.await else { return };
+                                    if let Some(file) = files.pop() {
+                                        let _ = this.update(cx, |page, cx| page.relay_action(RelayAction::Join(file), cx));
+                                    }
+                                })
+                                .detach();
+                            },
+                            cx,
+                        )),
+                );
         };
-        let link=format!("{}/mcp/{}/{}",c["serverOrigin"].as_str().unwrap_or_default(),c["groupId"].as_str().unwrap_or_default(),c["connectorKey"].as_str().unwrap_or_default());
-        let id=c["deviceId"].as_str().unwrap_or_default();
-        let owner=c["owner"]==true;
-        card=card.child(self.row().child(self.text_block(format!("This computer · {}",id.chars().take(8).collect::<String>()),if relay::online(){"Connected"}else{"Offline · check Live Agent Access"}))
-            .child(self.pill("relay-url","Copy AI link",true,true,move |page,_,cx|page.copy("relay-url".into(),Some(link.clone()),cx),cx)))
-            .child(self.row().child(self.pill("relay-list","Refresh devices",ready,false,|page,_,cx|page.relay_action(RelayAction::Devices,cx),cx))
-                .when(owner,|row|row.child(self.pill("relay-invite","Add device",ready,false,|page,_,cx|page.relay_action(RelayAction::Invite,cx),cx))));
-        if let Some((raw,_))=self.invitation.as_ref().filter(|(_,at)|at.elapsed().as_secs()<300) {
-            if let Ok(code)=qrcode::QrCode::new(raw.as_bytes()){
-                let n=code.width();
-                let pixels=image::GrayImage::from_fn((n as u32+8)*4,(n as u32+8)*4,|x,y|{
-                    let (i,j)=(x as usize/4,y as usize/4);
-                    image::Luma([if i>=4&&j>=4&&i<n+4&&j<n+4&&code[(i-4,j-4)]==qrcode::Color::Dark {0}else{255}])
+        let link = format!(
+            "{}/mcp/{}/{}",
+            c["serverOrigin"].as_str().unwrap_or_default(),
+            c["groupId"].as_str().unwrap_or_default(),
+            c["connectorKey"].as_str().unwrap_or_default()
+        );
+        let id = c["deviceId"].as_str().unwrap_or_default();
+        let owner = c["owner"] == true;
+        let sharing = c["sharing"] == true && reze_services::agent_bridge::is_running();
+        card = card.child(
+            self.row()
+                .child(self.text_block("Share open tabs", c["serverOrigin"].as_str().unwrap_or_default().to_string()))
+                .child(self.toggle(
+                    "relay-sharing",
+                    sharing,
+                    move |page, _, cx| {
+                        if !sharing && !reze_services::agent_bridge::is_running() {
+                            page.switch_live(cx);
+                        }
+                        if relay::share(!sharing && reze_services::agent_bridge::is_running()).is_err() {
+                            page.message = Some("Could not save sharing preference.".into());
+                        }
+                        cx.notify();
+                    },
+                    cx,
+                )),
+        );
+        card = card
+            .child(
+                self.row()
+                    .child(self.text_block(
+                        format!("This computer · {}", id.chars().take(8).collect::<String>()),
+                        if relay::online() { "Connected" } else { "Offline" },
+                    ))
+                    .child(self.pill(
+                        "relay-url",
+                        "Copy AI link",
+                        true,
+                        true,
+                        move |page, _, cx| page.copy("relay-url".into(), Some(link.clone()), cx),
+                        cx,
+                    )),
+            )
+            .child(
+                self.row()
+                    .child(self.pill(
+                        "relay-list",
+                        "Refresh devices",
+                        ready,
+                        false,
+                        |page, _, cx| page.relay_action(RelayAction::Devices, cx),
+                        cx,
+                    ))
+                    .when(owner, |row| {
+                        row.child(self.pill(
+                            "relay-invite",
+                            "Add device",
+                            ready,
+                            false,
+                            |page, _, cx| page.relay_action(RelayAction::Invite, cx),
+                            cx,
+                        ))
+                    }),
+            );
+        if let Some((raw, _)) = self.invitation.as_ref().filter(|(_, at)| at.elapsed().as_secs() < 300) {
+            if let Ok(code) = qrcode::QrCode::new(raw.as_bytes()) {
+                let n = code.width();
+                let pixels = image::GrayImage::from_fn((n as u32 + 8) * 4, (n as u32 + 8) * 4, |x, y| {
+                    let (i, j) = (x as usize / 4, y as usize / 4);
+                    image::Luma([
+                        if i >= 4 && j >= 4 && i < n + 4 && j < n + 4 && code[(i - 4, j - 4)] == qrcode::Color::Dark {
+                            0
+                        } else {
+                            255
+                        },
+                    ])
                 });
-                let mut buf=std::io::Cursor::new(Vec::new());
-                if pixels.write_to(&mut buf,image::ImageFormat::Png).is_ok(){
-                    card=card.child(gpui::img(std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png,buf.into_inner()))).size(px(240.)));
+                let mut buf = std::io::Cursor::new(Vec::new());
+                if pixels.write_to(&mut buf, image::ImageFormat::Png).is_ok() {
+                    card = card.child(
+                        gpui::img(std::sync::Arc::new(gpui::Image::from_bytes(
+                            gpui::ImageFormat::Png,
+                            buf.into_inner(),
+                        )))
+                        .size(px(240.)),
+                    );
                 }
             }
-            let data=raw.clone();
-            card=card.child(self.pill("save-invite","Save pairing file",true,false,move |_,_,cx|{
-                let data=data.clone();
-                let path=cx.prompt_for_new_path(std::path::Path::new("."),Some("Reze-pairing.json"));
-                cx.spawn(async move |this,cx|{
-                    let Ok(Ok(Some(file)))=path.await else{return};
-                    let ok=reze_services::private::write(&file,&data).is_ok();
-                    let _=this.update(cx,|page,cx|{page.message=Some(if ok{"Pairing file saved."}else{"Could not save pairing file."}.into());cx.notify();});
-                }).detach();
-            },cx));
+            let data = raw.clone();
+            card = card.child(self.pill(
+                "save-invite",
+                "Save pairing file",
+                true,
+                false,
+                move |_, _, cx| {
+                    let data = data.clone();
+                    let path = cx.prompt_for_new_path(std::path::Path::new("."), Some("Reze-pairing.json"));
+                    cx.spawn(async move |this, cx| {
+                        let Ok(Ok(Some(file))) = path.await else { return };
+                        let ok = reze_services::private::write(&file, &data).is_ok();
+                        let _ = this.update(cx, |page, cx| {
+                            page.message = Some(
+                                if ok {
+                                    "Pairing file saved."
+                                } else {
+                                    "Could not save pairing file."
+                                }
+                                .into(),
+                            );
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                },
+                cx,
+            ));
         }
         for d in &self.devices {
-            let Some(target)=d["deviceId"].as_str() else{continue};
-            let mut row=self.row().child(self.text_block(format!("{} · {}",d["platform"].as_str().unwrap_or("Device"),target.chars().take(8).collect::<String>()),if d["connected"]==true{"Online"}else{"Offline"}));
-            if owner || target==id {
-                let target=target.to_owned();
-                let confirm=self.removing.as_ref()==Some(&target);
-                let all=owner && target==id;
-                let label=match (all,confirm){(true,true)=>"Confirm remove all",(true,false)=>"Remove all devices",(false,true)=>"Confirm removal",_=>"Remove"};
-                row=row.child(self.pill(format!("remove-{target}"),label,ready,false,move|page,_,cx|{
-                    if confirm {page.relay_action(RelayAction::Remove(target.clone()),cx)}
-                    else {page.removing=Some(target.clone());cx.notify();}
-                },cx));
+            let Some(target) = d["deviceId"].as_str() else { continue };
+            let mut row = self.row().child(self.text_block(
+                format!(
+                    "{} · {}",
+                    d["platform"].as_str().unwrap_or("Device"),
+                    target.chars().take(8).collect::<String>()
+                ),
+                if d["connected"] == true { "Online" } else { "Offline" },
+            ));
+            if owner || target == id {
+                let target = target.to_owned();
+                let confirm = self.removing.as_ref() == Some(&target);
+                let all = owner && target == id;
+                let label = match (all, confirm) {
+                    (true, true) => "Confirm remove all",
+                    (true, false) => "Remove all devices",
+                    (false, true) => "Confirm removal",
+                    _ => "Remove",
+                };
+                row = row.child(self.pill(
+                    format!("remove-{target}"),
+                    label,
+                    ready,
+                    false,
+                    move |page, _, cx| {
+                        if confirm {
+                            page.relay_action(RelayAction::Remove(target.clone()), cx)
+                        } else {
+                            page.removing = Some(target.clone());
+                            cx.notify();
+                        }
+                    },
+                    cx,
+                ));
             }
-            card=card.child(row);
+            card = card.child(row);
         }
-        card
+        let confirmed = self.removing.as_deref() == Some("forget");
+        card.child(self.pill(
+            "forget-relay",
+            if confirmed {
+                "Confirm forget · server access stays active"
+            } else {
+                "Forget on this computer"
+            },
+            ready,
+            false,
+            move |page, _, cx| {
+                if confirmed {
+                    page.relay_action(RelayAction::Forget, cx)
+                } else {
+                    page.removing = Some("forget".into());
+                    cx.notify();
+                }
+            },
+            cx,
+        ))
     }
 }

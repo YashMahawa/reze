@@ -15,6 +15,7 @@ pub enum Action {
     Invite,
     Devices,
     Remove(String),
+    Forget,
 }
 fn path() -> Result<PathBuf> {
     Ok(crate::theme::config_dir()
@@ -45,6 +46,10 @@ fn hex(value: &Value, len: usize) -> bool {
         .is_some_and(|s| s.len() == len && s.bytes().all(|c| c.is_ascii_hexdigit()))
 }
 pub fn manage(action: Action) -> Result<Value> {
+    if matches!(action, Action::Forget) {
+        std::fs::remove_file(path()?)?;
+        return Ok(json!({"forgotten":true}));
+    }
     let saved = config();
     let current = saved.as_ref().unwrap_or(&Value::Null);
     let group = current["groupId"].as_str().unwrap_or_default();
@@ -105,15 +110,28 @@ pub fn manage(action: Action) -> Result<Value> {
             "Invalid registration"
         );
         value["serverOrigin"] = host.into();
+        value["sharing"] = false.into();
         let file = path()?;
         reze_services::private::directory(file.parent().unwrap())?;
         reze_services::private::write(&file, &value.to_string())?;
         return Ok(json!({"joined":true}));
     }
+    if endpoint.ends_with("/invite") {
+        ensure!(hex(&value["invite"], 64), "Invalid invitation");
+        return Ok(
+            json!({"format":"reze-agent-pairing","version":2,"serverOrigin":host,"groupId":group,"invite":value["invite"]}),
+        );
+    }
     if body["deviceId"] == current["deviceId"] && value["revoked"] == true {
         std::fs::remove_file(path()?)?;
     }
     Ok(value)
+}
+pub fn share(enabled: bool) -> Result<()> {
+    let mut saved = config().ok_or_else(|| anyhow::anyhow!("Not paired"))?;
+    saved["sharing"] = enabled.into();
+    reze_services::private::write(&path()?, &saved.to_string())?;
+    Ok(())
 }
 pub static ENABLED: AtomicBool = AtomicBool::new(false);
 static ONLINE: AtomicBool = AtomicBool::new(false);
@@ -125,7 +143,7 @@ pub fn start() {
     START.call_once(|| {
         std::thread::spawn(|| loop {
             if ENABLED.load(Ordering::Acquire) {
-                if let Some(c) = config() {
+                if let Some(c) = config().filter(|v| v["sharing"] == true) {
                     let _ = session(&c);
                 }
             }
@@ -137,6 +155,10 @@ pub fn start() {
 fn session(c: &Value) -> Result<()> {
     let host = origin(c["serverOrigin"].as_str().unwrap_or_default())?;
     let url = reqwest::Url::parse(&host)?;
+    ensure!(
+        hex(&c["groupId"], 32) && hex(&c["deviceKey"], 64) && c["deviceId"].is_string(),
+        "Invalid device"
+    );
     let stream = std::net::TcpStream::connect((
         url.host_str().unwrap(),
         url.port_or_known_default().unwrap(),
@@ -239,5 +261,27 @@ fn dispatch(v: &Value) -> super::Result<Value> {
             super::live::params(json!({"width":v["width"],"imageFormat":v["imageFormat"]})),
         ),
         _ => Err(super::Error::usage("Unsupported request")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn accept_only_https_origins_and_bounded_files() {
+        assert_eq!(
+            origin("https://example.org/").unwrap(),
+            "https://example.org"
+        );
+        for bad in [
+            "http://example.org",
+            "https://name@example.org",
+            "https://example.org/path",
+            "https://example.org?query",
+            "https://example.org#secret",
+        ] {
+            assert!(origin(bad).is_err());
+        }
+        assert!(read(format!("{{}}{}", " ".repeat(8191)).as_bytes()).is_err());
     }
 }
