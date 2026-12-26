@@ -228,6 +228,17 @@ impl Workspace {
             closing.update(cx, |this, cx| this.ready_to_close(Closing::Window, window, cx)).unwrap_or(true)
         });
         let palette = Palette::resolve(&crate::theme::load(), is_dark(window.appearance()));
+        // Caelestia rewrites its palette with each wallpaper: follow it.
+        if cfg!(target_os = "linux") {
+            cx.spawn_in(window, async move |this, cx| loop {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let changed = cx.background_executor().spawn(async { crate::theme::reload_system_palette() }).await;
+                if this.update_in(cx, |this, window, cx| if changed { this.refresh_palette(window, cx) }).is_err() {
+                    break;
+                }
+            })
+            .detach();
+        }
         let filter = cx.new(|cx| TextField::new(crate::i18n::tr("Filter this folder"), cx));
         let shortcut_search = cx.new(|cx| TextField::new(crate::i18n::tr("Search shortcuts"), cx));
         let find = cx.new(|cx| TextField::new(crate::i18n::tr("Find in note"), cx));

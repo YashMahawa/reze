@@ -12,7 +12,7 @@
 
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::seed::{self, Rgb};
 
@@ -580,29 +580,48 @@ pub fn role(value: &Value, scheme: &str, role: &str) -> Option<Rgb> {
 /// its colours by Material name.
 type SystemPalette = (String, Vec<(String, Rgb)>);
 
-/// Caelestia's palette, as GTK's `system_color` reads it (once): the file
-/// named by `REZE_SYSTEM_PALETTE`, else `$XDG_STATE_HOME/caelestia/
-/// scheme.json`. Only on Linux; elsewhere `None`.
-fn system_palette() -> Option<&'static SystemPalette> {
-    static PALETTE: OnceLock<Option<SystemPalette>> = OnceLock::new();
-    PALETTE
-        .get_or_init(|| {
-            if !cfg!(target_os = "linux") {
-                return None;
-            }
-            let path = std::env::var_os("REZE_SYSTEM_PALETTE").filter(|path| !path.is_empty()).map(PathBuf::from).or_else(|| {
-                std::env::var_os("XDG_STATE_HOME")
-                    .filter(|dir| !dir.is_empty())
-                    .map(PathBuf::from)
-                    .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-                    .map(|state| state.join("caelestia/scheme.json"))
-            })?;
-            if std::fs::metadata(&path).ok()?.len() > 100_000 {
-                return None;
-            }
-            parse_system_palette(&std::fs::read(path).ok()?)
-        })
-        .as_ref()
+/// Where Caelestia keeps its palette: the file named by `REZE_SYSTEM_PALETTE`,
+/// else `$XDG_STATE_HOME/caelestia/scheme.json`. Only on Linux.
+fn system_palette_path() -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    std::env::var_os("REZE_SYSTEM_PALETTE").filter(|path| !path.is_empty()).map(PathBuf::from).or_else(|| {
+        std::env::var_os("XDG_STATE_HOME")
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+            .map(|state| state.join("caelestia/scheme.json"))
+    })
+}
+
+fn read_system_palette() -> Option<SystemPalette> {
+    let path = system_palette_path()?;
+    if std::fs::metadata(&path).ok()?.len() > 100_000 {
+        return None;
+    }
+    parse_system_palette(&std::fs::read(path).ok()?)
+}
+
+fn system_palette_cell() -> &'static RwLock<Option<Arc<SystemPalette>>> {
+    static PALETTE: OnceLock<RwLock<Option<Arc<SystemPalette>>>> = OnceLock::new();
+    PALETTE.get_or_init(|| RwLock::new(read_system_palette().map(Arc::new)))
+}
+
+fn system_palette() -> Option<Arc<SystemPalette>> {
+    system_palette_cell().read().ok()?.clone()
+}
+
+/// Reads the desktop's palette again; true when it changed (a new wallpaper).
+/// A file caught half written is left for the next look.
+pub fn reload_system_palette() -> bool {
+    let Some(read) = read_system_palette() else { return false };
+    let Ok(mut held) = system_palette_cell().write() else { return false };
+    if held.as_deref() == Some(&read) {
+        return false;
+    }
+    *held = Some(Arc::new(read));
+    true
 }
 
 fn parse_system_palette(bytes: &[u8]) -> Option<SystemPalette> {
@@ -651,15 +670,27 @@ fn palette_role(palette: &SystemPalette, scheme: &str, role: &str) -> Option<Rgb
     colors.iter().find(|(key, _)| key == name).map(|(_, color)| *color)
 }
 
+/// `role` in `scheme` from the desktop's palette: its own colour when the
+/// modes match, else one made from its accent, so a light Reze on a dark
+/// desktop (or the reverse) still follows the wallpaper.
+fn follow_role(palette: &SystemPalette, scheme: &str, role: &str) -> Option<Rgb> {
+    let (mode, colors) = palette;
+    if (mode == "light") == (scheme == "light") {
+        return palette_role(palette, scheme, role);
+    }
+    let seed = colors.iter().find(|(key, _)| key == "primary").map(|(_, color)| *color)?;
+    seed::role(seed, scheme != "light", role).and_then(|color| hex(&color))
+}
+
 /// The desktop's colour for `role` in `scheme`, when it has one.
 pub fn system_role(scheme: &str, role: &str) -> Option<Rgb> {
-    palette_role(system_palette()?, scheme, role)
+    follow_role(&system_palette()?, scheme, role)
 }
 
 /// Whether Caelestia's palette is dark, when there is one: GTK's
 /// `system_dark` asks it before the desktop's colour-scheme preference.
 pub fn caelestia_dark() -> Option<bool> {
-    system_palette().map(|(mode, _)| mode != "light")
+    system_palette().map(|palette| palette.0 != "light")
 }
 
 /// The fill behind code blocks (GTK's `code_background`): light paper uses
@@ -778,6 +809,15 @@ mod tests {
         assert_eq!(palette_role(&palette, "dark", "heading"), None);
         assert!(parse_system_palette(br#"{"colours":{}}"#).is_none());
         assert!(parse_system_palette(br#"{"mode":"light","colors":{"primary":"c42424"}}"#).is_some());
+    }
+
+    #[test]
+    fn the_accent_follows_a_palette_of_the_other_mode() {
+        let palette = parse_system_palette(br#"{"mode":"dark","colours":{"primary":"80d5cf"}}"#).unwrap();
+        assert_eq!(follow_role(&palette, "dark", "primary"), Some(0x80d5cf));
+        let light = follow_role(&palette, "light", "primary").unwrap();
+        assert_eq!(Some(light), seed::role(0x80d5cf, false, "primary").and_then(|color| hex(&color)));
+        assert_ne!(light, 0x80d5cf);
     }
 
     #[test]
