@@ -15,7 +15,7 @@
    "name": "Linux",
    "date": "2026-12-27",
    "run": "Median of 5 runs",
-   "reze": "1.0.1 + next update’s memory fix",
+   "reze": "1.0.1 + the memory fix now in 1.0.2",
    "commit": "659766e0",
    "obsidian": "1.16.2",
    "machine": "Intel Core i3-1315U laptop, 16 GB, Arch Linux, 1920×1080",

@@ -47,7 +47,7 @@ offline.
 The same 241 KB maths note, open in both apps in reading view:
 
 <!-- bench:readme -->
-| Large note (241 KB), Linux | Reze 1.0.1 + next update’s memory fix | Obsidian 1.16.2 | Reze |
+| Large note (241 KB), Linux | Reze 1.0.1 + the memory fix now in 1.0.2 | Obsidian 1.16.2 | Reze |
 |---|---:|---:|---:|
 | Memory | 104 MB (+98 MB) | 421 MB (+136 MB) | 75% less |
 | Note fully drawn | 0.27 s | 3.55 s | 92% sooner |
@@ -132,7 +132,7 @@ The installer adds the signed package repository for your distribution, or
 installs an AppImage in `~/.local` elsewhere. Uninstall with
 `curl -fsSL https://yashmahawa.github.io/reze/install.sh | sh -s -- --uninstall`.
 
-The native Linux app ([1.0.1](https://github.com/YashMahawa/reze/releases/tag/v1.0.1), x86-64)
+The native Linux app ([1.0.2](https://github.com/YashMahawa/reze/releases/tag/v1.0.2), x86-64)
 needs glibc 2.31 and a Vulkan or GL driver: Ubuntu 22.04, Debian 11, Fedora,
 AlmaLinux 9, Arch, or newer.
 
@@ -186,9 +186,9 @@ AppImage and tarball, is in [packaging/linux](packaging/linux/README.md).
 ### Android
 
 Download
-[`Reze-1.0.1-arm64-release.apk`](https://github.com/YashMahawa/reze/releases/tag/v1.0.1)
+[`Reze-1.0.2-arm64-release.apk`](https://github.com/YashMahawa/reze/releases/tag/v1.0.2)
 for most phones (Android 8 or newer, ARM64), or
-`Reze-1.0.1-armeabi-v7a-release.apk` from the same release for older
+`Reze-1.0.2-armeabi-v7a-release.apk` from the same release for older
 32-bit ARM phones.
 
 <img src="docs/assets/readme/android-reading.webp" width="240" alt="Reze on Android: Read mode in the Reze red palette, with a callout, a display equation and a chart"> <img src="docs/assets/readme/android-reading-dark.webp" width="240" alt="Reze on Android: Read mode in dark Reze red, with a callout, a display equation and a chart">
@@ -196,7 +196,7 @@ for most phones (Android 8 or newer, ARM64), or
 ### Windows
 
 Download
-[`Reze-1.0.1-windows-x64.zip`](https://github.com/YashMahawa/reze/releases/tag/v1.0.1),
+[`Reze-1.0.2-windows-x64.zip`](https://github.com/YashMahawa/reze/releases/tag/v1.0.2),
 unzip it anywhere and run `Reze.exe`, or use the installer
 `Reze-<version>-windows-x64-setup.exe` from the same release. Windows 10 or 11, x64. The app is
 the same native GPUI app as on Linux and macOS
@@ -205,7 +205,7 @@ and is not code-signed yet, so SmartScreen may ask you to confirm.
 ### macOS
 
 Download
-[`Reze-1.0.1-macos-universal.dmg`](https://github.com/YashMahawa/reze/releases/tag/v1.0.1),
+[`Reze-1.0.2-macos-universal.dmg`](https://github.com/YashMahawa/reze/releases/tag/v1.0.2),
 one native app (GPUI, on the same Rust engine) for Apple silicon and Intel,
 macOS 11 or newer. Apple has not notarized Reze yet, so the first opening takes a
 few extra clicks:
@@ -229,10 +229,10 @@ see [updates](docs/UPDATES.md).
 
 | Platform | Interface | Version |
 |---|---|---|
-| Linux x86-64 | GPUI + Rust, Material 3 Expressive | 1.0.1 |
-| Android 8+ ARM64 | Kotlin + Jetpack Compose | 1.0.1 |
-| Windows 10/11 x64 | GPUI + Rust, Material 3 Expressive | 1.0.1 |
-| macOS 11+ (Apple silicon, Intel) | GPUI + Rust | 1.0.1 |
+| Linux x86-64 | GPUI + Rust, Material 3 Expressive | 1.0.2 |
+| Android 8+ ARM64 | Kotlin + Jetpack Compose | 1.0.2 |
+| Windows 10/11 x64 | GPUI + Rust, Material 3 Expressive | 1.0.2 |
+| macOS 11+ (Apple silicon, Intel) | GPUI + Rust | 1.0.2 |
 
 The interface is available in 20 languages.
 
