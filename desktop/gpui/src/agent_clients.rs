@@ -293,6 +293,17 @@ fn install_skill(client: Client, parent: &Path) -> anyhow::Result<Option<PathBuf
     Ok(Some(destination))
 }
 
+/// Whether `client` has the skill; Claude Desktop takes none from a folder.
+pub fn skill_added(client: Client) -> bool {
+    client == Client::ClaudeDesktop || skill_folder(&client_home(client).join("skills")).join("SKILL.md").is_file()
+}
+
+/// Add only the skill, for an app already connected.
+pub fn add_skill(client: Client) -> Result<(), String> {
+    let parent = config_path(client).parent().map(Path::to_path_buf).unwrap_or_default();
+    install_skill(client, &parent).map(drop).map_err(|error| error.to_string())
+}
+
 const PREFERENCES: &str = "references/local-preferences.md";
 
 /// Put the bundled skill at `destination`, whole or not at all, keeping the

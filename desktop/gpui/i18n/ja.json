@@ -3,7 +3,6 @@
  "On this computer": "このコンピューター",
  "Somewhere else": "それ以外",
  "claude.ai, ChatGPT or your phone": "claude.ai、ChatGPT、スマートフォン",
- "Press Add next to your app, then restart it.": "アプリの横の「追加」を押し、アプリを再起動してください。",
  "Let AI read and edit your open notes": "開いているノートの閲覧と編集をAIに許可",
  "Get a link, then paste it into your AI.": "リンクを取得し、AIに貼り付けてください。",
  "Paste it in your AI’s settings as a custom connector.": "AIの設定でカスタムコネクタとして貼り付けてください。",
@@ -871,5 +870,8 @@
  "Copy source": "ソースをコピー",
  "Copied the source.": "ソースをコピーしました。",
   "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Claude、Codex、Cursor、ChatGPT を接続します。非公開リンクをリモートサーバーの欄に貼り付けてください。",
-  "Let your AI client read and edit open tabs on this computer or across your devices.": "AI クライアントが、このパソコンや各デバイスで開いているタブを読み取り、編集できるようにします。"
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "AI クライアントが、このパソコンや各デバイスで開いているタブを読み取り、編集できるようにします。",
+ "Add skill": "スキルを追加",
+ "Add connects your app and installs the Reze skill. Then restart the app.": "「追加」でアプリを接続し、Reze スキルをインストールします。その後アプリを再起動してください。",
+ "For claude.ai, upload the skill in its settings.": "claude.ai では、設定からスキルをアップロードします。"
 }

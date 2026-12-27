@@ -3,7 +3,6 @@
  "On this computer": "Op deze computer",
  "Somewhere else": "Ergens anders",
  "claude.ai, ChatGPT or your phone": "claude.ai, ChatGPT of je telefoon",
- "Press Add next to your app, then restart it.": "Druk op Toevoegen naast je app en start die daarna opnieuw.",
  "Let AI read and edit your open notes": "AI je open notities laten lezen en bewerken",
  "Get a link, then paste it into your AI.": "Maak een link en plak die in je AI.",
  "Paste it in your AI’s settings as a custom connector.": "Plak hem in de instellingen van je AI als aangepaste connector.",
@@ -871,5 +870,8 @@
  "Copy source": "Bron kopiëren",
  "Copied the source.": "Bron gekopieerd.",
   "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Verbind Claude, Codex, Cursor of ChatGPT. Plak de privélink in het veld voor de externe server.",
-  "Let your AI client read and edit open tabs on this computer or across your devices.": "Laat je AI-client geopende tabbladen op deze computer of op al je apparaten lezen en bewerken."
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "Laat je AI-client geopende tabbladen op deze computer of op al je apparaten lezen en bewerken.",
+ "Add skill": "Skill toevoegen",
+ "Add connects your app and installs the Reze skill. Then restart the app.": "Toevoegen koppelt je app en installeert de Reze-skill. Start de app daarna opnieuw.",
+ "For claude.ai, upload the skill in its settings.": "Voor claude.ai upload je de skill in de instellingen."
 }

@@ -3,7 +3,6 @@
  "On this computer": "Bu bilgisayarda",
  "Somewhere else": "Başka bir yerde",
  "claude.ai, ChatGPT or your phone": "claude.ai, ChatGPT veya telefonun",
- "Press Add next to your app, then restart it.": "Uygulamanın yanındaki Ekle’ye bas, sonra uygulamayı yeniden başlat.",
  "Let AI read and edit your open notes": "Yapay zekâ açık notlarını okuyup düzenleyebilsin",
  "Get a link, then paste it into your AI.": "Bir bağlantı al, sonra yapay zekâna yapıştır.",
  "Paste it in your AI’s settings as a custom connector.": "Yapay zekânın ayarlarına özel bağlayıcı olarak yapıştır.",
@@ -871,5 +870,8 @@
  "Copy source": "Kaynağı kopyala",
  "Copied the source.": "Kaynak kopyalandı.",
   "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Claude, Codex, Cursor veya ChatGPT’yi bağlayın. Özel bağlantıyı uzak sunucu alanına yapıştırın.",
-  "Let your AI client read and edit open tabs on this computer or across your devices.": "Yapay zekâ istemcinizin bu bilgisayarda veya cihazlarınızda açık sekmeleri okuyup düzenlemesine izin verin."
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "Yapay zekâ istemcinizin bu bilgisayarda veya cihazlarınızda açık sekmeleri okuyup düzenlemesine izin verin.",
+ "Add skill": "Beceri ekle",
+ "Add connects your app and installs the Reze skill. Then restart the app.": "Ekle, uygulamanızı bağlar ve Reze becerisini kurar. Ardından uygulamayı yeniden başlatın.",
+ "For claude.ai, upload the skill in its settings.": "claude.ai için beceriyi ayarlarından yükleyin."
 }

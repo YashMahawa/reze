@@ -3,7 +3,6 @@
  "On this computer": "На цьому комп’ютері",
  "Somewhere else": "В іншому місці",
  "claude.ai, ChatGPT or your phone": "claude.ai, ChatGPT або ваш телефон",
- "Press Add next to your app, then restart it.": "Натисніть «Додати» біля застосунку, а потім перезапустіть його.",
  "Let AI read and edit your open notes": "Дозволити ШІ читати й редагувати відкриті нотатки",
  "Get a link, then paste it into your AI.": "Отримайте посилання та вставте його у свій ШІ.",
  "Paste it in your AI’s settings as a custom connector.": "Вставте його в налаштуваннях ШІ як власний конектор.",
@@ -871,5 +870,8 @@
  "Copy source": "Копіювати джерело",
  "Copied the source.": "Джерело скопійовано.",
   "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Підключіть Claude, Codex, Cursor або ChatGPT. Вставте приватне посилання в поле віддаленого сервера.",
-  "Let your AI client read and edit open tabs on this computer or across your devices.": "Дозвольте ШІ-клієнту читати й редагувати відкриті вкладки на цьому комп’ютері та на інших ваших пристроях."
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "Дозвольте ШІ-клієнту читати й редагувати відкриті вкладки на цьому комп’ютері та на інших ваших пристроях.",
+ "Add skill": "Додати навичку",
+ "Add connects your app and installs the Reze skill. Then restart the app.": "«Додати» під’єднує застосунок і встановлює навичку Reze. Потім перезапустіть застосунок.",
+ "For claude.ai, upload the skill in its settings.": "Для claude.ai завантажте навичку в його налаштуваннях."
 }

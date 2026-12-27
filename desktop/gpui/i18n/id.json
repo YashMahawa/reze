@@ -3,7 +3,6 @@
  "On this computer": "Di komputer ini",
  "Somewhere else": "Di tempat lain",
  "claude.ai, ChatGPT or your phone": "claude.ai, ChatGPT, atau ponsel Anda",
- "Press Add next to your app, then restart it.": "Tekan Tambah di samping aplikasi Anda, lalu mulai ulang aplikasi itu.",
  "Let AI read and edit your open notes": "Izinkan AI membaca dan mengedit catatan yang terbuka",
  "Get a link, then paste it into your AI.": "Dapatkan tautan, lalu tempelkan ke AI Anda.",
  "Paste it in your AI’s settings as a custom connector.": "Tempelkan di pengaturan AI Anda sebagai konektor khusus.",
@@ -871,5 +870,8 @@
  "Copy source": "Salin sumber",
  "Copied the source.": "Sumber disalin.",
   "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Hubungkan Claude, Codex, Cursor, atau ChatGPT. Tempel tautan pribadi di kolom server jarak jauh.",
-  "Let your AI client read and edit open tabs on this computer or across your devices.": "Izinkan klien AI Anda membaca dan mengedit tab yang terbuka di komputer ini atau di semua perangkat Anda."
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "Izinkan klien AI Anda membaca dan mengedit tab yang terbuka di komputer ini atau di semua perangkat Anda.",
+ "Add skill": "Tambahkan skill",
+ "Add connects your app and installs the Reze skill. Then restart the app.": "Tambah menghubungkan aplikasi dan memasang skill Reze. Lalu mulai ulang aplikasinya.",
+ "For claude.ai, upload the skill in its settings.": "Untuk claude.ai, unggah skill di pengaturannya."
 }

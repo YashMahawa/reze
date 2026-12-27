@@ -3,7 +3,6 @@
  "On this computer": "Neste computador",
  "Somewhere else": "Em outro lugar",
  "claude.ai, ChatGPT or your phone": "claude.ai, ChatGPT ou seu celular",
- "Press Add next to your app, then restart it.": "Pressione Adicionar ao lado do seu app e depois reinicie-o.",
  "Let AI read and edit your open notes": "Permitir que a IA leia e edite suas notas abertas",
  "Get a link, then paste it into your AI.": "Obtenha um link e cole-o na sua IA.",
  "Paste it in your AI’s settings as a custom connector.": "Cole-o nas configurações da sua IA como conector personalizado.",
@@ -871,5 +870,8 @@
  "Copy source": "Copiar código-fonte",
  "Copied the source.": "Código-fonte copiado.",
   "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Conecte o Claude, Codex, Cursor ou ChatGPT. Cole o link privado no campo de servidor remoto.",
-  "Let your AI client read and edit open tabs on this computer or across your devices.": "Permita que seu cliente de IA leia e edite as abas abertas neste computador ou nos seus dispositivos."
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "Permita que seu cliente de IA leia e edite as abas abertas neste computador ou nos seus dispositivos.",
+ "Add skill": "Adicionar skill",
+ "Add connects your app and installs the Reze skill. Then restart the app.": "Adicionar conecta seu app e instala a skill do Reze. Depois reinicie o app.",
+ "For claude.ai, upload the skill in its settings.": "No claude.ai, envie a skill nas configurações."
 }

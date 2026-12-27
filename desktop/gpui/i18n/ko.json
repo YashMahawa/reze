@@ -3,7 +3,6 @@
  "On this computer": "이 컴퓨터",
  "Somewhere else": "다른 곳",
  "claude.ai, ChatGPT or your phone": "claude.ai, ChatGPT 또는 휴대전화",
- "Press Add next to your app, then restart it.": "앱 옆의 추가를 누른 다음 앱을 다시 시작하세요.",
  "Let AI read and edit your open notes": "AI가 열린 노트를 읽고 편집하도록 허용",
  "Get a link, then paste it into your AI.": "링크를 받아 AI에 붙여 넣으세요.",
  "Paste it in your AI’s settings as a custom connector.": "AI 설정에서 사용자 지정 커넥터로 붙여 넣으세요.",
@@ -871,5 +870,8 @@
  "Copy source": "소스 복사",
  "Copied the source.": "소스를 복사했습니다.",
   "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Claude, Codex, Cursor 또는 ChatGPT를 연결하세요. 비공개 링크를 원격 서버 입력란에 붙여 넣으세요.",
-  "Let your AI client read and edit open tabs on this computer or across your devices.": "AI 클라이언트가 이 컴퓨터나 여러 기기에서 열려 있는 탭을 읽고 편집할 수 있게 합니다."
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "AI 클라이언트가 이 컴퓨터나 여러 기기에서 열려 있는 탭을 읽고 편집할 수 있게 합니다.",
+ "Add skill": "스킬 추가",
+ "Add connects your app and installs the Reze skill. Then restart the app.": "‘추가’를 누르면 앱이 연결되고 Reze 스킬이 설치됩니다. 그런 다음 앱을 다시 시작하세요.",
+ "For claude.ai, upload the skill in its settings.": "claude.ai에서는 설정에서 스킬을 업로드하세요."
 }

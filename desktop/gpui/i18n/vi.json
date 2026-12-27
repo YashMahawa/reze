@@ -3,7 +3,6 @@
  "On this computer": "Trên máy tính này",
  "Somewhere else": "Ở nơi khác",
  "claude.ai, ChatGPT or your phone": "claude.ai, ChatGPT hoặc điện thoại của bạn",
- "Press Add next to your app, then restart it.": "Nhấn Thêm bên cạnh ứng dụng của bạn, rồi khởi động lại ứng dụng đó.",
  "Let AI read and edit your open notes": "Cho phép AI đọc và sửa các ghi chú đang mở",
  "Get a link, then paste it into your AI.": "Lấy liên kết rồi dán vào AI của bạn.",
  "Paste it in your AI’s settings as a custom connector.": "Dán vào phần cài đặt của AI dưới dạng trình kết nối tùy chỉnh.",
@@ -871,5 +870,8 @@
  "Copy source": "Sao chép mã nguồn",
  "Copied the source.": "Đã sao chép mã nguồn.",
   "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "Kết nối Claude, Codex, Cursor hoặc ChatGPT. Dán liên kết riêng tư vào ô máy chủ từ xa.",
-  "Let your AI client read and edit open tabs on this computer or across your devices.": "Cho phép ứng dụng AI của bạn đọc và chỉnh sửa các thẻ đang mở trên máy tính này hoặc trên các thiết bị của bạn."
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "Cho phép ứng dụng AI của bạn đọc và chỉnh sửa các thẻ đang mở trên máy tính này hoặc trên các thiết bị của bạn.",
+ "Add skill": "Thêm kỹ năng",
+ "Add connects your app and installs the Reze skill. Then restart the app.": "Nút Thêm kết nối ứng dụng và cài kỹ năng Reze. Sau đó khởi động lại ứng dụng.",
+ "For claude.ai, upload the skill in its settings.": "Với claude.ai, hãy tải kỹ năng lên trong phần cài đặt."
 }

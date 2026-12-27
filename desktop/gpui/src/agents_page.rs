@@ -41,6 +41,7 @@ pub struct AgentsPage {
     tab: TabKind,
     tabs_group: crate::connected::State,
     launcher: Option<String>,
+    skilled: HashSet<&'static str>,
     added: HashSet<&'static str>,
     adding: HashSet<&'static str>,
     copied: Option<(SharedString, Instant)>,
@@ -131,6 +132,7 @@ impl AgentsPage {
             tab: if cloud_mcp::status() != Status::Off || relay_link().is_some_and(|(_, sharing)| sharing) { TabKind::Cloud } else { TabKind::Local },
             tabs_group: Default::default(),
             launcher: crate::agent_clients::launcher_found(),
+            skilled: HashSet::new(),
             added: HashSet::new(),
             adding: HashSet::new(),
             copied: None,
@@ -154,11 +156,13 @@ impl AgentsPage {
 
     fn probe(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let added: Vec<_> = cx.background_executor().spawn(async move {
-                CLIENTS.into_iter().filter(|&client| crate::agent_clients::installed(client)).map(|client| client.key()).collect()
+            let (added, skilled): (Vec<_>, Vec<_>) = cx.background_executor().spawn(async move {
+                let keys = |has: fn(Client) -> bool| CLIENTS.into_iter().filter(|&client| has(client)).map(|client| client.key()).collect();
+                (keys(crate::agent_clients::installed), keys(crate::agent_clients::skill_added))
             }).await;
             let _ = this.update(cx, |page, cx| {
                 page.added.extend(added);
+                page.skilled.extend(skilled);
                 cx.notify();
             });
         }).detach();
@@ -187,6 +191,7 @@ impl AgentsPage {
                 match outcome {
                     Ok(message) => {
                         page.added.insert(client.key());
+                        page.skilled.insert(client.key());
                         page.message = Some((Place::Main, message.into()));
                         // Adding an app is asking for it to reach the notes.
                         if !reze_services::agent_bridge::is_running() {
@@ -202,7 +207,18 @@ impl AgentsPage {
         cx.notify();
     }
 
-    fn export_skill(&mut self, cx: &mut Context<Self>) {
+    fn add_skill(&mut self, client: Client, cx: &mut Context<Self>) {
+        match crate::agent_clients::add_skill(client) {
+            Ok(()) => {
+                self.skilled.insert(client.key());
+                self.message = None;
+            }
+            Err(error) => self.message = Some((Place::Main, error.into())),
+        }
+        cx.notify();
+    }
+
+    fn export_skill(&mut self, place: Place, cx: &mut Context<Self>) {
         let folder = crate::settings::downloads_dir().filter(|dir| dir.is_dir()).or_else(crate::settings::home_dir).unwrap_or_else(|| ".".into());
         let chosen = cx.prompt_for_new_path(&folder, Some("reze-skill.zip"));
         cx.spawn(async move |this, cx| {
@@ -221,7 +237,7 @@ impl AgentsPage {
             }
             let result = crate::agent_clients::export_skill(&path);
             let _ = this.update(cx, |page, cx| {
-                page.message = Some((Place::Advanced, match result {
+                page.message = Some((place, match result {
                     Ok(()) => trf("Exported the skill to {file}", &[("file", &short(&path.display().to_string()))]).into(),
                     Err(error) => error.into(),
                 }));
@@ -414,7 +430,7 @@ impl AgentsPage {
             .relative()
             .gap(px(crate::connected::GAP))
             .child(crate::connected::ground(&self.tabs_group, vec![0, 1], chosen, p.secondary_container, p.primary));
-        for (index, (kind, label, apps)) in [(TabKind::Local, tr("On this computer"), "Claude Code, Codex, Cursor…"), (TabKind::Cloud, tr("Somewhere else"), tr("claude.ai, ChatGPT or your phone"))].into_iter().enumerate() {
+        for (index, (kind, label)) in [(TabKind::Local, tr("On this computer")), (TabKind::Cloud, tr("Somewhere else"))].into_iter().enumerate() {
             let on = kind == self.tab;
             choices = choices.child(
                 div()
@@ -423,11 +439,10 @@ impl AgentsPage {
                     .aria_selected(on)
                     .flex_1()
                     .min_w(px(0.0))
-                    .min_h(px(76.0))
-                    .px(px(20.0))
-                    .py(px(12.0))
+                    .min_h(px(42.0))
+                    .px(px(16.0))
+                    .py(px(8.0))
                     .flex()
-                    .flex_col()
                     .items_center()
                     .justify_center()
                     .text_center()
@@ -438,7 +453,6 @@ impl AgentsPage {
                     .when(!on, |d| d.hover(|s| s.bg(Palette::alpha(p.text, 0.07))))
                     .child(crate::connected::place(&self.tabs_group, index))
                     .child(div().font_weight(FontWeight(700.0)).child(label))
-                    .child(div().text_size(crate::theme::ui(crate::theme::LABEL)).child(apps))
                     .key_focus(p.primary)
                     .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| {
                         page.tab = kind;
@@ -446,7 +460,8 @@ impl AgentsPage {
                     })),
             );
         }
-        choices
+        let apps = if chosen == 0 { SharedString::from("Claude Code, Codex, Cursor…") } else { tr("claude.ai, ChatGPT or your phone").into() };
+        div().flex().flex_col().gap(px(6.0)).child(choices).child(div().text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(apps))
     }
 
     /// A row that opens the part of the page behind it.
@@ -456,7 +471,8 @@ impl AgentsPage {
             .id(id)
             .named(gpui::Role::Button, title)
             .aria_expanded(open)
-            .p(px(18.0))
+            .px(px(18.0))
+            .py(px(12.0))
             .rounded(px(18.0))
             .bg(p.surface_mid())
             .cursor_pointer()
@@ -474,14 +490,18 @@ impl AgentsPage {
     fn local(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let running = reze_services::agent_bridge::is_running();
         let have = self.launcher.is_some();
-        let mut apps = self.card().child(div().child(tr("Press Add next to your app, then restart it.")));
+        let mut apps = self.card().child(div().child(tr("Add connects your app and installs the Reze skill. Then restart the app.")));
         for client in CLIENTS {
             let added = self.added.contains(client.key());
             let busy = self.adding.contains(client.key());
             apps = apps.child(
                 self.row()
                     .child(div().flex_1().min_w(px(0.0)).font_weight(FontWeight(600.0)).child(client.name()))
-                    .child(self.pill(SharedString::from(format!("add-{}", client.key())), tr(if added { "Added" } else { "Add" }), have && !added && !busy, false, move |page, _, cx| page.add(client, cx), cx)),
+                    .child(if added && !self.skilled.contains(client.key()) {
+                        self.pill(SharedString::from(format!("skill-{}", client.key())), tr("Add skill"), true, true, move |page, _, cx| page.add_skill(client, cx), cx)
+                    } else {
+                        self.pill(SharedString::from(format!("add-{}", client.key())), tr(if added { "Added" } else { "Add" }), have && !added && !busy, false, move |page, _, cx| page.add(client, cx), cx)
+                    }),
             );
         }
         let access = self.card().child(
@@ -504,6 +524,12 @@ impl AgentsPage {
         if paired.is_none() || self.status != Status::Off {
             page = page.child(self.tunnel_card(cx));
         }
+        let skill = self.card().child(
+            self.row()
+                .child(div().flex_1().min_w(px(0.0)).child(tr("For claude.ai, upload the skill in its settings.")))
+                .child(self.pill("cloud-skill", tr("Export skill .zip…"), true, false, |page, _, cx| page.export_skill(Place::Main, cx), cx)),
+        );
+        page = page.child(skill);
         page.children(self.said(Place::Main))
     }
 
@@ -606,7 +632,7 @@ impl AgentsPage {
         let skill = self.card().child(
             self.row()
                 .child(self.text_block(tr("Reze skill"), tr("Teaches agents to write Reze notes, diagrams and slides, with its example images. Upload the .zip in Claude (Settings › Capabilities › Skills) or unzip it into ~/.codex/skills.")))
-                .child(self.pill("export-skill", tr("Export skill .zip…"), true, true, |page, _, cx| page.export_skill(cx), cx)),
+                .child(self.pill("export-skill", tr("Export skill .zip…"), true, true, |page, _, cx| page.export_skill(Place::Advanced, cx), cx)),
         );
         div()
             .flex()

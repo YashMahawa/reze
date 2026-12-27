@@ -3,7 +3,6 @@
  "On this computer": "在这台电脑上",
  "Somewhere else": "在其他地方",
  "claude.ai, ChatGPT or your phone": "claude.ai、ChatGPT 或你的手机",
- "Press Add next to your app, then restart it.": "点击应用旁边的“添加”，然后重启该应用。",
  "Let AI read and edit your open notes": "允许 AI 读取和编辑你打开的笔记",
  "Get a link, then paste it into your AI.": "获取链接，然后粘贴到你的 AI 中。",
  "Paste it in your AI’s settings as a custom connector.": "在 AI 的设置中将它粘贴为自定义连接器。",
@@ -871,5 +870,8 @@
  "Copy source": "复制源代码",
  "Copied the source.": "已复制源代码。",
   "Connect Claude, Codex, Cursor or ChatGPT. Paste the private link into the remote server field.": "连接 Claude、Codex、Cursor 或 ChatGPT。将私密链接粘贴到远程服务器字段中。",
-  "Let your AI client read and edit open tabs on this computer or across your devices.": "让你的 AI 客户端读取并编辑本机或各台设备上打开的标签页。"
+  "Let your AI client read and edit open tabs on this computer or across your devices.": "让你的 AI 客户端读取并编辑本机或各台设备上打开的标签页。",
+ "Add skill": "添加技能",
+ "Add connects your app and installs the Reze skill. Then restart the app.": "“添加”会连接你的应用并安装 Reze 技能。然后重启该应用。",
+ "For claude.ai, upload the skill in its settings.": "在 claude.ai 中，请在设置里上传该技能。"
 }
