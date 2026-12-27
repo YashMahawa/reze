@@ -296,9 +296,11 @@ next to your app, which also lets it reach your notes, then restart it (it runs
 `reze --live-mcp`). **Somewhere else**: press **Get a link** and paste it into
 claude.ai or ChatGPT. The link is your paired relay's, or a free Cloudflare
 tunnel's; keep it private, since anyone who has it can read and edit your notes.
-**Your devices** pairs phones and computers and takes your own server. **Advanced**
-has the skill .zip, which teaches an agent Reze's note format, configurations to
-copy, guides, and the tunnel and token. From a terminal, `reze agent mcp`
+**Your devices** pairs phones and computers with your own relay, a free
+Cloudflare Worker: run `node agent-relay/worker/setup.mjs` and open the setup
+file it makes. The skill .zip, which teaches an agent Reze's note format, can be
+exported from the same page; **Advanced** holds the tunnel, token and manual
+setup. From a terminal, `reze agent mcp`
 serves the open notes, `reze agent mcp --quick-tunnel` publishes them,
 `reze agent --root DIR …` reads, edits and exports notes on disk, and
 `reze engine` reads, packs and exports them without the app. See
