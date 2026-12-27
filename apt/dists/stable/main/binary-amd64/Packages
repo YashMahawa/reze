@@ -1,28 +1,4 @@
 Package: reze
-Provides: super-md (= 0.9.0~beta.1)
-Replaces: super-md (<< 0.9.0~beta.1)
-Breaks: super-md (<< 0.9.0~beta.1)
-Version: 0.9.0~beta.1
-Architecture: amd64
-Maintainer: Yash Mahawar <yashmahawar4338@gmail.com>
-Installed-Size: 98520
-Depends: libc6 (>= 2.31), libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libfontconfig1, libvulkan1, libenchant-2-2
-Recommends: mesa-vulkan-drivers, curl
-Suggests: cloudflared
-Section: editors
-Priority: optional
-Homepage: https://github.com/YashMahawa/reze
-Description: Reze — beautiful, fast native Markdown notes (formerly Super MD)
- Reze writes, reads and typesets Markdown and portable .reze study notes
- with maths, diagrams and slides. It includes an MCP server and skill so
- AI agents (Claude, Codex, Gemini, Cursor…) can work with the notes you
- have open.
-Filename: pool/main/r/reze/reze_0.9.0-beta.1_amd64.deb
-Size: 33024592
-MD5sum: c23a10f46977904cd553a4005bf593e0
-SHA256: d7483991f50038a256eeeb4d459983976a041260312978e71c93fd7fe42d913d
-
-Package: reze
 Provides: super-md (= 1.0.0)
 Replaces: super-md (<< 1.0.0)
 Breaks: super-md (<< 1.0.0)
@@ -66,3 +42,24 @@ Filename: pool/main/r/reze/reze_1.0.1_amd64.deb
 Size: 33275496
 MD5sum: 612510ecf7c95a05030b3a973bb190e7
 SHA256: 98efea93971da6d0bcbc74d6abd31d40fb2bbbd0ff79a9550ed7da3302c92d8b
+
+Package: reze
+Version: 1.0.2
+Architecture: amd64
+Maintainer: Yash Mahawar <yashmahawar4338@gmail.com>
+Installed-Size: 100068
+Depends: libc6 (>= 2.31), libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libfontconfig1, libvulkan1, libenchant-2-2
+Recommends: mesa-vulkan-drivers, curl
+Suggests: cloudflared
+Section: editors
+Priority: optional
+Homepage: https://github.com/YashMahawa/reze
+Description: Reze — beautiful, fast native Markdown notes
+ Reze writes, reads and typesets Markdown and portable .reze study notes
+ with maths, diagrams and slides. It includes an MCP server and skill so
+ AI agents (Claude, Codex, Gemini, Cursor…) can work with the notes you
+ have open.
+Filename: pool/main/r/reze/reze_1.0.2_amd64.deb
+Size: 33436816
+MD5sum: 3939da209e35ac08b42c69a6a5dd3338
+SHA256: 0b1c6bec583e6e21b3f8a4815558716b71501b690dedd6364df5db4db7203c15
