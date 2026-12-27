@@ -296,6 +296,24 @@ impl Workspace {
         self.open_in(path, place, window, cx);
     }
 
+    /// The workspace folder itself, whichever subfolder the list is showing.
+    pub(crate) fn workspace_root(&self) -> Option<PathBuf> {
+        self.root.clone()
+    }
+
+    /// An agent opening a note of the workspace: the list may show its
+    /// subfolder, but the workspace (and so what agents reach) stays.
+    pub(crate) fn open_for_agent(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(place) = location_for(self.root.as_deref(), path) else { return };
+        self.keep_location();
+        self.open_path(path, window, cx);
+        if let Some(id) = self.current().map(Entity::entity_id) {
+            self.places.insert(id, place);
+            self.located = None;
+            self.follow_location(cx);
+        }
+    }
+
     /// Open from the folder list: the list stays as it is.
     pub(super) fn open_listed(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let place = self.root.clone().zip(self.folder.clone());

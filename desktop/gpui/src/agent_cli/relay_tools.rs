@@ -20,7 +20,7 @@ fn refused() -> Error {
 }
 
 fn folder() -> Option<PathBuf> {
-    relay_window(|ws, _, _| ws.folder_path())
+    relay_window(|ws, _, _| ws.workspace_root())
 }
 
 fn valid(name: &str) -> bool {
@@ -137,11 +137,11 @@ pub fn workspace(v: &Value) -> Result<Value> {
         return Err(refused());
     }
     let (tab, revision) = relay_window(move |ws, window, cx| {
-        if ws.folder_path() != Some(root) || store.resolve_note(path.to_str()?, true).ok()? != path
+        if ws.workspace_root() != Some(root) || store.resolve_note(path.to_str()?, true).ok()? != path
         {
             return None;
         }
-        ws.open_path(&path, window, cx);
+        ws.open_for_agent(&path, window, cx);
         let view = ws.tab_views().get(ws.active_index())?;
         if view.read(cx).path.as_ref()?.canonicalize().ok()? != path.canonicalize().ok()? {
             return None;
