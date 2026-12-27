@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use gpui::{div, prelude::*, px, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window};
-use reze_services::agent_setup::{self, Guide, CLOUD_GUIDE, GUIDE_BUTTON, LOCAL_GUIDE};
+use reze_services::agent_setup::{self, Guide, CLOUD_GUIDE, GUIDE_BUTTON};
 use reze_services::cloud_mcp::{self, Mode, Status};
 
 use crate::agent_clients::{Client, CLIENTS};
@@ -41,6 +41,8 @@ pub struct AgentsPage {
     tab: TabKind,
     tabs_group: crate::connected::State,
     launcher: Option<String>,
+    /// Apps Add could not set up: their row offers the text to paste instead.
+    failed: HashSet<&'static str>,
     skilled: HashSet<&'static str>,
     added: HashSet<&'static str>,
     adding: HashSet<&'static str>,
@@ -129,9 +131,10 @@ impl AgentsPage {
             relay_busy: false, devices: vec![], invitation: None, removing: None,
             palette,
             // A link in use is what the person came back for.
-            tab: if cloud_mcp::status() != Status::Off || relay_link().is_some_and(|(_, sharing)| sharing) { TabKind::Cloud } else { TabKind::Local },
+            tab: if cloud_mcp::status() != Status::Off || (cloud_mcp::mode() == Mode::Named && cloud_mcp::hostname().trim().is_empty()) || relay_link().is_some_and(|(_, sharing)| sharing) { TabKind::Cloud } else { TabKind::Local },
             tabs_group: Default::default(),
             launcher: crate::agent_clients::launcher_found(),
+            failed: HashSet::new(),
             skilled: HashSet::new(),
             added: HashSet::new(),
             adding: HashSet::new(),
@@ -198,7 +201,10 @@ impl AgentsPage {
                             page.switch_live(cx);
                         }
                     }
-                    Err(error) => page.message = Some((Place::Main, error.into())),
+                    Err(error) => {
+                        page.failed.insert(client.key());
+                        page.message = Some((Place::Main, error.into()));
+                    }
                 }
                 cx.notify();
             });
@@ -365,7 +371,7 @@ impl AgentsPage {
     fn guide(&self, guide: &'static Guide, kind: TabKind, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = self.palette.clone();
         let open = self.guide == Some(kind);
-        let button = self.pill(if kind == TabKind::Local { "guide-local" } else { "guide-cloud" }, tr(GUIDE_BUTTON), true, false, move |page, _, cx| {
+        let button = self.pill("guide-cloud", tr(GUIDE_BUTTON), true, false, move |page, _, cx| {
             page.guide = if page.guide == Some(kind) { None } else { Some(kind) };
             cx.notify();
         }, cx);
@@ -378,7 +384,7 @@ impl AgentsPage {
             let mut column = div().flex_1().flex().flex_col().gap(px(6.0)).child(text);
             for (at, command) in commands.into_iter().enumerate() {
                 // GPUI text can't be selected, so each command copies.
-                let id = format!("guide-{}-{index}-{at}", if kind == TabKind::Local { "local" } else { "cloud" });
+                let id = format!("guide-{}-{index}-{at}", "cloud");
                 let text = command.clone();
                 column = column.child(
                     self.row()
@@ -494,9 +500,11 @@ impl AgentsPage {
         for client in CLIENTS {
             let added = self.added.contains(client.key());
             let busy = self.adding.contains(client.key());
+            let manual = (self.failed.contains(client.key()) && !added).then(|| self.copy_pill(&format!("copy-local-{}", client.key()), move || crate::agent_clients::config_text(client), have, cx));
             apps = apps.child(
                 self.row()
                     .child(div().flex_1().min_w(px(0.0)).font_weight(FontWeight(600.0)).child(client.name()))
+                    .children(manual)
                     .child(if added && !self.skilled.contains(client.key()) {
                         self.pill(SharedString::from(format!("skill-{}", client.key())), tr("Add skill"), true, true, move |page, _, cx| page.add_skill(client, cx), cx)
                     } else {
@@ -504,12 +512,23 @@ impl AgentsPage {
                     }),
             );
         }
+        // Any other app takes the common JSON form.
+        apps = apps.child(
+            self.row()
+                .child(div().flex_1().min_w(px(0.0)).font_weight(FontWeight(600.0)).child(tr("Other apps")))
+                .child(self.copy_pill("copy-local-other", || crate::agent_clients::config_text(Client::Cursor), have, cx)),
+        );
+        let skill = self.card().child(
+            self.row()
+                .child(div().flex_1().min_w(px(0.0)).font_weight(FontWeight(600.0)).child(tr("Reze skill")))
+                .child(self.pill("export-skill", tr("Export skill .zip…"), true, false, |page, _, cx| page.export_skill(Place::Main, cx), cx)),
+        );
         let access = self.card().child(
             self.row()
                 .child(div().flex_1().min_w(px(0.0)).font_weight(FontWeight(600.0)).child(tr("Let AI read and edit your open notes")))
                 .child(self.toggle("live-access", running, |page, _, cx| page.switch_live(cx), cx)),
         );
-        div().flex().flex_col().gap(px(12.0)).child(apps).children(self.said(Place::Main)).child(access)
+        div().flex().flex_col().gap(px(12.0)).child(apps).child(skill).child(access).children(self.said(Place::Main))
     }
 
     /// Get a link, then Copy: the paired relay's own link when there is one,
@@ -629,66 +648,19 @@ impl AgentsPage {
     // ---- Advanced ---------------------------------------------------------------
 
     fn advanced_view(&mut self, cx: &mut Context<Self>) -> gpui::Div {
-        let skill = self.card().child(
-            self.row()
-                .child(self.text_block(tr("Reze skill"), tr("Teaches agents to write Reze notes, diagrams and slides, with its example images. Upload the .zip in Claude (Settings › Capabilities › Skills) or unzip it into ~/.codex/skills.")))
-                .child(self.pill("export-skill", tr("Export skill .zip…"), true, true, |page, _, cx| page.export_skill(Place::Advanced, cx), cx)),
-        );
         div()
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .child(skill)
             .children(self.said(Place::Advanced))
-            .child(self.heading("On this computer"))
-            .child(self.manual_local(cx))
-            .child(self.heading("Somewhere else"))
             .child(self.manual_cloud(cx))
             .child(self.tunnel_view(cx))
-    }
-
-    fn manual_local(&mut self, cx: &mut Context<Self>) -> gpui::Div {
-        let p = self.palette.clone();
-        let command = match &self.launcher {
-            Some(path) => format!("{path} --live-mcp\n{}", tr("MCP runtime ready.")),
-            None => tr("Not found.").to_owned(),
-        };
-        let have = self.launcher.is_some();
-        let mut agents = self.card();
-        for client in CLIENTS {
-            agents = agents.child(
-                self.row()
-                    .child(self.text_block(client.name(), crate::agent_clients::config_path_hint(client)))
-                    .child(self.copy_pill(&format!("copy-local-{}", client.key()), move || crate::agent_clients::config_text(client), have, cx)),
-            );
-        }
-        // Monospaced and unjoined: "--live-mcp" must not read as a dash.
-        agents = agents.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .child(div().font_weight(FontWeight(600.0)).child(tr("MCP command")))
-                .child(div().font_family(crate::fonts::MONO).font_features(gpui::FontFeatures::disable_ligatures()).text_size(crate::theme::ui(crate::theme::LABEL)).text_color(p.muted).child(command)),
-        );
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(12.0))
-            .child(self.guide(&LOCAL_GUIDE, TabKind::Local, cx))
-            .child(agents)
-            .child(self.note(trf("MCP clients find this session in {folder}.", &[("folder", &short(&crate::agent_clients::sessions_dir().display().to_string()))])))
     }
 
     fn manual_cloud(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let online = matches!(self.status, Status::Online { .. });
         let mut agents = self.card();
         for client in CLIENTS {
-            let detail = match client {
-                Client::ClaudeDesktop => tr("Claude Desktop and claude.ai: Settings › Connectors › Add custom connector, then paste the connector URL").to_owned(),
-                Client::ClaudeCode => tr("Run the copied command in a terminal").to_owned(),
-                _ => crate::agent_clients::config_path_hint(client),
-            };
             // The connector form needs the token in the link.
             let usable = online && !(client == Client::ClaudeDesktop && !cloud_mcp::token_in_link());
             let mut copy = self.copy_pill(
@@ -704,7 +676,7 @@ impl AgentsPage {
             if client == Client::ClaudeDesktop && !cloud_mcp::token_in_link() {
                 copy = copy.tooltip(|_, cx| cx.new(|_| crate::tooltip::Tooltip(tr("Turn on “Put the access token in the link” for claude.ai and Claude Desktop").into(), 4.0)).into());
             }
-            agents = agents.child(self.row().child(self.text_block(client.name(), detail)).child(copy));
+            agents = agents.child(self.row().child(div().flex_1().min_w(px(0.0)).child(client.name())).child(copy));
         }
         let token = self.card().child(
             self.row()
@@ -779,11 +751,9 @@ impl AgentsPage {
                         .child(peek),
                 );
         }
-        let tool = cloud_mcp::cloudflared().map_or_else(
-            || tr("Not installed yet. Get a link downloads Cloudflare’s official build into Reze’s folder, no sudo needed.").to_owned(),
-            |path| short(&path.display().to_string()),
-        );
-        tunnel = tunnel.child(self.row().child(self.text_block("cloudflared", tool)));
+        if cloud_mcp::cloudflared().is_none() {
+            tunnel = tunnel.child(self.note(tr("Not installed yet. Get a link downloads Cloudflare’s official build into Reze’s folder, no sudo needed.")));
+        }
         let token = if self.token_shown { cloud_mcp::token().unwrap_or_default() } else { "••••••••••••••••".to_owned() };
         let access = self
             .card()
@@ -823,17 +793,21 @@ impl Render for AgentsPage {
             let focus = gpui::Focusable::focus_handle(self.tunnel_token.read(cx), cx);
             self.token_blur = Some(cx.on_blur(&focus, window, |page, _, cx| page.save_tunnel_token(cx)));
         }
-        let body = if self.tab == TabKind::Local { self.local(cx) } else { self.cloud(cx) };
-        let devices = self.disclose("agents-devices", tr("Your devices"), tr("Add or remove devices, or use your own server."), self.devices_open, |page| page.devices_open = !page.devices_open, cx);
-        let advanced = self.disclose("agents-advanced", tr("Advanced"), tr("Access token, manual setup, guides and the skill."), self.advanced, |page| page.advanced = !page.advanced, cx);
-        div()
+        let local = self.tab == TabKind::Local;
+        let body = if local { self.local(cx) } else { self.cloud(cx) };
+        let page = div()
             .flex()
             .flex_col()
             .gap(px(12.0))
             .child(self.heading("Where is your AI?"))
             .child(self.choices(cx))
-            .child(body)
-            .child(devices.mt(px(12.0)))
+            .child(body);
+        if local {
+            return page;
+        }
+        let devices = self.disclose("agents-devices", tr("Your devices"), tr("Add or remove devices, or use your own server."), self.devices_open, |page| page.devices_open = !page.devices_open, cx);
+        let advanced = self.disclose("agents-advanced", tr("Advanced"), tr("Tunnel, access token and manual setup."), self.advanced, |page| page.advanced = !page.advanced, cx);
+        page.child(devices.mt(px(12.0)))
             .when(self.devices_open, |d| d.child(self.personal(cx)).children(self.said(Place::Devices)))
             .child(advanced)
             .when(self.advanced, |d| d.child(self.advanced_view(cx)))

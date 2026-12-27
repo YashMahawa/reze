@@ -11,7 +11,6 @@
  "Your devices": "你的设备",
  "Add or remove devices, or use your own server.": "添加或移除设备，或使用自己的服务器。",
  "Advanced": "高级",
- "Access token, manual setup, guides and the skill.": "访问令牌、手动设置、指南和技能。",
  "Open setup or pairing file": "打开设置文件或配对文件",
  "First device: open the setup file from your server within 15 minutes.": "第一台设备：请在 15 分钟内打开服务器的设置文件。",
  "Another device: press Add device on the first one, then open its file here.": "其他设备：在第一台设备上点击“添加设备”，然后在这里打开它的文件。",
@@ -873,5 +872,7 @@
   "Let your AI client read and edit open tabs on this computer or across your devices.": "让你的 AI 客户端读取并编辑本机或各台设备上打开的标签页。",
  "Add skill": "添加技能",
  "Add connects your app and installs the Reze skill. Then restart the app.": "“添加”会连接你的应用并安装 Reze 技能。然后重启该应用。",
- "For claude.ai, upload the skill in its settings.": "在 claude.ai 中，请在设置里上传该技能。"
+ "For claude.ai, upload the skill in its settings.": "在 claude.ai 中，请在设置里上传该技能。",
+ "Other apps": "其他应用",
+ "Tunnel, access token and manual setup.": "隧道、访问令牌和手动设置。"
 }

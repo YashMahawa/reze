@@ -11,7 +11,6 @@
  "Your devices": "デバイス",
  "Add or remove devices, or use your own server.": "デバイスの追加や削除、自分のサーバーの利用。",
  "Advanced": "詳細設定",
- "Access token, manual setup, guides and the skill.": "アクセストークン、手動設定、ガイド、スキル。",
  "Open setup or pairing file": "設定ファイルまたはペアリングファイルを開く",
  "First device: open the setup file from your server within 15 minutes.": "最初のデバイス：サーバーの設定ファイルを15分以内に開いてください。",
  "Another device: press Add device on the first one, then open its file here.": "別のデバイス：最初のデバイスで「デバイスを追加」を押し、そのファイルをここで開いてください。",
@@ -873,5 +872,7 @@
   "Let your AI client read and edit open tabs on this computer or across your devices.": "AI クライアントが、このパソコンや各デバイスで開いているタブを読み取り、編集できるようにします。",
  "Add skill": "スキルを追加",
  "Add connects your app and installs the Reze skill. Then restart the app.": "「追加」でアプリを接続し、Reze スキルをインストールします。その後アプリを再起動してください。",
- "For claude.ai, upload the skill in its settings.": "claude.ai では、設定からスキルをアップロードします。"
+ "For claude.ai, upload the skill in its settings.": "claude.ai では、設定からスキルをアップロードします。",
+ "Other apps": "その他のアプリ",
+ "Tunnel, access token and manual setup.": "トンネル、アクセストークン、手動設定。"
 }

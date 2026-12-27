@@ -11,7 +11,6 @@
  "Your devices": "Tus dispositivos",
  "Add or remove devices, or use your own server.": "Añade o quita dispositivos, o usa tu propio servidor.",
  "Advanced": "Avanzado",
- "Access token, manual setup, guides and the skill.": "Token de acceso, configuración manual, guías y la skill.",
  "Open setup or pairing file": "Abrir archivo de configuración o emparejamiento",
  "First device: open the setup file from your server within 15 minutes.": "Primer dispositivo: abre el archivo de configuración de tu servidor en 15 minutos.",
  "Another device: press Add device on the first one, then open its file here.": "Otro dispositivo: pulsa Añadir dispositivo en el primero y abre aquí su archivo.",
@@ -873,5 +872,7 @@
   "Let your AI client read and edit open tabs on this computer or across your devices.": "Permite que tu cliente de IA lea y edite las pestañas abiertas en este ordenador o en todos tus dispositivos.",
  "Add skill": "Añadir skill",
  "Add connects your app and installs the Reze skill. Then restart the app.": "Añadir conecta tu app e instala la skill de Reze. Después reinicia la app.",
- "For claude.ai, upload the skill in its settings.": "Para claude.ai, sube la skill en sus ajustes."
+ "For claude.ai, upload the skill in its settings.": "Para claude.ai, sube la skill en sus ajustes.",
+ "Other apps": "Otras apps",
+ "Tunnel, access token and manual setup.": "Túnel, token de acceso y configuración manual."
 }

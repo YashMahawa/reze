@@ -11,7 +11,6 @@
  "Your devices": "Je apparaten",
  "Add or remove devices, or use your own server.": "Voeg apparaten toe, verwijder ze of gebruik je eigen server.",
  "Advanced": "Geavanceerd",
- "Access token, manual setup, guides and the skill.": "Toegangstoken, handmatige instelling, handleidingen en de skill.",
  "Open setup or pairing file": "Installatie- of koppelbestand openen",
  "First device: open the setup file from your server within 15 minutes.": "Eerste apparaat: open het installatiebestand van je server binnen 15 minuten.",
  "Another device: press Add device on the first one, then open its file here.": "Ander apparaat: druk op het eerste op Apparaat toevoegen en open het bestand hier.",
@@ -873,5 +872,7 @@
   "Let your AI client read and edit open tabs on this computer or across your devices.": "Laat je AI-client geopende tabbladen op deze computer of op al je apparaten lezen en bewerken.",
  "Add skill": "Skill toevoegen",
  "Add connects your app and installs the Reze skill. Then restart the app.": "Toevoegen koppelt je app en installeert de Reze-skill. Start de app daarna opnieuw.",
- "For claude.ai, upload the skill in its settings.": "Voor claude.ai upload je de skill in de instellingen."
+ "For claude.ai, upload the skill in its settings.": "Voor claude.ai upload je de skill in de instellingen.",
+ "Other apps": "Andere apps",
+ "Tunnel, access token and manual setup.": "Tunnel, toegangstoken en handmatige installatie."
 }

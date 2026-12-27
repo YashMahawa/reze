@@ -11,7 +11,6 @@
  "Your devices": "আপনার ডিভাইস",
  "Add or remove devices, or use your own server.": "ডিভাইস যোগ করুন বা সরান, অথবা নিজের সার্ভার ব্যবহার করুন।",
  "Advanced": "উন্নত",
- "Access token, manual setup, guides and the skill.": "অ্যাক্সেস টোকেন, ম্যানুয়াল সেটআপ, নির্দেশিকা ও স্কিল।",
  "Open setup or pairing file": "সেটআপ বা পেয়ারিং ফাইল খুলুন",
  "First device: open the setup file from your server within 15 minutes.": "প্রথম ডিভাইস: ১৫ মিনিটের মধ্যে আপনার সার্ভারের সেটআপ ফাইল খুলুন।",
  "Another device: press Add device on the first one, then open its file here.": "অন্য ডিভাইস: প্রথমটিতে “ডিভাইস যোগ করুন” চাপুন, তারপর তার ফাইল এখানে খুলুন।",
@@ -873,5 +872,7 @@
   "Let your AI client read and edit open tabs on this computer or across your devices.": "আপনার AI ক্লায়েন্টকে এই কম্পিউটারে বা আপনার বিভিন্ন ডিভাইসে খোলা ট্যাব পড়তে ও সম্পাদনা করতে দিন।",
  "Add skill": "স্কিল যোগ করুন",
  "Add connects your app and installs the Reze skill. Then restart the app.": "“যোগ করুন” আপনার অ্যাপ সংযুক্ত করে ও Reze স্কিল ইনস্টল করে। তারপর অ্যাপটি আবার চালু করুন।",
- "For claude.ai, upload the skill in its settings.": "claude.ai-এর জন্য, এর সেটিংসে স্কিলটি আপলোড করুন।"
+ "For claude.ai, upload the skill in its settings.": "claude.ai-এর জন্য, এর সেটিংসে স্কিলটি আপলোড করুন।",
+ "Other apps": "অন্যান্য অ্যাপ",
+ "Tunnel, access token and manual setup.": "টানেল, অ্যাক্সেস টোকেন ও ম্যানুয়াল সেটআপ।"
 }
