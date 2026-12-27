@@ -226,7 +226,7 @@
     <string name="section_writing">Écriture et raccourcis</string>
     <string name="section_writing_desc">Orthographe, LaTeX, texte sélectionné et Python</string>
     <string name="section_agent">Connexion aux agents</string>
-    <string name="section_agent_desc">Autoriser l’IA à lire et modifier vos notes ouvertes</string>
+    <string name="section_agent_desc">Associer et gérer l\'accès des agents locaux</string>
     <string name="section_storage">Stockage</string>
     <string name="section_storage_desc">Examiner le stockage de l\'application</string>
     <string name="section_updates">Mises à jour et à propos</string>
@@ -368,6 +368,7 @@
     <string name="could_not_open_github">Impossible d\'ouvrir les versions GitHub : %1$s</string>
     <string name="update_notification_permissions">Autorisations des notifications de mise à jour</string>
     <string name="live_agent_access">Accès des agents en direct</string>
+    <string name="agent_intro">Saisissez votre propre serveur relais Reze ou importez un fichier d\'association de confiance. Connectez un client d\'IA aux onglets ouverts sur cet appareil. L\'accès est désactivé par défaut ; le relais ne stocke pas les notes.</string>
     <string name="relay_origin">Origine HTTPS du relais</string>
     <string name="agent_state_connected">Connecté</string>
     <string name="agent_state_connecting">Connexion</string>
@@ -378,6 +379,7 @@
     <string name="join_pairing">Rejoindre avec un fichier d\'association…</string>
     <string name="export_pairing">Exporter le fichier d\'association de confiance…</string>
     <string name="export_skill">Exporter le paquet de compétence (.zip)…</string>
+    <string name="copy_mcp_url">Copier l\'URL MCP privée</string>
     <string name="save_setup">Enregistrer les instructions de configuration…</string>
     <string name="agent_explain">Le fichier d\'association autorise les appareils de confiance ; il n\'est pas destiné à un client d\'IA. Ne donnez au client d\'IA que l\'URL MCP privée. Chaque téléphone ou fenêtre ouverte a sa propre clé. Désactiver l\'accès déconnecte cette application. Révoquer retire cet appareil du relais et efface ses identifiants.</string>
     <string name="revoke_device">Révoquer l\'accès des agents de cet appareil</string>
@@ -402,6 +404,7 @@
     <string name="skill_save_failed">Impossible d\'enregistrer le paquet de compétence</string>
     <string name="join_first">Créez ou rejoignez d\'abord un espace de travail</string>
     <string name="could_not_load_skill">Impossible de charger le paquet de compétence : %1$s</string>
+    <string name="mcp_copied">URL privée du connecteur MCP copiée. Ne la partagez qu\'avec le client d\'IA prévu.</string>
     <string name="applied_theme">%1$s appliqué</string>
     <string name="theme_not_applied">Thème non appliqué ; l\'apparence précédente est conservée. %1$s</string>
     <string name="removed_item">%1$s supprimé</string>
@@ -527,6 +530,8 @@
     <string name="replaced_count">Remplacements : %1$d</string>
     <string name="source_line_numbers">Numéros de ligne et repli dans Source</string>
     <string name="report_bug">Signaler un bug</string>
+    <string name="quick_link">Lien rapide</string>
+    <string name="quick_link_idle">Obtenez un lien MCP public en quelques secondes. Aucun compte requis.</string>
     <string name="get_a_link">Obtenir un lien</string>
     <string name="getting_link">Obtention de votre lien…</string>
     <string name="quick_link_online">En ligne</string>
@@ -536,8 +541,13 @@
     <string name="token_in_link">Mettre le jeton d’accès dans le lien</string>
     <string name="could_not_get_link">Impossible d’obtenir un lien</string>
     <string name="try_again">Réessayer</string>
+    <string name="quick_link_expired">Votre dernier lien (%1$s) a cessé de fonctionner à la fermeture de Reze. Les liens rapides changent à chaque fois : obtenez-en un nouveau et donnez-le à vos agents.</string>
+    <string name="quick_link_relay">Relais</string>
+    <string name="quick_link_intro">Accédez aux notes ouvertes ici depuis claude.ai, ChatGPT ou un agent sur un autre ordinateur. Touchez Obtenir un lien : Reze ouvre un tunnel rapide Cloudflare gratuit sur ce téléphone, sans compte ni serveur Reze.</string>
     <string name="quick_link_downloading">Téléchargement de l’outil de tunnel : %1$s sur %2$s</string>
     <string name="quick_link_first_use">Le premier lien télécharge l’outil de tunnel de Cloudflare (environ 30 Mo) dans Reze.</string>
+    <string name="quick_link_online_body">Les agents peuvent accéder aux notes ouvertes ici jusqu’à ce que vous touchiez Arrêter ou fermiez Reze.</string>
+    <string name="quick_link_paste">Collez-le comme connecteur personnalisé dans claude.ai ou ChatGPT. Il contient votre jeton : gardez-le privé. L’adresse change à chaque nouveau lien.</string>
     <string name="quick_link_header_only">Ce lien seul est refusé : les agents doivent envoyer le jeton d’accès en en-tête (Authorization: Bearer).</string>
     <string name="token_in_link_help">Un lien rapide est public : chaque requête doit porter votre jeton privé. Dans le lien, il fonctionne avec claude.ai et ChatGPT ; désactivé, les agents doivent l’envoyer en en-tête.</string>
     <string name="rename_item">Renommer %1$s</string>
@@ -565,33 +575,4 @@
     <string name="scan_pairing">Scanner le code</string>
     <string name="scan_guide">Placez le code QR de votre autre appareil dans le cadre.</string>
     <string name="scan_unavailable">Caméra indisponible. Autorisez son accès dans les paramètres ou ouvrez un fichier d’association.</string>
-    <!-- Settings › Agent connection -->
-    <string name="ai_where">Où se trouve votre IA ?</string>
-    <string name="ai_on_computer">Sur un ordinateur</string>
-    <string name="ai_elsewhere">Ailleurs</string>
-    <string name="ai_get_link">Obtenez un lien, puis collez-le dans votre IA.</string>
-    <string name="ai_paste_web">Collez-le dans les réglages de votre IA comme connecteur personnalisé.</string>
-    <string name="ai_paste_computer">Ajoutez-le à votre application comme serveur distant.</string>
-    <string name="ai_expired">Votre dernier lien ne fonctionne plus. Obtenez-en un nouveau et donnez-le à votre IA.</string>
-    <string name="ai_link_changes">Ce lien change à chaque fois et s’arrête à la fermeture de Reze.</string>
-    <string name="ai_devices">Vos appareils</string>
-    <string name="ai_devices_desc">Ajoutez ou retirez des appareils, ou utilisez votre propre serveur.</string>
-    <string name="ai_advanced">Avancé</string>
-    <string name="ai_advanced_desc">Tunnel, jeton d’accès et configuration manuelle.</string>
-    <string name="ai_open_pairing">Ouvrir un fichier de configuration ou d’association</string>
-    <string name="ai_first_device">Premier appareil : ouvrez le fichier de configuration de votre serveur dans les 15 minutes.</string>
-    <string name="ai_other_device">Autre appareil : appuyez sur Ajouter un appareil sur le premier, puis ouvrez son fichier ici.</string>
-    <string name="ai_add_device">Ajouter un appareil</string>
-    <string name="ai_refresh">Actualiser les appareils</string>
-    <string name="ai_remove_all">Retirer tous les appareils</string>
-    <string name="ai_confirm">Appuyez à nouveau pour confirmer</string>
-    <string name="ai_this_phone">Ce téléphone</string>
-    <string name="ai_computer">Ordinateur</string>
-    <string name="ai_once">Utilisez ce code une seule fois, dans les cinq minutes. Gardez-le privé.</string>
-    <string name="ai_temporary">Lien temporaire</string>
-    <string name="ai_disclosure">Toute personne disposant du lien IA peut rechercher, ouvrir, créer, modifier et exporter des notes dans ce dossier et accéder aux onglets ouverts.</string>
-    <string name="ai_share">Partager les onglets et le dossier de travail</string>
-    <string name="ai_update_relay">Mettez à jour le Worker du relais et reconnectez-vous.</string>
-    <string name="ai_offline">Hors ligne</string>
-    <string name="ai_remove">Supprimer</string>
 </resources>

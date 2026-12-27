@@ -811,7 +811,7 @@ class CompactChromeAndSheetsTest {
         assertTrue(savedGuideText.contains("# Synthetic Skill"))
         assertTrue(savedGuideText.contains("# Connection for this installation"))
         assertTrue(savedGuideText.contains("Settings → Agent connection"))
-        assertTrue(savedGuideText.contains("tap Get a link and then Copy"))
+        assertTrue(savedGuideText.contains("Copy private MCP URL"))
         for (secret in listOf(
             syntheticConfig.mcpUrl,
             syntheticConfig.connectorKey,

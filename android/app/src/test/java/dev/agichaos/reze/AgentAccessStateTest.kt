@@ -84,7 +84,7 @@ class AgentAccessStateTest {
             "# Connection for this installation",
             "not included in saved setup guides",
             "Settings → Agent connection",
-            "tap Get a link and then Copy",
+            "Copy private MCP URL",
         )) {
             assertTrue("Guide missing $expected", guide.contains(expected))
         }
@@ -178,7 +178,7 @@ class AgentAccessStateTest {
                     assertTrue(savedGuide.contains("# Connection for this installation"))
                     assertTrue(savedGuide.contains("not included in saved setup guides"))
                     assertTrue(savedGuide.contains("Settings → Agent connection"))
-                    assertTrue(savedGuide.contains("tap Get a link and then Copy"))
+                    assertTrue(savedGuide.contains("Copy private MCP URL"))
                     if (skillMarkdown != null) assertTrue(savedGuide.contains("# Synthetic Skill"))
                     for (forbidden in listOf(
                         expectedMcpUrl,
@@ -198,7 +198,7 @@ class AgentAccessStateTest {
                 }
             }
 
-            // The Copy button still copies the exact Streamable HTTP connector URL.
+            // Explicit Copy private MCP URL action still copies the exact Streamable HTTP connector URL.
             val clipboard = context.getSystemService(ClipboardManager::class.java)
             clipboard.setPrimaryClip(ClipData.newPlainText("Reze MCP connector", state.currentConfig()!!.mcpUrl))
             assertEquals(expectedMcpUrl, clipboard.primaryClip?.getItemAt(0)?.text?.toString())

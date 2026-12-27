@@ -224,7 +224,7 @@
     <string name="section_writing">Viết &amp; phím tắt</string>
     <string name="section_writing_desc">Chính tả, LaTeX, văn bản đã chọn và Python</string>
     <string name="section_agent">Kết nối tác tử</string>
-    <string name="section_agent_desc">Cho phép AI đọc và sửa các ghi chú đang mở</string>
+    <string name="section_agent_desc">Ghép nối và quản lý quyền truy cập của tác tử cục bộ</string>
     <string name="section_storage">Bộ nhớ</string>
     <string name="section_storage_desc">Kiểm tra bộ nhớ của ứng dụng</string>
     <string name="section_updates">Cập nhật &amp; giới thiệu</string>
@@ -362,6 +362,7 @@
     <string name="could_not_open_github">Không thể mở bản phát hành GitHub: %1$s</string>
     <string name="update_notification_permissions">Quyền thông báo cập nhật</string>
     <string name="live_agent_access">Quyền truy cập tác tử trực tiếp</string>
+    <string name="agent_intro">Nhập máy chủ chuyển tiếp Reze của riêng bạn hoặc nhập tệp ghép nối đáng tin cậy. Kết nối một ứng dụng AI với các thẻ đang mở trên thiết bị này. Quyền truy cập tắt theo mặc định và máy chủ chuyển tiếp không lưu ghi chú.</string>
     <string name="relay_origin">Địa chỉ HTTPS của máy chủ chuyển tiếp</string>
     <string name="agent_state_connected">Đã kết nối</string>
     <string name="agent_state_connecting">Đang kết nối</string>
@@ -372,6 +373,7 @@
     <string name="join_pairing">Tham gia bằng tệp ghép nối…</string>
     <string name="export_pairing">Xuất tệp ghép nối đáng tin cậy…</string>
     <string name="export_skill">Xuất gói kỹ năng (.zip)…</string>
+    <string name="copy_mcp_url">Sao chép URL MCP riêng tư</string>
     <string name="save_setup">Lưu hướng dẫn thiết lập…</string>
     <string name="agent_explain">Tệp ghép nối cấp quyền cho thiết bị đáng tin cậy; không dành cho ứng dụng AI. Chỉ đưa cho ứng dụng AI URL MCP riêng tư. Mỗi điện thoại hoặc cửa sổ ứng dụng đang mở có khóa thiết bị riêng. Tắt quyền truy cập tác tử trực tiếp sẽ ngắt kết nối ứng dụng này. Thu hồi sẽ xóa thiết bị này khỏi máy chủ chuyển tiếp và xóa thông tin xác thực của nó.</string>
     <string name="revoke_device">Thu hồi quyền truy cập tác tử trực tiếp của thiết bị này</string>
@@ -396,6 +398,7 @@
     <string name="skill_save_failed">Không thể lưu gói kỹ năng</string>
     <string name="join_first">Hãy tạo hoặc tham gia một không gian làm việc trước</string>
     <string name="could_not_load_skill">Không thể tải gói kỹ năng: %1$s</string>
+    <string name="mcp_copied">Đã sao chép URL kết nối MCP riêng tư. Chỉ chia sẻ với ứng dụng AI bạn định dùng.</string>
     <string name="applied_theme">Đã áp dụng %1$s</string>
     <string name="theme_not_applied">Chưa áp dụng chủ đề; giữ giao diện trước đó. %1$s</string>
     <string name="removed_item">Đã xóa %1$s</string>
@@ -521,6 +524,8 @@
     <string name="replaced_count">Đã thay thế: %1$d</string>
     <string name="source_line_numbers">Số dòng và thu gọn trong Nguồn</string>
     <string name="report_bug">Báo lỗi</string>
+    <string name="quick_link">Liên kết nhanh</string>
+    <string name="quick_link_idle">Nhận liên kết MCP công khai trong vài giây. Không cần tài khoản.</string>
     <string name="get_a_link">Tạo liên kết</string>
     <string name="getting_link">Đang tạo liên kết…</string>
     <string name="quick_link_online">Trực tuyến</string>
@@ -530,8 +535,13 @@
     <string name="token_in_link">Đưa mã thông báo truy cập vào liên kết</string>
     <string name="could_not_get_link">Không thể tạo liên kết</string>
     <string name="try_again">Thử lại</string>
+    <string name="quick_link_expired">Liên kết gần nhất của bạn (%1$s) đã ngừng hoạt động khi Reze thoát. Liên kết nhanh thay đổi mỗi lần: hãy tạo liên kết mới và đưa cho tác tử.</string>
+    <string name="quick_link_relay">Chuyển tiếp</string>
+    <string name="quick_link_intro">Truy cập các ghi chú đang mở ở đây từ claude.ai, ChatGPT hoặc một tác nhân trên máy tính khác. Nhấn Lấy liên kết: Reze mở một đường hầm nhanh miễn phí của Cloudflare trên điện thoại này, không cần tài khoản hay máy chủ Reze.</string>
     <string name="quick_link_downloading">Đang tải công cụ đường hầm: %1$s / %2$s</string>
     <string name="quick_link_first_use">Liên kết đầu tiên sẽ tải công cụ đường hầm của Cloudflare (khoảng 30 MB) vào Reze.</string>
+    <string name="quick_link_online_body">Các tác nhân có thể truy cập ghi chú đang mở ở đây cho đến khi bạn nhấn Dừng hoặc đóng Reze.</string>
+    <string name="quick_link_paste">Dán nó làm trình kết nối tùy chỉnh trong claude.ai hoặc ChatGPT. Liên kết chứa mã thông báo của bạn, nên hãy giữ kín. Địa chỉ thay đổi mỗi lần bạn lấy liên kết.</string>
     <string name="quick_link_header_only">Chỉ liên kết này sẽ bị từ chối: tác nhân phải gửi mã truy cập trong tiêu đề (Authorization: Bearer).</string>
     <string name="token_in_link_help">Liên kết nhanh là công khai, nên mọi yêu cầu phải mang mã riêng của bạn. Khi nằm trong liên kết, nó hoạt động với claude.ai và ChatGPT; khi tắt, tác nhân phải gửi nó trong tiêu đề.</string>
     <string name="rename_item">Đổi tên %1$s</string>
@@ -559,33 +569,4 @@
     <string name="scan_pairing">Quét mã ghép nối</string>
     <string name="scan_guide">Đặt mã QR từ thiết bị kia vào trong khung.</string>
     <string name="scan_unavailable">Máy ảnh không khả dụng. Hãy cho phép truy cập máy ảnh trong phần cài đặt hoặc mở tệp ghép nối.</string>
-    <!-- Settings › Agent connection -->
-    <string name="ai_where">AI của bạn ở đâu?</string>
-    <string name="ai_on_computer">Trên máy tính</string>
-    <string name="ai_elsewhere">Ở nơi khác</string>
-    <string name="ai_get_link">Lấy liên kết rồi dán vào AI của bạn.</string>
-    <string name="ai_paste_web">Dán vào phần cài đặt của AI dưới dạng trình kết nối tùy chỉnh.</string>
-    <string name="ai_paste_computer">Thêm vào ứng dụng của bạn dưới dạng máy chủ từ xa.</string>
-    <string name="ai_expired">Liên kết gần nhất không còn hoạt động. Hãy lấy liên kết mới và đưa cho AI của bạn.</string>
-    <string name="ai_link_changes">Liên kết này thay đổi mỗi lần và ngừng hoạt động khi đóng Reze.</string>
-    <string name="ai_devices">Thiết bị của bạn</string>
-    <string name="ai_devices_desc">Thêm hoặc gỡ thiết bị, hoặc dùng máy chủ của riêng bạn.</string>
-    <string name="ai_advanced">Nâng cao</string>
-    <string name="ai_advanced_desc">Đường hầm, mã truy cập và thiết lập thủ công.</string>
-    <string name="ai_open_pairing">Mở tệp thiết lập hoặc ghép nối</string>
-    <string name="ai_first_device">Thiết bị đầu tiên: mở tệp thiết lập từ máy chủ của bạn trong vòng 15 phút.</string>
-    <string name="ai_other_device">Thiết bị khác: nhấn Thêm thiết bị trên thiết bị đầu tiên, rồi mở tệp của nó tại đây.</string>
-    <string name="ai_add_device">Thêm thiết bị</string>
-    <string name="ai_refresh">Làm mới thiết bị</string>
-    <string name="ai_remove_all">Gỡ tất cả thiết bị</string>
-    <string name="ai_confirm">Nhấn lần nữa để xác nhận</string>
-    <string name="ai_this_phone">Điện thoại này</string>
-    <string name="ai_computer">Máy tính</string>
-    <string name="ai_once">Dùng mã này một lần, trong vòng năm phút. Hãy giữ kín mã.</string>
-    <string name="ai_temporary">Liên kết tạm thời</string>
-    <string name="ai_disclosure">Bất kỳ ai có liên kết AI đều có thể tìm, mở, tạo, chỉnh sửa và xuất ghi chú trong thư mục này cũng như truy cập các thẻ đang mở.</string>
-    <string name="ai_share">Chia sẻ thẻ và thư mục làm việc</string>
-    <string name="ai_update_relay">Cập nhật Worker chuyển tiếp rồi kết nối lại.</string>
-    <string name="ai_offline">Ngoại tuyến</string>
-    <string name="ai_remove">Xóa</string>
 </resources>

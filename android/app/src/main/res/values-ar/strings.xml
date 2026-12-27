@@ -229,7 +229,7 @@
     <string name="section_writing">الكتابة والاختصارات</string>
     <string name="section_writing_desc">الإملاء وLaTeX والنص المحدد وPython</string>
     <string name="section_agent">اتصال الوكلاء</string>
-    <string name="section_agent_desc">السماح للذكاء الاصطناعي بقراءة ملاحظاتك المفتوحة وتعديلها</string>
+    <string name="section_agent_desc">إقران وإدارة وصول الوكلاء المحليين</string>
     <string name="section_storage">التخزين</string>
     <string name="section_storage_desc">فحص مساحة تخزين التطبيق</string>
     <string name="section_updates">التحديثات وحول التطبيق</string>
@@ -377,6 +377,7 @@
     <string name="could_not_open_github">تعذّر فتح إصدارات GitHub: %1$s</string>
     <string name="update_notification_permissions">أذونات إشعارات التحديث</string>
     <string name="live_agent_access">وصول الوكلاء المباشر</string>
+    <string name="agent_intro">أدخل خادم الترحيل الخاص بك لـ Reze أو استورد ملف إقران موثوقًا. اربط عميل ذكاء اصطناعي بعلامات التبويب المفتوحة على هذا الجهاز. الوصول متوقف افتراضيًا، ولا يخزّن خادم الترحيل الملاحظات.</string>
     <string name="relay_origin">عنوان HTTPS لخادم الترحيل</string>
     <string name="agent_state_connected">متصل</string>
     <string name="agent_state_connecting">جارٍ الاتصال</string>
@@ -387,6 +388,7 @@
     <string name="join_pairing">الانضمام من ملف إقران…</string>
     <string name="export_pairing">تصدير ملف إقران موثوق…</string>
     <string name="export_skill">تصدير حزمة المهارة (.zip)…</string>
+    <string name="copy_mcp_url">نسخ عنوان MCP الخاص</string>
     <string name="save_setup">حفظ تعليمات الإعداد…</string>
     <string name="agent_explain">يمنح ملف الإقران الإذن للأجهزة الموثوقة؛ وهو ليس لعميل الذكاء الاصطناعي. أعطِ عميل الذكاء الاصطناعي عنوان MCP الخاص فقط. لكل هاتف أو نافذة تطبيق مفتوحة مفتاح جهاز خاص بها. يؤدي إيقاف وصول الوكلاء المباشر إلى قطع اتصال هذا التطبيق. ويؤدي الإبطال إلى إزالة هذا الجهاز من خادم الترحيل ومحو بيانات اعتماده.</string>
     <string name="revoke_device">إبطال وصول الوكلاء المباشر لهذا الجهاز</string>
@@ -411,6 +413,7 @@
     <string name="skill_save_failed">تعذّر حفظ حزمة المهارة</string>
     <string name="join_first">أنشئ مساحة عمل أو انضم إليها أولًا</string>
     <string name="could_not_load_skill">تعذّر تحميل حزمة المهارة: %1$s</string>
+    <string name="mcp_copied">تم نسخ عنوان موصل MCP الخاص. لا تشاركه إلا مع عميل الذكاء الاصطناعي المقصود.</string>
     <string name="applied_theme">تم تطبيق %1$s</string>
     <string name="theme_not_applied">لم تُطبَّق السمة؛ تم الإبقاء على المظهر السابق. %1$s</string>
     <string name="removed_item">تمت إزالة %1$s</string>
@@ -536,6 +539,8 @@
     <string name="replaced_count">تم الاستبدال: %1$d</string>
     <string name="source_line_numbers">أرقام الأسطر والطي في وضع المصدر</string>
     <string name="report_bug">الإبلاغ عن خطأ</string>
+    <string name="quick_link">رابط سريع</string>
+    <string name="quick_link_idle">احصل على رابط MCP عام في ثوانٍ. لا حاجة إلى حساب.</string>
     <string name="get_a_link">احصل على رابط</string>
     <string name="getting_link">جارٍ الحصول على رابطك…</string>
     <string name="quick_link_online">متصل</string>
@@ -545,8 +550,13 @@
     <string name="token_in_link">ضع رمز الوصول في الرابط</string>
     <string name="could_not_get_link">تعذّر الحصول على رابط</string>
     <string name="try_again">أعد المحاولة</string>
+    <string name="quick_link_expired">توقف رابطك الأخير (%1$s) عن العمل عند إغلاق Reze. تتغيّر الروابط السريعة في كل مرة: احصل على رابط جديد وأعطه لوكلائك.</string>
+    <string name="quick_link_relay">المُرحِّل</string>
+    <string name="quick_link_intro">افتح الملاحظات المفتوحة هنا من claude.ai أو ChatGPT أو من وكيل على حاسوب آخر. اضغط «احصل على رابط»: يفتح Reze نفقًا سريعًا مجانيًا من Cloudflare على هذا الهاتف، بلا حساب وبلا خادم لـ Reze.</string>
     <string name="quick_link_downloading">جارٍ تنزيل أداة النفق: %1$s من %2$s</string>
     <string name="quick_link_first_use">يُنزِّل أول رابط أداة النفق من Cloudflare (نحو 30 ميغابايت) داخل Reze.</string>
+    <string name="quick_link_online_body">يمكن للوكلاء الوصول إلى الملاحظات المفتوحة هنا حتى تضغط «إيقاف» أو تغلق Reze.</string>
+    <string name="quick_link_paste">الصقه كموصّل مخصص في claude.ai أو ChatGPT. يحتوي على رمزك، فاحتفظ به خاصًا. يتغير العنوان في كل مرة تحصل فيها على رابط.</string>
     <string name="quick_link_header_only">يُرفض هذا الرابط وحده: يجب أن يرسل الوكلاء رمز الوصول في ترويسة (Authorization: Bearer).</string>
     <string name="token_in_link_help">الرابط السريع عام، لذا يجب أن يحمل كل طلب رمزك الخاص. داخل الرابط يعمل مع claude.ai وChatGPT؛ وعند إيقافه يجب أن يرسله الوكلاء في ترويسة.</string>
     <string name="rename_item">إعادة تسمية %1$s</string>
@@ -574,33 +584,4 @@
     <string name="scan_pairing">مسح رمز الاقتران</string>
     <string name="scan_guide">ضع رمز الاستجابة السريعة من جهازك الآخر داخل الإطار.</string>
     <string name="scan_unavailable">الكاميرا غير متاحة. اسمح بالوصول إليها في الإعدادات أو افتح ملف الاقتران.</string>
-    <!-- Settings › Agent connection -->
-    <string name="ai_where">أين الذكاء الاصطناعي الذي تستخدمه؟</string>
-    <string name="ai_on_computer">على كمبيوتر</string>
-    <string name="ai_elsewhere">في مكان آخر</string>
-    <string name="ai_get_link">احصل على رابط، ثم الصقه في الذكاء الاصطناعي.</string>
-    <string name="ai_paste_web">الصقه في إعدادات الذكاء الاصطناعي كموصل مخصص.</string>
-    <string name="ai_paste_computer">أضفه إلى تطبيقك كخادم بعيد.</string>
-    <string name="ai_expired">توقف رابطك الأخير عن العمل. احصل على رابط جديد وأعطه للذكاء الاصطناعي.</string>
-    <string name="ai_link_changes">يتغير هذا الرابط في كل مرة ويتوقف عند إغلاق Reze.</string>
-    <string name="ai_devices">أجهزتك</string>
-    <string name="ai_devices_desc">أضف أجهزة أو أزلها، أو استخدم خادمك الخاص.</string>
-    <string name="ai_advanced">متقدم</string>
-    <string name="ai_advanced_desc">النفق ورمز الوصول والإعداد اليدوي.</string>
-    <string name="ai_open_pairing">فتح ملف الإعداد أو الاقتران</string>
-    <string name="ai_first_device">الجهاز الأول: افتح ملف الإعداد من خادمك خلال 15 دقيقة.</string>
-    <string name="ai_other_device">جهاز آخر: اضغط «إضافة جهاز» على الجهاز الأول، ثم افتح ملفه هنا.</string>
-    <string name="ai_add_device">إضافة جهاز</string>
-    <string name="ai_refresh">تحديث الأجهزة</string>
-    <string name="ai_remove_all">إزالة كل الأجهزة</string>
-    <string name="ai_confirm">اضغط مرة أخرى للتأكيد</string>
-    <string name="ai_this_phone">هذا الهاتف</string>
-    <string name="ai_computer">كمبيوتر</string>
-    <string name="ai_once">استخدم هذا الرمز مرة واحدة خلال خمس دقائق. أبقه سريًا.</string>
-    <string name="ai_temporary">رابط مؤقت</string>
-    <string name="ai_disclosure">يمكن لأي شخص لديه رابط الذكاء الاصطناعي البحث في الملاحظات في هذا المجلد وفتحها وإنشاؤها وتعديلها وتصديرها والوصول إلى علامات التبويب المفتوحة.</string>
-    <string name="ai_share">مشاركة علامات التبويب ومجلد العمل</string>
-    <string name="ai_update_relay">حدّث Worker الخاص بالترحيل وأعد الاتصال.</string>
-    <string name="ai_offline">غير متصل</string>
-    <string name="ai_remove">إزالة</string>
 </resources>

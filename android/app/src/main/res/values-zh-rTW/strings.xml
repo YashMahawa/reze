@@ -224,7 +224,7 @@
     <string name="section_writing">寫作與快速鍵</string>
     <string name="section_writing_desc">拼字、LaTeX、選取的文字和 Python</string>
     <string name="section_agent">代理程式連線</string>
-    <string name="section_agent_desc">允許 AI 讀取和編輯你開啟的筆記</string>
+    <string name="section_agent_desc">配對和管理本機代理程式存取</string>
     <string name="section_storage">儲存空間</string>
     <string name="section_storage_desc">檢查應用程式的儲存空間</string>
     <string name="section_updates">更新與關於</string>
@@ -362,6 +362,7 @@
     <string name="could_not_open_github">無法開啟 GitHub 版本頁面：%1$s</string>
     <string name="update_notification_permissions">更新通知權限</string>
     <string name="live_agent_access">即時代理程式存取</string>
+    <string name="agent_intro">輸入你自己的 Reze 中繼伺服器，或匯入受信任的配對檔案。將 AI 用戶端連線到這台裝置上開啟的分頁。存取權預設為關閉；中繼伺服器不會儲存筆記。</string>
     <string name="relay_origin">HTTPS 中繼來源</string>
     <string name="agent_state_connected">已連線</string>
     <string name="agent_state_connecting">連線中</string>
@@ -372,6 +373,7 @@
     <string name="join_pairing">透過配對檔案加入…</string>
     <string name="export_pairing">匯出受信任的配對檔案…</string>
     <string name="export_skill">匯出技能套件 (.zip)…</string>
+    <string name="copy_mcp_url">複製私人 MCP 網址</string>
     <string name="save_setup">儲存設定說明…</string>
     <string name="agent_explain">配對檔案用來授權受信任的裝置，不是給 AI 用戶端使用。只要把私人 MCP 網址提供給 AI 用戶端。每支手機或每個開啟的應用程式視窗都有自己的裝置金鑰。關閉即時代理程式存取會中斷這個應用程式的連線。撤銷會將這台裝置從中繼伺服器移除，並清除其憑證。</string>
     <string name="revoke_device">撤銷這台裝置的即時代理程式存取權</string>
@@ -396,6 +398,7 @@
     <string name="skill_save_failed">無法儲存技能套件</string>
     <string name="join_first">請先建立或加入工作區</string>
     <string name="could_not_load_skill">無法載入技能套件：%1$s</string>
+    <string name="mcp_copied">已複製私人 MCP 連接器網址。請只與指定的 AI 用戶端分享。</string>
     <string name="applied_theme">已套用 %1$s</string>
     <string name="theme_not_applied">未套用主題，已保留先前的外觀。%1$s</string>
     <string name="removed_item">已移除 %1$s</string>
@@ -521,6 +524,8 @@
     <string name="replaced_count">已取代：%1$d</string>
     <string name="source_line_numbers">原始碼中的行號與摺疊</string>
     <string name="report_bug">回報問題</string>
+    <string name="quick_link">快速連結</string>
+    <string name="quick_link_idle">幾秒內取得公開的 MCP 連結。不需要帳號。</string>
     <string name="get_a_link">取得連結</string>
     <string name="getting_link">正在取得連結…</string>
     <string name="quick_link_online">上線</string>
@@ -530,8 +535,13 @@
     <string name="token_in_link">將存取權杖放入連結</string>
     <string name="could_not_get_link">無法取得連結</string>
     <string name="try_again">重試</string>
+    <string name="quick_link_expired">你上次的連結（%1$s）已在 Reze 結束時失效。快速連結每次都會改變：請取得新連結並交給你的代理程式。</string>
+    <string name="quick_link_relay">中繼</string>
+    <string name="quick_link_intro">從 claude.ai、ChatGPT 或另一台電腦上的代理存取這裡開啟的筆記。點按「取得連結」：Reze 會在這支手機上開啟免費的 Cloudflare 快速通道，不需帳號，也不需 Reze 伺服器。</string>
     <string name="quick_link_downloading">正在下載通道工具：%1$s / %2$s</string>
     <string name="quick_link_first_use">第一次取得連結時，會將 Cloudflare 的通道工具（約 30 MB）下載到 Reze。</string>
+    <string name="quick_link_online_body">在你點按「停止」或關閉 Reze 之前，代理都能存取這裡開啟的筆記。</string>
+    <string name="quick_link_paste">在 claude.ai 或 ChatGPT 中將它貼上為自訂連接器。它包含你的權杖，請妥善保密。每次取得連結時位址都會改變。</string>
     <string name="quick_link_header_only">僅憑此連結會被拒絕：代理必須在標頭中傳送存取權杖（Authorization: Bearer）。</string>
     <string name="token_in_link_help">快速連結是公開的，因此每個請求都必須帶有你的私人權杖。放在連結中可用於 claude.ai 和 ChatGPT；關閉後，代理必須在標頭中傳送它。</string>
     <string name="rename_item">重新命名 %1$s</string>
@@ -559,33 +569,4 @@
     <string name="scan_pairing">掃描配對碼</string>
     <string name="scan_guide">將另一部裝置上的 QR 碼對準框內。</string>
     <string name="scan_unavailable">無法使用相機。請在設定中允許使用相機，或開啟配對檔案。</string>
-    <!-- Settings › Agent connection -->
-    <string name="ai_where">你的 AI 在哪裡？</string>
-    <string name="ai_on_computer">在電腦上</string>
-    <string name="ai_elsewhere">在其他地方</string>
-    <string name="ai_get_link">取得連結，然後貼到你的 AI 中。</string>
-    <string name="ai_paste_web">在 AI 的設定中將它貼上為自訂連接器。</string>
-    <string name="ai_paste_computer">在你的應用程式中將它新增為遠端伺服器。</string>
-    <string name="ai_expired">你上次的連結已失效。請取得新連結並提供給你的 AI。</string>
-    <string name="ai_link_changes">此連結每次都會改變，關閉 Reze 後失效。</string>
-    <string name="ai_devices">你的裝置</string>
-    <string name="ai_devices_desc">新增或移除裝置，或使用自己的伺服器。</string>
-    <string name="ai_advanced">進階</string>
-    <string name="ai_advanced_desc">通道、存取權杖和手動設定。</string>
-    <string name="ai_open_pairing">開啟設定檔或配對檔</string>
-    <string name="ai_first_device">第一台裝置：請在 15 分鐘內開啟伺服器的設定檔。</string>
-    <string name="ai_other_device">其他裝置：在第一台裝置上按「新增裝置」，然後在這裡開啟它的檔案。</string>
-    <string name="ai_add_device">新增裝置</string>
-    <string name="ai_refresh">重新整理裝置</string>
-    <string name="ai_remove_all">移除所有裝置</string>
-    <string name="ai_confirm">再按一次確認</string>
-    <string name="ai_this_phone">這支手機</string>
-    <string name="ai_computer">電腦</string>
-    <string name="ai_once">此代碼只能在五分鐘內使用一次。請勿外洩。</string>
-    <string name="ai_temporary">暫時連結</string>
-    <string name="ai_disclosure">任何擁有 AI 連結的人都能搜尋、開啟、建立、編輯及匯出此資料夾中的筆記，並存取已開啟的分頁。</string>
-    <string name="ai_share">分享分頁和工作資料夾</string>
-    <string name="ai_update_relay">請更新中繼 Worker 並重新連線。</string>
-    <string name="ai_offline">離線</string>
-    <string name="ai_remove">移除</string>
 </resources>
