@@ -3314,17 +3314,15 @@ internal fun OpenNotesGlyph() {
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-            listOf(Triple("computer", R.string.ai_on_computer, "Claude Code, Codex, Cursor"), Triple("elsewhere", R.string.ai_elsewhere, "claude.ai, ChatGPT")).forEachIndexed { index, (key, name, apps) ->
+            listOf("computer" to R.string.ai_on_computer, "elsewhere" to R.string.ai_elsewhere).forEachIndexed { index, (key, name) ->
                 ToggleButton(checked = where == key, onCheckedChange = { where = key }, shapes = connectedShapes(index, 1), colors = connectedColors(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 72.dp).semantics { role = Role.RadioButton }) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(stringResource(name), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                        Text(apps, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                    }
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).semantics { role = Role.RadioButton }) {
+                    Text(stringResource(name), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
                 }
             }
         }
+        Text(if (where == "computer") "Claude Code, Codex, Cursor…" else "claude.ai, ChatGPT…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val paste = stringResource(if (where == "computer") R.string.ai_paste_computer else R.string.ai_paste_web)
         // The paired relay's link when there is one, else a quick link. A quick
         // link left running always shows, so it can be stopped.
@@ -3350,6 +3348,12 @@ internal fun OpenNotesGlyph() {
             AiDisclosure()
         }
         if (config == null || quickOn) QuickLinkCard(activity, paste)
+        FilledTonalButton(modifier = Modifier.fillMaxWidth(), onClick = {
+            place = "main"
+            runCatching { activity.assets.open("bundled/reze-skill.zip").use { it.readBytes() } }
+                .onSuccess { bytes -> skillExport("reze-skill.zip", bytes) }
+                .onFailure { message = activity.getString(R.string.could_not_load_skill, it.message.orEmpty()) }
+        }) { Text(stringResource(R.string.export_skill)) }
         Said("main")
         AgentDisclosureRow(stringResource(R.string.ai_devices), stringResource(R.string.ai_devices_desc), devicesOpen) { devicesOpen = !devicesOpen }
         if (devicesOpen) {
@@ -3454,12 +3458,6 @@ internal fun OpenNotesGlyph() {
         AgentDisclosureRow(stringResource(R.string.ai_advanced), stringResource(R.string.ai_advanced_desc), advancedOpen) { advancedOpen = !advancedOpen }
         if (advancedOpen) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilledTonalButton(onClick = {
-                    place = "advanced"
-                    runCatching { activity.assets.open("bundled/reze-skill.zip").use { it.readBytes() } }
-                        .onSuccess { bytes -> skillExport("reze-skill.zip", bytes) }
-                        .onFailure { message = activity.getString(R.string.could_not_load_skill, it.message.orEmpty()) }
-                }) { Text(stringResource(R.string.export_skill)) }
                 OutlinedButton(onClick = {
                     place = "advanced"
                     val skill = runCatching { activity.assets.open("bundled/reze-agent-SKILL.md").bufferedReader().use { it.readText() } }.getOrNull()

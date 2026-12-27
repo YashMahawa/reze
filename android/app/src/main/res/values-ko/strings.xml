@@ -571,7 +571,7 @@
     <string name="ai_devices">내 기기</string>
     <string name="ai_devices_desc">기기를 추가하거나 제거하고, 직접 운영하는 서버를 사용하세요.</string>
     <string name="ai_advanced">고급</string>
-    <string name="ai_advanced_desc">액세스 토큰, 수동 설정, 가이드 및 스킬.</string>
+    <string name="ai_advanced_desc">터널, 액세스 토큰, 수동 설정.</string>
     <string name="ai_open_pairing">설정 또는 페어링 파일 열기</string>
     <string name="ai_first_device">첫 번째 기기: 15분 안에 서버의 설정 파일을 여세요.</string>
     <string name="ai_other_device">다른 기기: 첫 번째 기기에서 기기 추가를 누른 다음 해당 파일을 여기에서 여세요.</string>

@@ -571,7 +571,7 @@
     <string name="ai_devices">Thiết bị của bạn</string>
     <string name="ai_devices_desc">Thêm hoặc gỡ thiết bị, hoặc dùng máy chủ của riêng bạn.</string>
     <string name="ai_advanced">Nâng cao</string>
-    <string name="ai_advanced_desc">Mã truy cập, thiết lập thủ công, hướng dẫn và skill.</string>
+    <string name="ai_advanced_desc">Đường hầm, mã truy cập và thiết lập thủ công.</string>
     <string name="ai_open_pairing">Mở tệp thiết lập hoặc ghép nối</string>
     <string name="ai_first_device">Thiết bị đầu tiên: mở tệp thiết lập từ máy chủ của bạn trong vòng 15 phút.</string>
     <string name="ai_other_device">Thiết bị khác: nhấn Thêm thiết bị trên thiết bị đầu tiên, rồi mở tệp của nó tại đây.</string>

@@ -580,7 +580,7 @@
     <string name="ai_devices">Ваші пристрої</string>
     <string name="ai_devices_desc">Додавайте чи вилучайте пристрої або використовуйте власний сервер.</string>
     <string name="ai_advanced">Додатково</string>
-    <string name="ai_advanced_desc">Токен доступу, ручне налаштування, посібники та навичка.</string>
+    <string name="ai_advanced_desc">Тунель, токен доступу та ручне налаштування.</string>
     <string name="ai_open_pairing">Відкрити файл налаштування або сполучення</string>
     <string name="ai_first_device">Перший пристрій: відкрийте файл налаштування зі свого сервера протягом 15 хвилин.</string>
     <string name="ai_other_device">Інший пристрій: натисніть «Додати пристрій» на першому й відкрийте його файл тут.</string>

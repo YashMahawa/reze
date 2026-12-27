@@ -574,7 +574,7 @@
     <string name="ai_devices">Je apparaten</string>
     <string name="ai_devices_desc">Voeg apparaten toe, verwijder ze of gebruik je eigen server.</string>
     <string name="ai_advanced">Geavanceerd</string>
-    <string name="ai_advanced_desc">Toegangstoken, handmatige instelling, handleidingen en de skill.</string>
+    <string name="ai_advanced_desc">Tunnel, toegangstoken en handmatige installatie.</string>
     <string name="ai_open_pairing">Installatie- of koppelbestand openen</string>
     <string name="ai_first_device">Eerste apparaat: open het installatiebestand van je server binnen 15 minuten.</string>
     <string name="ai_other_device">Ander apparaat: druk op het eerste op Apparaat toevoegen en open het bestand hier.</string>

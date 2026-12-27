@@ -571,7 +571,7 @@
     <string name="ai_devices">你的裝置</string>
     <string name="ai_devices_desc">新增或移除裝置，或使用自己的伺服器。</string>
     <string name="ai_advanced">進階</string>
-    <string name="ai_advanced_desc">存取權杖、手動設定、指南和技能。</string>
+    <string name="ai_advanced_desc">通道、存取權杖和手動設定。</string>
     <string name="ai_open_pairing">開啟設定檔或配對檔</string>
     <string name="ai_first_device">第一台裝置：請在 15 分鐘內開啟伺服器的設定檔。</string>
     <string name="ai_other_device">其他裝置：在第一台裝置上按「新增裝置」，然後在這裡開啟它的檔案。</string>

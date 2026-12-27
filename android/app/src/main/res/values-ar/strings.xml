@@ -586,7 +586,7 @@
     <string name="ai_devices">أجهزتك</string>
     <string name="ai_devices_desc">أضف أجهزة أو أزلها، أو استخدم خادمك الخاص.</string>
     <string name="ai_advanced">متقدم</string>
-    <string name="ai_advanced_desc">رمز الوصول والإعداد اليدوي والأدلة والمهارة.</string>
+    <string name="ai_advanced_desc">النفق ورمز الوصول والإعداد اليدوي.</string>
     <string name="ai_open_pairing">فتح ملف الإعداد أو الاقتران</string>
     <string name="ai_first_device">الجهاز الأول: افتح ملف الإعداد من خادمك خلال 15 دقيقة.</string>
     <string name="ai_other_device">جهاز آخر: اضغط «إضافة جهاز» على الجهاز الأول، ثم افتح ملفه هنا.</string>

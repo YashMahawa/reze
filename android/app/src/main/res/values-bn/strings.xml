@@ -574,7 +574,7 @@
     <string name="ai_devices">আপনার ডিভাইস</string>
     <string name="ai_devices_desc">ডিভাইস যোগ করুন বা সরান, অথবা নিজের সার্ভার ব্যবহার করুন।</string>
     <string name="ai_advanced">উন্নত</string>
-    <string name="ai_advanced_desc">অ্যাক্সেস টোকেন, ম্যানুয়াল সেটআপ, নির্দেশিকা ও স্কিল।</string>
+    <string name="ai_advanced_desc">টানেল, অ্যাক্সেস টোকেন ও ম্যানুয়াল সেটআপ।</string>
     <string name="ai_open_pairing">সেটআপ বা পেয়ারিং ফাইল খুলুন</string>
     <string name="ai_first_device">প্রথম ডিভাইস: ১৫ মিনিটের মধ্যে আপনার সার্ভারের সেটআপ ফাইল খুলুন।</string>
     <string name="ai_other_device">অন্য ডিভাইস: প্রথমটিতে “ডিভাইস যোগ করুন” চাপুন, তারপর তার ফাইল এখানে খুলুন।</string>

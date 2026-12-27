@@ -571,7 +571,7 @@
     <string name="ai_devices">你的设备</string>
     <string name="ai_devices_desc">添加或移除设备，或使用自己的服务器。</string>
     <string name="ai_advanced">高级</string>
-    <string name="ai_advanced_desc">访问令牌、手动设置、指南和技能。</string>
+    <string name="ai_advanced_desc">隧道、访问令牌和手动设置。</string>
     <string name="ai_open_pairing">打开设置文件或配对文件</string>
     <string name="ai_first_device">第一台设备：请在 15 分钟内打开服务器的设置文件。</string>
     <string name="ai_other_device">其他设备：在第一台设备上点击“添加设备”，然后在这里打开它的文件。</string>

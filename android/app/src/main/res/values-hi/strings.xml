@@ -574,7 +574,7 @@
     <string name="ai_devices">आपके डिवाइस</string>
     <string name="ai_devices_desc">डिवाइस जोड़ें या हटाएँ, या अपना सर्वर इस्तेमाल करें।</string>
     <string name="ai_advanced">उन्नत</string>
-    <string name="ai_advanced_desc">एक्सेस टोकन, मैन्युअल सेटअप, गाइड और स्किल।</string>
+    <string name="ai_advanced_desc">टनल, एक्सेस टोकन और मैन्युअल सेटअप।</string>
     <string name="ai_open_pairing">सेटअप या पेयरिंग फ़ाइल खोलें</string>
     <string name="ai_first_device">पहला डिवाइस: अपने सर्वर की सेटअप फ़ाइल 15 मिनट के भीतर खोलें।</string>
     <string name="ai_other_device">दूसरा डिवाइस: पहले डिवाइस पर “डिवाइस जोड़ें” दबाएँ, फिर उसकी फ़ाइल यहाँ खोलें।</string>

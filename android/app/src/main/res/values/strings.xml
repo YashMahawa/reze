@@ -621,7 +621,7 @@
     <string name="ai_devices">Your devices</string>
     <string name="ai_devices_desc">Add or remove devices, or use your own server.</string>
     <string name="ai_advanced">Advanced</string>
-    <string name="ai_advanced_desc">Access token, manual setup, guides and the skill.</string>
+    <string name="ai_advanced_desc">Tunnel, access token and manual setup.</string>
     <string name="ai_open_pairing">Open setup or pairing file</string>
     <string name="ai_first_device">First device: open the setup file from your server within 15 minutes.</string>
     <string name="ai_other_device">Another device: press Add device on the first one, then open its file here.</string>

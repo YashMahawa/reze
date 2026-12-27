@@ -577,7 +577,7 @@
     <string name="ai_devices">Vos appareils</string>
     <string name="ai_devices_desc">Ajoutez ou retirez des appareils, ou utilisez votre propre serveur.</string>
     <string name="ai_advanced">Avancé</string>
-    <string name="ai_advanced_desc">Jeton d’accès, configuration manuelle, guides et compétence.</string>
+    <string name="ai_advanced_desc">Tunnel, jeton d’accès et configuration manuelle.</string>
     <string name="ai_open_pairing">Ouvrir un fichier de configuration ou d’association</string>
     <string name="ai_first_device">Premier appareil : ouvrez le fichier de configuration de votre serveur dans les 15 minutes.</string>
     <string name="ai_other_device">Autre appareil : appuyez sur Ajouter un appareil sur le premier, puis ouvrez son fichier ici.</string>

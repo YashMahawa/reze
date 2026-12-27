@@ -577,7 +577,7 @@
     <string name="ai_devices">I tuoi dispositivi</string>
     <string name="ai_devices_desc">Aggiungi o rimuovi dispositivi, o usa il tuo server.</string>
     <string name="ai_advanced">Avanzate</string>
-    <string name="ai_advanced_desc">Token di accesso, configurazione manuale, guide e skill.</string>
+    <string name="ai_advanced_desc">Tunnel, token di accesso e configurazione manuale.</string>
     <string name="ai_open_pairing">Apri file di configurazione o associazione</string>
     <string name="ai_first_device">Primo dispositivo: apri il file di configurazione del tuo server entro 15 minuti.</string>
     <string name="ai_other_device">Altro dispositivo: premi Aggiungi dispositivo sul primo, poi apri qui il suo file.</string>

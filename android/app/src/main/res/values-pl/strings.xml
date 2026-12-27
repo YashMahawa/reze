@@ -580,7 +580,7 @@
     <string name="ai_devices">Twoje urządzenia</string>
     <string name="ai_devices_desc">Dodaj lub usuń urządzenia albo użyj własnego serwera.</string>
     <string name="ai_advanced">Zaawansowane</string>
-    <string name="ai_advanced_desc">Token dostępu, ręczna konfiguracja, przewodniki i skill.</string>
+    <string name="ai_advanced_desc">Tunel, token dostępu i ręczna konfiguracja.</string>
     <string name="ai_open_pairing">Otwórz plik konfiguracji lub parowania</string>
     <string name="ai_first_device">Pierwsze urządzenie: otwórz plik konfiguracji ze swojego serwera w ciągu 15 minut.</string>
     <string name="ai_other_device">Kolejne urządzenie: naciśnij Dodaj urządzenie na pierwszym, a potem otwórz tutaj jego plik.</string>
