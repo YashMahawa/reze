@@ -945,11 +945,14 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
                     val section = if (options.has("section")) activity.nativeAgent(JSONObject().put("action", "export_section").put("heading", options.get("section")), note.content) else null
                     options.remove("section"); options.remove("archive")
                     val content = section?.getString("text") ?: note.content
+                    val (body, assets) = when {
+                        format != "pdf" -> content to (if (request.optBoolean("privateDownload")) JSONObject() else model.nativeExportAssets(note, content))
+                        request.optBoolean("privateDownload") -> model.relayPdfInput(note, content)
+                        else -> model.pdfExportInput(note, content)
+                    }
                     activity.requestAgentExport(JSONObject().put("requestId", request.optString("requestId")).put("expectedRevision", base.getString("revision"))
                         .put("privateDownload", request.optBoolean("privateDownload"))
-                        .put("content", content).put("assets", if (request.optBoolean("privateDownload")) {
-                            if (format == "pdf") model.relayPdfAssets(note) else JSONObject()
-                        } else model.nativeExportAssets(note, content, pdf = format == "pdf"))
+                        .put("content", body).put("assets", assets)
                         .put("format", if (archive) "mdzip" else format).put("archive", archive).put("options", options)
                         .put("filename", request.optString("filename").ifBlank { noteStem(note.name).ifBlank { "Untitled" } }))
                     JSONObject().put("accepted", true).put("jobId", request.optString("requestId")).apply {
@@ -1095,7 +1098,8 @@ internal fun noteOpenMimeTypes(): Array<String> = arrayOf("text/*", "application
     fun renderNativePdf(note: Note, options: String) {
         scope.launch {
             try {
-                model.export(note.content, themedPdfOptions(options, pdfPrimary), model.nativeExportAssets(note, pdf = true))
+                val (markdown, assets) = model.pdfExportInput(note)
+                model.export(markdown, themedPdfOptions(options, pdfPrimary), assets)
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {

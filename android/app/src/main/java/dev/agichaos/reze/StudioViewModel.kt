@@ -2494,13 +2494,13 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
      * pointing at them, so a .reze carries every picture it shows. Pictures
      * that cannot be read (no folder access yet) and remote ones stay links.
      */
-    internal fun embedExternalImages(note: Note, content: String, assets: JSONObject): String {
+    internal fun embedExternalImages(note: Note, content: String, assets: JSONObject, allowed: (String) -> Boolean = { true }): String {
         val sources = JSONArray(markdownImageSourcesJson(content))
         var markdown = content
         var total = 0L
         for (index in 0 until sources.length()) {
             val source = sources.getString(index)
-            if (assets.has(source) || !isEmbeddableImageSource(source)) continue
+            if (assets.has(source) || !isEmbeddableImageSource(source) || !allowed(source)) continue
             if (media.validKey(source) && media.local(source, note.assetDirectory) != null) continue
             val data = runCatching {
                 if (source.startsWith("data:", ignoreCase = true)) {
@@ -2525,15 +2525,29 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
         return markdown
     }
     /** [note]'s local pictures that [content] uses, as base64 keyed by source; PDF keys must be plain names. */
-    // A personal download cannot import arbitrary app attachments or write to the configured save folder.
-    internal suspend fun relayPdfAssets(note: Note): JSONObject = withContext(Dispatchers.IO) {
-        val assets = media.portableAssets(note.assetDirectory)
-        JSONObject().apply { assets.keys().forEach { key -> if (isPdfStagingKey(key)) put(key, assets.get(key)) } }
-    }
-
     internal suspend fun nativeExportAssets(note: Note, content: String = note.content, pdf: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
         val all = runCatching { collectNativePortableAssets(note.copy(content = content)) }.getOrDefault(JSONObject())
         if (!pdf) all else JSONObject().apply { all.keys().forEach { key -> if (isPdfStagingKey(key)) put(key, all.get(key)) } }
+    }
+
+    /** The Markdown and pictures a PDF of [content] needs, including pictures kept beside the note. */
+    internal suspend fun pdfExportInput(note: Note, content: String = note.content): Pair<String, JSONObject> = withContext(Dispatchers.IO) {
+        val assets = nativeExportAssets(note, content, pdf = true)
+        embedExternalImages(note, content, assets) to assets
+    }
+
+    // A personal download cannot import arbitrary app attachments: only the note's bundle and the open folder.
+    internal suspend fun relayPdfInput(note: Note, content: String): Pair<String, JSONObject> = withContext(Dispatchers.IO) {
+        val portable = media.portableAssets(note.assetDirectory)
+        val assets = JSONObject().apply { portable.keys().forEach { key -> if (isPdfStagingKey(key)) put(key, portable.get(key)) } }
+        embedExternalImages(note, content, assets) { source ->
+            source.startsWith("data:", ignoreCase = true) || runCatching {
+                val path = validateRelativeAssetSource(source)
+                require(!path.contains('\\') && !path.contains(':') && path.split('/').all { it.isNotBlank() && !it.startsWith('.') })
+                val target = resolveReaderAsset(note.id, source).second.target
+                target is ReaderAssetTarget.SafDocument && relativeInOpenFolder(target.uri) != null
+            }.getOrDefault(false)
+        } to assets
     }
     /** Writes [note] as a portable .reze to the destination or share target already chosen. */
     fun exportPortable(note: Note = mutable.value.active) = viewModelScope.launch {
