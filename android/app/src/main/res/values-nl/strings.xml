@@ -311,9 +311,6 @@
     <string name="latex_autofix">LaTeX automatisch herstellen bij plakken</string>
     <string name="latex_autofix_desc">Standaard uit. Herstelt gecontroleerde LaTeX-fouten in geplakte tekst in Bron en Live. Code, links en bestaande formules worden beschermd; Ongedaan maken zet het plakken terug.</string>
     <string name="spelling_desc">Standaard uit. Offline spelling ondersteunt Engels, Frans en Spaans. Zet de eigenschap lang van de notitie op en, fr of es om de systeemtaal te overschrijven. Grammatica vindt herhaalde woorden en controleert a/an in het Engels.</string>
-    <string name="selected_text">Geselecteerde tekst</string>
-    <string name="selection_assistant">Selectieassistent</string>
-    <string name="selection_desc">Selecteer tekst en gebruik Zoeken met Google of Vragen in de selectiebalk. Vragen kopieert de tekst en opent de assistent, zodat je hem plakt en nakijkt; er wordt nooit automatisch iets verstuurd.</string>
     <string name="python_and_windows">Python en vensters</string>
     <string name="shortcuts_desc">Sneltoetsen voor een hardwaretoetsenbord: Ctrl+Shift+F zoekt in alle notities, Ctrl+F zoekt in de huidige notitie en Esc sluit overlays.</string>
     <string name="python_desc">NumPy en Matplotlib draaien lokaal in een apart proces. Code draait alleen als je op Uitvoeren tikt; nooit automatisch bij openen of exporteren.</string>

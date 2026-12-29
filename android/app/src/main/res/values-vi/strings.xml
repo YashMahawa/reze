@@ -310,9 +310,6 @@
     <string name="latex_autofix">Tự sửa LaTeX khi dán</string>
     <string name="latex_autofix_desc">Tắt theo mặc định. Sửa các lỗi LaTeX đã xác minh trong văn bản dán ở Mã nguồn và Trực tiếp. Mã, liên kết và công thức có sẵn được bảo vệ; Hoàn tác khôi phục văn bản đã dán.</string>
     <string name="spelling_desc">Tắt theo mặc định. Kiểm tra chính tả ngoại tuyến hỗ trợ tiếng Anh, Pháp và Tây Ban Nha. Đặt thuộc tính lang của ghi chú thành en, fr hoặc es để thay cho ngôn ngữ hệ thống. Kiểm tra ngữ pháp đánh dấu từ lặp và kiểm tra a/an trong tiếng Anh.</string>
-    <string name="selected_text">Văn bản đã chọn</string>
-    <string name="selection_assistant">Trợ lý vùng chọn</string>
-    <string name="selection_desc">Chọn văn bản và dùng Tìm bằng Google hoặc Hỏi trên thanh công cụ vùng chọn. Hỏi sẽ sao chép văn bản và mở trợ lý để bạn dán và xem lại; không bao giờ tự gửi yêu cầu.</string>
     <string name="python_and_windows">Python &amp; cửa sổ</string>
     <string name="shortcuts_desc">Phím tắt bàn phím vật lý: Ctrl+Shift+F để tìm trong mọi ghi chú, Ctrl+F để tìm trong ghi chú hiện tại, Esc để đóng lớp phủ.</string>
     <string name="python_desc">NumPy và Matplotlib chạy cục bộ trong một tiến trình riêng. Mã chỉ chạy khi bạn nhấn Chạy, không bao giờ tự chạy khi mở hoặc xuất.</string>

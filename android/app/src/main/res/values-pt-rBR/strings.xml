@@ -312,9 +312,6 @@
     <string name="latex_autofix">Correção automática de LaTeX ao colar</string>
     <string name="latex_autofix_desc">Desativado por padrão. Corrige erros de LaTeX validados no texto colado em Código e Ao vivo. Código, links e fórmulas existentes são protegidos; Desfazer restaura a colagem.</string>
     <string name="spelling_desc">Desativado por padrão. A ortografia offline funciona em inglês, francês e espanhol. Defina a propriedade lang da nota como en, fr ou es para substituir o idioma do sistema. A gramática detecta palavras repetidas e verifica a/an em inglês.</string>
-    <string name="selected_text">Texto selecionado</string>
-    <string name="selection_assistant">Assistente de seleção</string>
-    <string name="selection_desc">Selecione um texto e use Pesquisar no Google ou Perguntar na barra de seleção. Perguntar copia o texto e abre o assistente para você colar e revisar; nunca envia um prompt automaticamente.</string>
     <string name="python_and_windows">Python e janelas</string>
     <string name="shortcuts_desc">Atalhos de teclado físico: Ctrl+Shift+F pesquisa em todas as notas, Ctrl+F localiza na nota atual e Esc fecha sobreposições.</string>
     <string name="python_desc">NumPy e Matplotlib rodam localmente em um processo separado. O código só roda quando você toca em Executar; nunca automaticamente ao abrir ou exportar.</string>

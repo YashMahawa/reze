@@ -311,9 +311,6 @@
     <string name="latex_autofix">LaTeX beim Einfügen automatisch reparieren</string>
     <string name="latex_autofix_desc">Standardmäßig aus. Repariert geprüfte LaTeX-Fehler in eingefügtem Text in Quelltext und Live. Code, Links und vorhandene Formelfragmente sind geschützt; „Rückgängig“ stellt das Eingefügte wieder her.</string>
     <string name="spelling_desc">Standardmäßig aus. Die Offline-Rechtschreibprüfung unterstützt Englisch, Französisch und Spanisch. Setze die lang-Eigenschaft der Notiz auf en, fr oder es, um die Systemsprache zu überschreiben. Die Grammatikprüfung findet doppelte Wörter und prüft im Englischen a/an.</string>
-    <string name="selected_text">Markierter Text</string>
-    <string name="selection_assistant">Auswahl-Assistent</string>
-    <string name="selection_desc">Markiere Text und nutze „Google-Suche“ oder „Fragen“ in der Auswahlleiste. „Fragen“ kopiert den Text und öffnet den Assistenten, damit du ihn einfügen und prüfen kannst; es sendet nie automatisch eine Anfrage.</string>
     <string name="python_and_windows">Python &amp; Fenster</string>
     <string name="shortcuts_desc">Tastenkürzel für Hardwaretastaturen: Strg+Umschalt+F sucht in allen Notizen, Strg+F sucht in der aktuellen Notiz und Esc schließt Overlays.</string>
     <string name="python_desc">NumPy und Matplotlib laufen lokal in einem separaten Prozess. Code läuft nur, wenn du auf „Ausführen“ tippst, nie automatisch beim Öffnen oder Exportieren.</string>

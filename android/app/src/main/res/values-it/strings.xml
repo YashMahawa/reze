@@ -312,9 +312,6 @@
     <string name="latex_autofix">Correzione automatica LaTeX quando incolli</string>
     <string name="latex_autofix_desc">Disattivato per impostazione predefinita. Corregge errori LaTeX verificati nel testo incollato in Sorgente e Live. Codice, link e formule esistenti sono protetti; Annulla ripristina l\'incolla.</string>
     <string name="spelling_desc">Disattivato per impostazione predefinita. L\'ortografia offline supporta inglese, francese e spagnolo. Imposta la proprietà lang della nota su en, fr o es per ignorare la lingua di sistema. La grammatica rileva parole ripetute e controlla a/an in inglese.</string>
-    <string name="selected_text">Testo selezionato</string>
-    <string name="selection_assistant">Assistente di selezione</string>
-    <string name="selection_desc">Seleziona del testo e usa Cerca su Google o Chiedi nella barra di selezione. Chiedi copia il testo e apre l\'assistente perché tu lo incolli e lo controlli; non invia mai una richiesta automaticamente.</string>
     <string name="python_and_windows">Python e finestre</string>
     <string name="shortcuts_desc">Scorciatoie da tastiera fisica: Ctrl+Maiusc+F cerca in tutte le note, Ctrl+F cerca nella nota corrente ed Esc chiude i pannelli.</string>
     <string name="python_desc">NumPy e Matplotlib vengono eseguiti in locale in un processo separato. Il codice viene eseguito solo quando premi Esegui; mai automaticamente all\'apertura o all\'esportazione.</string>

@@ -313,9 +313,6 @@
     <string name="latex_autofix">Automatyczna poprawka LaTeX przy wklejaniu</string>
     <string name="latex_autofix_desc">Domyślnie wyłączone. Poprawia zweryfikowane błędy LaTeX we wklejonym tekście w trybach Źródło i Na żywo. Kod, linki i istniejące wzory są chronione; Cofnij przywraca wklejony tekst.</string>
     <string name="spelling_desc">Domyślnie wyłączone. Pisownia offline obsługuje angielski, francuski i hiszpański. Ustaw właściwość lang notatki na en, fr lub es, aby zastąpić język systemu. Gramatyka wykrywa powtórzone słowa i sprawdza a/an w angielskim.</string>
-    <string name="selected_text">Zaznaczony tekst</string>
-    <string name="selection_assistant">Asystent zaznaczenia</string>
-    <string name="selection_desc">Zaznacz tekst i użyj opcji Szukaj w Google lub Zapytaj na pasku zaznaczenia. Zapytaj kopiuje tekst i otwiera asystenta, abyś wkleił go i sprawdził; nigdy nie wysyła zapytania automatycznie.</string>
     <string name="python_and_windows">Python i okna</string>
     <string name="shortcuts_desc">Skróty klawiatury sprzętowej: Ctrl+Shift+F szuka we wszystkich notatkach, Ctrl+F w bieżącej notatce, a Esc zamyka nakładki.</string>
     <string name="python_desc">NumPy i Matplotlib działają lokalnie w osobnym procesie. Kod uruchamia się tylko po naciśnięciu Uruchom; nigdy automatycznie przy otwieraniu ani eksporcie.</string>

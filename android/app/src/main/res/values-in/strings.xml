@@ -310,9 +310,6 @@
     <string name="latex_autofix">Perbaiki LaTeX otomatis saat menempel</string>
     <string name="latex_autofix_desc">Mati secara default. Memperbaiki kesalahan LaTeX yang terverifikasi pada teks tempelan di Sumber dan Langsung. Kode, tautan, dan rumus yang ada dilindungi; Urungkan mengembalikan teks tempelan.</string>
     <string name="spelling_desc">Mati secara default. Pemeriksaan ejaan offline mendukung bahasa Inggris, Prancis, dan Spanyol. Setel properti lang catatan ke en, fr, atau es untuk mengganti bahasa sistem. Pemeriksaan tata bahasa menandai kata berulang dan memeriksa a/an dalam bahasa Inggris.</string>
-    <string name="selected_text">Teks terpilih</string>
-    <string name="selection_assistant">Asisten pilihan</string>
-    <string name="selection_desc">Pilih teks dan gunakan Telusuri dengan Google atau Tanya di bilah alat pilihan. Tanya menyalin teks dan membuka asisten agar Anda dapat menempel dan meninjaunya; tidak pernah mengirim permintaan secara otomatis.</string>
     <string name="python_and_windows">Python &amp; jendela</string>
     <string name="shortcuts_desc">Pintasan keyboard fisik: Ctrl+Shift+F untuk mencari di semua catatan, Ctrl+F untuk mencari di catatan saat ini, Esc untuk menutup lapisan.</string>
     <string name="python_desc">NumPy dan Matplotlib berjalan secara lokal dalam proses terpisah. Kode hanya berjalan saat Anda mengetuk Jalankan, tidak pernah otomatis saat membuka atau mengekspor.</string>

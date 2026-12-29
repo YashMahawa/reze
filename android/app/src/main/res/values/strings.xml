@@ -349,9 +349,6 @@
     <string name="latex_autofix">LaTeX autofix on paste</string>
     <string name="latex_autofix_desc">Off by default. Repairs validated LaTeX errors in pasted text in Source and Live. Code, links and existing formula fragments are protected; Undo restores the paste.</string>
     <string name="spelling_desc">Off by default. Offline spelling supports English, French and Spanish. Set the note’s lang property to en, fr or es to override the system language. Grammar checks repeated words and adds a/an checks in English.</string>
-    <string name="selected_text">Selected text</string>
-    <string name="selection_assistant">Selection assistant</string>
-    <string name="selection_desc">Select text and use Search Google or Ask in the selection toolbar. Ask copies the text and opens the assistant for you to paste and review; it never submits a prompt automatically.</string>
     <string name="python_and_windows">Python &amp; windows</string>
     <string name="shortcuts_desc">Hardware keyboard shortcuts: Ctrl+Shift+F searches across notes, Ctrl+F finds in the current note, and Esc dismisses overlays.</string>
     <string name="python_desc">Python runs locally in a separate worker, only when you press Run, never on open or export. Add packages such as NumPy in Settings › Python.</string>

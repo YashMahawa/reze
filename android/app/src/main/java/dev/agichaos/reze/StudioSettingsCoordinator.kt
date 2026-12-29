@@ -171,12 +171,6 @@ internal class StudioSettingsCoordinator(
         prefs.edit().apply { spellCheck?.let { putBoolean("spellCheck", it) }; grammarCheck?.let { putBoolean("grammarCheck", it) } }.apply()
     }
 
-    fun selectionAssistant(value: String) {
-        if (SelectionActions.assistants.none { it.first == value }) return
-        changeState { it.copy(selectionAssistant = value) }
-        prefs.edit().putString("selectionAssistant", value).apply()
-    }
-
     fun latexAutofix(enabled: Boolean) { changeState { it.copy(latexAutofix = enabled) }; prefs.edit().putBoolean("latexAutofix", enabled).apply() }
     fun youtubeCards(enabled: Boolean) { changeState { it.copy(youtubeCards = enabled) }; prefs.edit().putBoolean("youtubeCards", enabled).apply() }
     fun formatButtons(enabled: Boolean) { changeState { it.copy(formatButtons = enabled) }; prefs.edit().putBoolean("formatButtons", enabled).apply() }

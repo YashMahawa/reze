@@ -3178,10 +3178,6 @@ internal fun OpenNotesGlyph() {
                 SwitchRow(stringResource(R.string.latex_autofix), state.latexAutofix, onChange = model::latexAutofix)
                 Text(stringResource(R.string.latex_autofix_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (section == "Writing & shortcuts") SettingsGroup(stringResource(R.string.selected_text)) {
-                Choice(stringResource(R.string.selection_assistant), state.selectionAssistant, SelectionActions.assistants, model::selectionAssistant)
-                Text(stringResource(R.string.selection_desc),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             if (section == "Writing & shortcuts") SettingsGroup(stringResource(R.string.python_and_windows)) {
                 Text(stringResource(R.string.shortcuts_desc), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.python_desc), style = MaterialTheme.typography.bodyMedium)

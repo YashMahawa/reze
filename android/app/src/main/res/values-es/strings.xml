@@ -312,9 +312,6 @@
     <string name="latex_autofix">Corrección automática de LaTeX al pegar</string>
     <string name="latex_autofix_desc">Desactivado por defecto. Corrige errores de LaTeX comprobados en el texto pegado en Código y En vivo. El código, los enlaces y las fórmulas existentes se protegen; Deshacer restaura lo pegado.</string>
     <string name="spelling_desc">Desactivado por defecto. La ortografía sin conexión admite inglés, francés y español. Define la propiedad lang de la nota como en, fr o es para no usar el idioma del sistema. La gramática detecta palabras repetidas y revisa a/an en inglés.</string>
-    <string name="selected_text">Texto seleccionado</string>
-    <string name="selection_assistant">Asistente de selección</string>
-    <string name="selection_desc">Selecciona texto y usa Buscar en Google o Preguntar en la barra de selección. Preguntar copia el texto y abre el asistente para que lo pegues y revises; nunca envía una consulta automáticamente.</string>
     <string name="python_and_windows">Python y ventanas</string>
     <string name="shortcuts_desc">Atajos de teclado físico: Ctrl+Mayús+F busca en todas las notas, Ctrl+F busca en la nota actual y Esc cierra las superposiciones.</string>
     <string name="python_desc">NumPy y Matplotlib se ejecutan localmente en un proceso aparte. El código solo se ejecuta al pulsar Ejecutar; nunca al abrir ni al exportar.</string>

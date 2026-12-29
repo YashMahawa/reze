@@ -315,9 +315,6 @@
     <string name="latex_autofix">إصلاح LaTeX تلقائيًا عند اللصق</string>
     <string name="latex_autofix_desc">متوقف افتراضيًا. يصلح أخطاء LaTeX التي تم التحقق منها في النص الملصق في المصدر والمباشر. التعليمات البرمجية والروابط والصيغ الموجودة محمية؛ ويعيد التراجع النص الملصق.</string>
     <string name="spelling_desc">متوقف افتراضيًا. يدعم التدقيق الإملائي دون اتصال الإنجليزية والفرنسية والإسبانية. اضبط خاصية lang للملاحظة على en أو fr أو es لتجاوز لغة النظام. يكتشف التدقيق النحوي الكلمات المكررة ويتحقق من a/an في الإنجليزية.</string>
-    <string name="selected_text">النص المحدد</string>
-    <string name="selection_assistant">مساعد التحديد</string>
-    <string name="selection_desc">حدّد نصًا واستخدم «البحث في Google» أو «اسأل» في شريط أدوات التحديد. ينسخ «اسأل» النص ويفتح المساعد لتلصقه وتراجعه؛ ولا يرسل أي طلب تلقائيًا أبدًا.</string>
     <string name="python_and_windows">Python والنوافذ</string>
     <string name="shortcuts_desc">اختصارات لوحة المفاتيح الفعلية: Ctrl+Shift+F للبحث في كل الملاحظات، وCtrl+F للبحث في الملاحظة الحالية، وEsc لإغلاق الطبقات العلوية.</string>
     <string name="python_desc">يعمل NumPy وMatplotlib محليًا في عملية منفصلة. لا تُشغَّل التعليمات البرمجية إلا عند الضغط على تشغيل، ولا تعمل تلقائيًا عند الفتح أو التصدير أبدًا.</string>

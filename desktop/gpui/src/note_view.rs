@@ -1350,25 +1350,6 @@ impl NoteView {
         }
         clipboard.push(("ctx-select-all".into(), tr("Select all").into(), false, Some(Box::new(|view, window, cx| view.select_all(&SelectAll, window, cx)))));
         sections.push(clipboard);
-        if selected {
-            let (google, chat) = (menu.selection.clone(), menu.selection.clone());
-            sections.push(vec![
-                ("ctx-google".into(), tr("Search Google").into(), false, Some(Box::new(move |_, _, cx| {
-                    let url = format!("https://www.google.com/search?q={}", percent_encode(google.trim()));
-                    if url.len() > 8000 {
-                        cx.emit(NoteEvent::Notify(crate::i18n::tr("This selection is too long for a search. Select a smaller excerpt.").into(), None));
-                    } else {
-                        crate::links::open_url(&url, cx);
-                    }
-                }))),
-                ("ctx-chatgpt".into(), tr("Ask ChatGPT…").into(), false, Some(Box::new(move |_, _, cx| {
-                    // As GTK: the excerpt goes to the clipboard, to review before sending.
-                    cx.write_to_clipboard(ClipboardItem::new_string(chat.clone()));
-                    crate::links::open_url("https://chatgpt.com/", cx);
-                    cx.emit(NoteEvent::Notify(crate::i18n::tr("Selected text copied. Paste it into ChatGPT, review it, then send.").into(), None));
-                }))),
-            ]);
-        }
         let mut note: Vec<(SharedString, String, bool, Option<Run>)> = Vec::new();
         if editable {
             note.push(("ctx-insert".into(), tr("Insert image or file…").into(), false, Some(Box::new(|_, window, cx| window.dispatch_action(Box::new(crate::actions::InsertMedia), cx)))));
@@ -5773,8 +5754,6 @@ fn menu_icon(row: &str) -> Option<&'static str> {
         "ctx-paste" => "ContentPaste",
         "ctx-paste-plain" => "PastePlain",
         "ctx-select-all" => "SelectAll",
-        "ctx-google" => "Search",
-        "ctx-chatgpt" => "Chat",
         "ctx-find" => "MagnifyingGlass",
         "ctx-live" => "EditNote",
         "ctx-reload" => "ArrowClockwise",
@@ -5794,7 +5773,7 @@ fn every_menu_row_has_an_icon() {
     for (at, icon) in copies.iter().enumerate() {
         assert!(icon.is_some() && !copies[at + 1..].contains(icon), "each copy row has its own icon");
     }
-    for row in ["ctx-copy", "ctx-reload", "ctx-spell-0", "ctx-step-3", "ctx-copy-Png", "ctx-chatgpt"] {
+    for row in ["ctx-copy", "ctx-reload", "ctx-spell-0", "ctx-step-3", "ctx-copy-Png"] {
         assert!(menu_icon(row).is_some(), "{row}");
     }
 }
@@ -6197,24 +6176,6 @@ pub struct ContextMenu {
     /// A deck's steps, listed from its counter: (deck, shown, names).
     steps: Option<(usize, usize, Vec<SharedString>)>,
     serial: u64,
-}
-
-/// A query for a web address (RFC 3986 unreserved characters kept).
-fn percent_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() * 3);
-    for byte in text.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
-            b' ' => out.push('+'),
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
-}
-
-#[test]
-fn search_queries_are_percent_encoded() {
-    assert_eq!(percent_encode("a b&c/ü"), "a+b%26c%2F%C3%BC");
 }
 
 #[test]

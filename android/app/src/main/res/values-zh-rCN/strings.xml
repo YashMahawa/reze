@@ -310,9 +310,6 @@
     <string name="latex_autofix">粘贴时自动修复 LaTeX</string>
     <string name="latex_autofix_desc">默认关闭。在源码和实时模式中修复粘贴文本中经过验证的 LaTeX 错误。代码、链接和现有公式会受到保护；撤销可恢复粘贴的内容。</string>
     <string name="spelling_desc">默认关闭。离线拼写检查支持英语、法语和西班牙语。将笔记的 lang 属性设为 en、fr 或 es 可覆盖系统语言。语法检查会找出重复的词，并检查英语中的 a/an。</string>
-    <string name="selected_text">选中文本</string>
-    <string name="selection_assistant">选择助手</string>
-    <string name="selection_desc">选中文本后，可在选择工具栏中使用“Google 搜索”或“提问”。“提问”会复制文本并打开助手，供您粘贴并查看；它绝不会自动发送提示。</string>
     <string name="python_and_windows">Python 和窗口</string>
     <string name="shortcuts_desc">实体键盘快捷键：Ctrl+Shift+F 在所有笔记中搜索，Ctrl+F 在当前笔记中查找，Esc 关闭浮层。</string>
     <string name="python_desc">NumPy 和 Matplotlib 在独立进程中本地运行。代码只在点按“运行”时执行，打开或导出时绝不会自动运行。</string>

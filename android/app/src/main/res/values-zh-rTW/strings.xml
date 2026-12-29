@@ -310,9 +310,6 @@
     <string name="latex_autofix">貼上時自動修正 LaTeX</string>
     <string name="latex_autofix_desc">預設關閉。在原始碼和即時模式中修正貼上文字中經過驗證的 LaTeX 錯誤。程式碼、連結和現有公式會受到保護；復原可還原貼上的內容。</string>
     <string name="spelling_desc">預設關閉。離線拼字檢查支援英文、法文和西班牙文。將筆記的 lang 屬性設為 en、fr 或 es 即可覆寫系統語言。文法檢查會找出重複的字，並檢查英文的 a/an。</string>
-    <string name="selected_text">選取的文字</string>
-    <string name="selection_assistant">選取小幫手</string>
-    <string name="selection_desc">選取文字後，可在選取工具列使用「Google 搜尋」或「詢問」。「詢問」會複製文字並開啟小幫手，讓你貼上並檢查；絕不會自動送出提示。</string>
     <string name="python_and_windows">Python 和視窗</string>
     <string name="shortcuts_desc">實體鍵盤快速鍵：Ctrl+Shift+F 搜尋所有筆記，Ctrl+F 在目前筆記中尋找，Esc 關閉浮層。</string>
     <string name="python_desc">NumPy 和 Matplotlib 在獨立程序中於本機執行。程式碼只在你按下「執行」時運作，開啟或匯出時絕不會自動執行。</string>

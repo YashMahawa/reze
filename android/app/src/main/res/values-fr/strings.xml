@@ -312,9 +312,6 @@
     <string name="latex_autofix">Correction auto du LaTeX au collage</string>
     <string name="latex_autofix_desc">Désactivé par défaut. Corrige les erreurs LaTeX vérifiées dans le texte collé en Source et en Direct. Le code, les liens et les formules existantes sont protégés ; Annuler rétablit le collage.</string>
     <string name="spelling_desc">Désactivé par défaut. L\'orthographe hors ligne prend en charge l\'anglais, le français et l\'espagnol. Définissez la propriété lang de la note sur en, fr ou es pour ignorer la langue du système. La grammaire repère les mots répétés et vérifie a/an en anglais.</string>
-    <string name="selected_text">Texte sélectionné</string>
-    <string name="selection_assistant">Assistant de sélection</string>
-    <string name="selection_desc">Sélectionnez du texte et utilisez Rechercher sur Google ou Demander dans la barre de sélection. Demander copie le texte et ouvre l\'assistant pour que vous le colliez et le relisiez ; aucune requête n\'est envoyée automatiquement.</string>
     <string name="python_and_windows">Python et fenêtres</string>
     <string name="shortcuts_desc">Raccourcis du clavier physique : Ctrl+Maj+F cherche dans toutes les notes, Ctrl+F dans la note actuelle, et Échap ferme les panneaux.</string>
     <string name="python_desc">NumPy et Matplotlib s\'exécutent localement dans un processus séparé. Le code ne s\'exécute que lorsque vous appuyez sur Exécuter ; jamais à l\'ouverture ni à l\'export.</string>

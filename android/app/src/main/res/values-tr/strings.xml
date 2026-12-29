@@ -311,9 +311,6 @@
     <string name="latex_autofix">Yapıştırırken LaTeX\'i otomatik düzelt</string>
     <string name="latex_autofix_desc">Varsayılan olarak kapalı. Kaynak ve Canlı modda yapıştırılan metindeki doğrulanmış LaTeX hatalarını düzeltir. Kod, bağlantılar ve mevcut formüller korunur; Geri al yapıştırılan metni geri getirir.</string>
     <string name="spelling_desc">Varsayılan olarak kapalı. Çevrimdışı yazım denetimi İngilizce, Fransızca ve İspanyolcayı destekler. Sistem dilini geçersiz kılmak için notun lang özelliğini en, fr veya es olarak ayarlayın. Dil bilgisi denetimi tekrarlanan sözcükleri bulur ve İngilizcede a/an kullanımını denetler.</string>
-    <string name="selected_text">Seçili metin</string>
-    <string name="selection_assistant">Seçim yardımcısı</string>
-    <string name="selection_desc">Metin seçin ve seçim araç çubuğunda Google\'da ara veya Sor\'u kullanın. Sor, metni kopyalar ve yapıştırıp gözden geçirmeniz için asistanı açar; hiçbir zaman kendiliğinden istek göndermez.</string>
     <string name="python_and_windows">Python ve pencereler</string>
     <string name="shortcuts_desc">Fiziksel klavye kısayolları: tüm notlarda aramak için Ctrl+Shift+F, geçerli notta bulmak için Ctrl+F, katmanları kapatmak için Esc.</string>
     <string name="python_desc">NumPy ve Matplotlib ayrı bir işlemde yerel olarak çalışır. Kod yalnızca Çalıştır\'a dokunduğunuzda çalışır; açarken veya dışa aktarırken asla otomatik çalışmaz.</string>

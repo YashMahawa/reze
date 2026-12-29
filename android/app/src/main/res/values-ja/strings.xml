@@ -310,9 +310,6 @@
     <string name="latex_autofix">貼り付け時に LaTeX を自動修正</string>
     <string name="latex_autofix_desc">初期設定はオフ。ソースとライブで貼り付けたテキストの検証済み LaTeX エラーを修正します。コード、リンク、既存の数式は保護され、「元に戻す」で貼り付けた内容に戻せます。</string>
     <string name="spelling_desc">初期設定はオフ。オフラインのスペルチェックは英語、フランス語、スペイン語に対応します。システムの言語の代わりに使うには、ノートの lang プロパティを en、fr、es に設定してください。文法チェックは単語の重複と英語の a/an を確認します。</string>
-    <string name="selected_text">選択したテキスト</string>
-    <string name="selection_assistant">選択アシスタント</string>
-    <string name="selection_desc">テキストを選択し、選択ツールバーの「Google で検索」または「質問」を使います。「質問」はテキストをコピーしてアシスタントを開くので、貼り付けて確認できます。プロンプトが自動送信されることはありません。</string>
     <string name="python_and_windows">Python とウィンドウ</string>
     <string name="shortcuts_desc">物理キーボードのショートカット: Ctrl+Shift+F ですべてのノートを検索、Ctrl+F で現在のノート内を検索、Esc でオーバーレイを閉じます。</string>
     <string name="python_desc">NumPy と Matplotlib は別プロセスでローカルに動作します。コードは「実行」を押したときだけ動き、開くときやエクスポート時に自動で動くことはありません。</string>
