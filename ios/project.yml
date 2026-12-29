@@ -35,6 +35,16 @@ targets:
       - path: ../public/welcome
         type: folder
         buildPhase: resources
+      - path: ../docs/THEMING.md
+        buildPhase: resources
+      - path: ../desktop/gpui/sounds/meow.wav
+        buildPhase: resources
+      - path: ../dist/reze-skill.zip
+        buildPhase: resources
+        optional: true
+      - path: ../dist/reze-agent-SKILL.md
+        buildPhase: resources
+        optional: true
     preBuildScripts:
       - name: Shared Rust core
         script: '"$SRCROOT/build-core.sh"'
@@ -48,6 +58,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIAppFonts: [Manrope.ttf, JetBrainsMono.ttf, NotoSerif.ttf]
+        NSCameraUsageDescription: Reze uses the camera to scan a pairing code from your other device.
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
         LSSupportsOpeningDocumentsInPlace: true
         UIFileSharingEnabled: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

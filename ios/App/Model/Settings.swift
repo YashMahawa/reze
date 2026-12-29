@@ -28,8 +28,15 @@ final class AppSettings {
     var spellCheck: Bool { didSet { store.set(spellCheck, forKey: "spellCheck") } }
     var grammarCheck: Bool { didSet { store.set(grammarCheck, forKey: "grammarCheck") } }
     var youtubeCards: Bool { didSet { store.set(youtubeCards, forKey: "youtubeCards") } }
-    var selectionAssistant: String { didSet { store.set(selectionAssistant, forKey: "selectionAssistant") } }
     var latexAutofix: Bool { didSet { store.set(latexAutofix, forKey: "latexAutofix") } }
+    var webPreviews: Bool { didSet { store.set(webPreviews, forKey: "webPreviews") } }
+    var savedThemes: [Themes.Saved] { didSet { store.set(try? JSONEncoder().encode(savedThemes), forKey: "savedThemes") } }
+    /// The reader's changes to a theme's pattern; empty or below zero is the theme's own.
+    var patternKind: String { didSet { store.set(patternKind, forKey: "patternKind") } }
+    var patternOpacity: Double { didSet { store.set(patternOpacity, forKey: "patternOpacity") } }
+    var patternSize: Double { didSet { store.set(patternSize, forKey: "patternSize") } }
+    var patternSpacing: Double { didSet { store.set(patternSpacing, forKey: "patternSpacing") } }
+    func clearPattern() { patternKind = ""; patternOpacity = -1; patternSize = 0; patternSpacing = 0 }
     /// The imported theme in use, or "".
     var customTheme: String { didSet { store.set(customTheme, forKey: "customTheme") } }
     var pdf: [String: Any] { didSet { store.set(pdf, forKey: "pdf") } }
@@ -46,7 +53,10 @@ final class AppSettings {
         webImages = flag("webImages", true); startup = text("startup", "restore"); autosave = flag("autosave", true)
         formatButtons = flag("formatButtons", true); typewriterScroll = flag("typewriterScroll", false); lineNumbers = flag("lineNumbers", true)
         spellCheck = flag("spellCheck", false); grammarCheck = flag("grammarCheck", false); youtubeCards = flag("youtubeCards", true)
-        latexAutofix = flag("latexAutofix", false); selectionAssistant = text("selectionAssistant", "chatgpt"); customTheme = text("customTheme", "")
+        latexAutofix = flag("latexAutofix", false); customTheme = text("customTheme", "")
+        webPreviews = flag("webPreviews", true)
+        savedThemes = d.data(forKey: "savedThemes").flatMap { try? JSONDecoder().decode([Themes.Saved].self, from: $0) } ?? []
+        patternKind = text("patternKind", ""); patternOpacity = number("patternOpacity", -1); patternSize = number("patternSize", 0); patternSpacing = number("patternSpacing", 0)
         pdf = d.dictionary(forKey: "pdf") ?? ["pageSize": "a4", "margin": 14, "fontSize": 10.5, "lineHeight": 1.5, "paragraphSpacing": 0.65,
                                               "fontFamily": "Manrope", "pageNumbers": true, "themed": false]
     }
@@ -67,12 +77,23 @@ final class AppSettings {
         }
     }
 
+    @ObservationIgnored private var read: (id: String, theme: [String: Any]?)?
+    /// The custom theme in use.
+    var themeDocument: [String: Any]? {
+        let id = customTheme
+        if id.isEmpty { return nil }
+        if let read, read.id == id { return read.theme }
+        let theme = Themes.document(id)
+        read = (id, theme)
+        return theme
+    }
+
     func palette(_ mode: Palette.Mode) -> Palette {
         let key = "\(accent)|\(mode)|\(customTheme)"
         if let made, made.key == key { return made.palette }
         var document: [String: Any]?
         let imported = !customTheme.isEmpty
-        if imported { document = Themes.document(customTheme) }
+        if imported { document = themeDocument }
         if document == nil, let url = Bundle.main.url(forResource: accent, withExtension: "json", subdirectory: "palettes") {
             document = (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         }
@@ -98,6 +119,10 @@ enum Themes {
         return dir.path
     }()
     static func document(_ id: String) -> [String: Any]? {
+        if id.hasPrefix("preset:") { return preset(id) }
+        return loaded(id)
+    }
+    private static func loaded(_ id: String) -> [String: Any]? {
         (Core.json("themeLibrary", ["request": ["op": "load", "root": folder, "id": id]]) as? [String: Any])?["theme"] as? [String: Any]
     }
 }

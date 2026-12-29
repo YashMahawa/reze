@@ -32,6 +32,19 @@ enum WebPictures {
         return Asset(url: file, data: { try? Data(contentsOf: file, options: .mappedIfSafe) }, isSvg: path.hasSuffix(".svg"), key: path)
     }
 
+    /// Off the main thread: waits until the web pictures among `targets` are here, up to 20 seconds each, as an export needs them.
+    static func fetch(_ targets: [String]) {
+        guard enabled else { return }
+        for target in Set(targets) {
+            for _ in 0..<80 {
+                guard let state = Core.json("webImage", ["dir": folder, "target": target, "enabled": true]) as? [String: Any], let url = state["url"] as? String else { break }
+                let now = state["state"] as? String
+                if now == "start" { download(url) } else if now != "pending" { break }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+        }
+    }
+
     private static func download(_ url: String) {
         func finish(_ data: Data?) {
             _ = Core.json("webImageFinish", ["dir": folder, "url": url], blob: data)

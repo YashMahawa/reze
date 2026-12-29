@@ -24,7 +24,7 @@ struct RepairReview: View {
     }
     var body: some View {
         NavigationStack {
-            List {
+            ThemedList {
                 ForEach(repairs) { repair in
                     Button { chosen.formSymmetricDifference([repair.id]) } label: {
                         HStack(alignment: .top, spacing: 14) {

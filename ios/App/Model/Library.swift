@@ -45,7 +45,7 @@ final class Library {
     var message: String?
 
     @ObservationIgnored private var access: URL?
-    private static let home = URL.documentsDirectory
+    static let home = URL.documentsDirectory
     private static let recentFile = URL.applicationSupportDirectory.appending(path: "recent.json")
 
     private init() {
@@ -247,7 +247,7 @@ final class Library {
         return openNote(url)
     }
     func close(_ note: NoteDocument) {
-        note.save()
+        note.settle()
         remember(note)
         note.close()
         open.removeAll { $0 === note }

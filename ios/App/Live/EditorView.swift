@@ -140,6 +140,7 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
         revision = note.revision
         place = note.place
         super.init()
+        Agent.shared.keeper = self
         view.keeper = self
         view.text = note.text
         view.alpha = 0

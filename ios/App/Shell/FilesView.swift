@@ -19,7 +19,7 @@ struct FilesView<Top: View>: View {
                 ForEach(library.rows, id: \.entry.id) { row in line(row.entry, row.depth) }
             }
         }
-        .listStyle(.plain)
+        .listStyle(.plain).themedList(!Router.shared.wide)
         .overlay {
             if library.rows.isEmpty { ContentUnavailableView { Label("No notes here", systemImage: "folder") } description: { Text("Make a note with +, or open a folder.") } }
         }
@@ -41,7 +41,7 @@ struct FilesView<Top: View>: View {
                     Button("Open note", systemImage: "doc.text") { picking = .note }
                     Button("Open folder", systemImage: "folder") { picking = .folder }
                 } label: {
-                    Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white).frame(width: 44, height: 44)
+                    Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundStyle(AppSettings.shared.onTint).frame(width: 44, height: 44)
                         .glassEffect(.regular.tint(AppSettings.shared.tint).interactive(), in: .circle).accessibilityLabel("New")
                 }
             }.sharedBackgroundVisibility(.hidden)
@@ -84,7 +84,7 @@ struct FilesView<Top: View>: View {
             .padding(.leading, CGFloat(depth) * 26)
             .contentShape(.rect)
         }
-        .listRowSeparator(.visible)
+        .listRowSeparator(.visible).listRowBackground(Color.clear)
         .accessibilityHint(entry.folder ? (library.expanded.contains(entry.id) ? Text("Expanded") : Text("Collapsed")) : Text(""))
         .contextMenu {
             if entry.folder { making(entry.url); Divider() } else { ShareLink(item: entry.url) }
@@ -105,7 +105,7 @@ struct RecentView: View {
             if !pinned.isEmpty { Section("Pinned") { ForEach(pinned) { line($0) } }.headerProminence(.increased) }
             if !rest.isEmpty { Section("Recent notes") { ForEach(rest) { line($0) } }.headerProminence(.increased) }
         }
-        .listStyle(.plain)
+        .listStyle(.plain).themedList()
         .overlay { if library.recents.isEmpty { ContentUnavailableView("No recent notes", systemImage: "clock") } }
         .navigationTitle("Recent")
         .toolbar {
@@ -127,6 +127,7 @@ struct RecentView: View {
                 Spacer(minLength: 0)
             }.contentShape(.rect)
         }
+        .listRowBackground(Color.clear)
         .swipeActions(edge: .trailing) {
             Button("Remove", systemImage: "xmark", role: .destructive) { withAnimation { library.forget(note) } }
             Button(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash" : "pin") { withAnimation { library.pin(note) } }.tint(.orange)
@@ -162,7 +163,7 @@ struct SearchView: View {
                                 Text(match.words).foregroundStyle(.primary).lineLimit(3)
                                 Spacer(minLength: 0)
                             }.font(.subheadline).contentShape(.rect)
-                        }.listRowSeparator(.hidden)
+                        }.listRowSeparator(.hidden).listRowBackground(Color.clear)
                     }
                 } header: {
                     HStack(spacing: 12) {
@@ -174,7 +175,7 @@ struct SearchView: View {
                 }
             }
         }
-        .listStyle(.plain)
+        .listStyle(.plain).themedList()
         .overlay {
             if found.isEmpty {
                 if searched.isEmpty { ContentUnavailableView("Search your notes", systemImage: "magnifyingglass", description: Text(library.title)) }

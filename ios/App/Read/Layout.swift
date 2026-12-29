@@ -304,7 +304,7 @@ struct Layout {
     private func video(_ id: String, _ title: String, _ link: String) -> ([Node], CGFloat) {
         let wide = min(width, 760 * size / 16), tall = wide * 9 / 16
         var children: [Node] = []
-        if let asset = WebPictures.asset("https://i.ytimg.com/vi/\(id)/hqdefault.jpg") {
+        if AppSettings.shared.webPreviews, let asset = WebPictures.asset("https://i.ytimg.com/vi/\(id)/hqdefault.jpg") {
             // A 4:3 thumbnail loses its letterbox bars.
             children.append(PictureNode(CGRect(x: 0, y: -(wide * 0.75 - tall) / 2, width: wide, height: wide * 0.75), .file(asset), { var s = style; s.imageMode = "original"; return s }(),
                                         width: 480, body: 0, radius: 0, action: nil, label: title))

@@ -219,7 +219,7 @@ export class Room {
         const deviceKey = secret(),
           connectorKey = secret(),
           deviceId = crypto.randomUUID()
-        const platform = data.platform === 'android' ? 'android' : 'desktop'
+        const platform = ['android', 'ios'].includes(data.platform) ? data.platform : 'desktop'
         devices.push({ deviceId, platform, owner, key: hash(deviceKey), connector: hash(connectorKey) })
         delete state.invite
         this.save(state)

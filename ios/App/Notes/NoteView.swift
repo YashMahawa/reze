@@ -14,6 +14,7 @@ struct NoteView: View {
     @State private var renaming = false
     @State private var name = ""
     @State private var toast: String?
+    @State private var closing = false
     @State private var top: CGFloat = 0
     @State private var finder = Finder()
     @State private var tool: NoteSheets.Tool?
@@ -54,7 +55,9 @@ struct NoteView: View {
                 if !splitRoom, note.mode == "split" { note.mode = before }
             }
         }
+        .background { if let theme = settings.themeDocument { Backdrop(theme: theme, mode: settings.mode(dark: scheme == .dark, fullscreen: fullscreen)) } }
         .background(palette.surface.swiftUI.ignoresSafeArea())
+        .overlay { if !fullscreen { edges(palette.surface) } }
         .overlay(alignment: .bottom) { VStack(spacing: 8) { if !writer.suggestions.isEmpty { SuggestionList(writer: writer).padding(.horizontal, 12) }; bottomBar }.frame(maxWidth: .infinity) }
         .overlay(alignment: .top) { if bare { smallTitle } }
         .overlay(alignment: .bottom) { if let toast { Text(toast).font(.subheadline.weight(.medium)).padding(.horizontal, 18).padding(.vertical, 11).glassEffect().padding(.bottom, 74).transition(.opacity.combined(with: .move(edge: .bottom))) } }
@@ -85,6 +88,11 @@ struct NoteView: View {
             Button("Cancel", role: .cancel) {}
             Button("Rename") { library.rename(note.url, to: name) }
         }
+        .alert("Save changes to “\(note.name)”?", isPresented: $closing) {
+            Button("Save") { note.save(); close() }
+            Button("Don't save", role: .destructive) { note.discard(); close() }
+            Button("Cancel", role: .cancel) {}
+        }
         .alert("Changed on disk", isPresented: .constant(note.conflicted)) {
             Button("Reload from disk", role: .destructive) { note.reload() }
             Button("Keep mine") { note.save(overwriting: true) }
@@ -100,7 +108,10 @@ struct NoteView: View {
             if let which = value("-tool") { tool = ["statistics": .statistics, "repairs": .repairs, "share": .share, "saveas": .saveAs][which] }
         }
         #endif
-        .onDisappear { note.save(); library.remember(note) }
+        #if DEBUG
+        .task { if UserDefaults.standard.string(forKey: "export") != nil { exporting = true } }
+        #endif
+        .onDisappear { note.settle(); library.remember(note) }
     }
 
     // MARK: Bars
@@ -142,7 +153,7 @@ struct NoteView: View {
                 Divider()
                 Button("Rename note", systemImage: "pencil") { name = note.name; renaming = true }
                 Button("Reopen closed note", systemImage: "clock.arrow.circlepath") { if let last = library.reopen() { Router.shared.open(last) } }.disabled(library.closed.isEmpty)
-                Button("Close note", systemImage: "xmark") { library.close(note); Router.shared.closed() }
+                Button("Close note", systemImage: "xmark") { if note.dirty, !settings.autosave { closing = true } else { close() } }
                 Divider()
                 Link(destination: URL(string: "https://github.com/YashMahawa/reze/issues/new")!) { Label("Report a bug", systemImage: "ladybug") }
             }.tint(.primary)
@@ -213,8 +224,25 @@ struct NoteView: View {
 
     // MARK: The page
 
+    /// The page fades out under the bars, so the glass and the clock stay readable on any palette.
+    private func edges(_ colour: Colour) -> some View {
+        GeometryReader { room in
+            let page = colour.swiftUI
+            VStack(spacing: 0) {
+                LinearGradient(stops: [.init(color: page.opacity(0.96), location: 0), .init(color: page.opacity(0.82), location: 0.55), .init(color: page.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: bare ? max(room.safeAreaInsets.top, 24) + 22 : room.safeAreaInsets.top + 14)
+                Spacer(minLength: 0)
+                if !barOnTop {
+                    LinearGradient(colors: [page.opacity(0), page.opacity(0.85)], startPoint: .top, endPoint: .bottom).frame(height: room.safeAreaInsets.bottom + 48)
+                }
+            }.ignoresSafeArea()
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func close() { library.close(note); Router.shared.closed() }
+
     private func setUp(_ page: ReadPage) {
-        DispatchQueue.main.async { self.page = page; finder.page = page; finder.keeper = writer.keeper; if finder.shown { finder.look() } }
+        DispatchQueue.main.async { self.page = page; Agent.shared.page = page; finder.page = page; finder.keeper = writer.keeper; if finder.shown { finder.look() } }
         page.onPlace = { [weak note, weak writer] in
             note?.place = $0
             if note?.mode == "split" { writer?.keeper?.go(to: $0, animated: false) }

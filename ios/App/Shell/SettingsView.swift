@@ -11,22 +11,41 @@ struct SettingsView: View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: type.isAccessibilitySize ? 1 : 2)
         ScrollView {
             LazyVGrid(columns: columns, spacing: 12) {
-                tile("Appearance", "\(Palettes.name(settings.accent)), \(themeName)", height: 162) { looks } page: { AppearanceSettings() }
+                tile("Appearance", "\(settings.themeDocument?["name"] as? String ?? Palettes.name(settings.accent)), \(themeName)", height: 162) { looks } page: { AppearanceSettings() }
                 tile("Reading", "\(ReadingSettings.name(settings.font)), \(Int(settings.size)) pt", height: 162) {
                     Text(verbatim: "Aa").font(Font(Fonts.font(settings.font, 52, weight: 700))).foregroundStyle((palette.heading ?? palette.primary).swiftUI).frame(height: 66)
                 } page: { ReadingSettings() }
                 tile("Writing", settings.formatButtons ? String(localized: "Buttons on") : String(localized: "Buttons off")) { icon("keyboard.fill") } page: { WritingSettings() }
                 tile("Files", settings.autosave ? String(localized: "Autosave on") : String(localized: "Autosave off")) { icon("folder.fill") } page: { FileSettings() }
+                tile("Agent connection", agentStatus) { icon("point.3.connected.trianglepath.dotted") } page: { AgentSettings() }
+                tile("Storage", String(localized: "On this device")) { icon("internaldrive.fill") } page: { StorageSettings() }
+                tile("About", String(localized: "Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")) { icon("info.circle.fill") } page: { AboutSettings() }
                 Button { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } } label: {
                     face("Language", Locale.current.localizedString(forLanguageCode: Bundle.main.preferredLocalizations.first ?? "en") ?? "", 116) { icon("globe") }
                 }.buttonStyle(TileStyle())
             }.padding(.horizontal, 16).padding(.bottom, 24)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(settings.ground.ignoresSafeArea())
         .navigationTitle("Settings")
+        #if DEBUG
+        .navigationDestination(isPresented: .constant(UserDefaults.standard.string(forKey: "page") != nil)) {
+            switch UserDefaults.standard.string(forKey: "page") {
+            case "theme": ThemeSettings().toolbar(.hidden, for: .tabBar)
+            case "agent": AgentSettings().toolbar(.hidden, for: .tabBar)
+            case "storage": StorageSettings().toolbar(.hidden, for: .tabBar)
+            case "about": AboutSettings().toolbar(.hidden, for: .tabBar)
+            case "appearance": AppearanceSettings().toolbar(.hidden, for: .tabBar)
+            case "guide": GuidePage()
+            case "writing": WritingSettings().toolbar(.hidden, for: .tabBar)
+            case "files": FileSettings().toolbar(.hidden, for: .tabBar)
+            default: ReadingSettings().toolbar(.hidden, for: .tabBar)
+            }
+        }
+        #endif
     }
 
     private var palette: Palette { settings.palette(settings.mode(dark: scheme == .dark)) }
+    private var agentStatus: String { Agent.shared.pairing == nil ? String(localized: "Not set up") : Agent.shared.sharing ? String(localized: "Sharing on") : String(localized: "Off") }
     private var themeName: String {
         switch settings.theme { case "light": String(localized: "Light"); case "dark": String(localized: "Dark"); case "black": String(localized: "Black"); default: String(localized: "System") }
     }
@@ -36,21 +55,14 @@ struct SettingsView: View {
     private var looks: some View {
         HStack(spacing: 7) {
             ForEach([Palette.Mode.light, .dark, .black], id: \.self) { mode in
-                let look = Palettes.look(settings, mode)
-                VStack(alignment: .leading, spacing: 5) {
-                    Capsule().fill((look.heading ?? look.primary).swiftUI).frame(height: 5).padding(.trailing, 8)
-                    ForEach(0..<3) { Capsule().fill(look.muted.swiftUI.opacity(0.45)).frame(height: 3).padding(.trailing, $0 == 2 ? 14 : 0) }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 7).padding(.top, 10).frame(height: 66).frame(maxWidth: .infinity)
-                .background(look.surface.swiftUI, in: .rect(cornerRadius: 11))
-                .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(0.16), lineWidth: 0.7) }
+                MiniPage(look: Palettes.look(settings, mode)).frame(height: 66).clipShape(.rect(cornerRadius: 11, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.primary.opacity(0.16), lineWidth: 0.7) }
             }
         }
     }
 
     private func tile<Top: View, Page: View>(_ name: LocalizedStringKey, _ state: String, height: CGFloat = 116, @ViewBuilder top: () -> Top, @ViewBuilder page: @escaping () -> Page) -> some View {
-        NavigationLink { page().navigationTitle(name).navigationBarTitleDisplayMode(.inline) } label: { face(name, state, height, top) }.buttonStyle(TileStyle())
+        NavigationLink { page().navigationTitle(name).navigationBarTitleDisplayMode(.inline).toolbar(.hidden, for: .tabBar) } label: { face(name, state, height, top) }.buttonStyle(TileStyle())
     }
     private func face<Top: View>(_ name: LocalizedStringKey, _ state: String, _ height: CGFloat, @ViewBuilder _ top: () -> Top) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -61,7 +73,7 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 18).padding(.vertical, 16)
         .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 28))
+        .background(settings.card, in: .rect(cornerRadius: 28))
         .contentShape(.rect(cornerRadius: 28))
         .accessibilityElement(children: .combine)
     }
@@ -71,15 +83,6 @@ struct SettingsView: View {
 struct TileStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.scaleEffect(configuration.isPressed ? 0.97 : 1).animation(.snappy(duration: 0.2), value: configuration.isPressed)
-    }
-}
-
-struct ThemePicker: View {
-    @Binding var choice: String
-    var body: some View {
-        Picker("Theme", selection: $choice) {
-            Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark"); Text("Black").tag("black")
-        }.pickerStyle(.segmented).labelsHidden()
     }
 }
 
@@ -95,30 +98,13 @@ enum Palettes {
     @MainActor static func look(_ settings: AppSettings, _ mode: Palette.Mode) -> Palette {
         let key = "\(settings.accent)|\(settings.customTheme)|\(mode)"
         if let known = made[key] { return known }
-        let imported = settings.customTheme.isEmpty ? nil : Themes.document(settings.customTheme)
+        let imported = settings.themeDocument
         let palette = Palette(theme: imported ?? file(settings.accent), accent: settings.accent, mode: mode, imported: imported != nil)
         if made.count > 60 { made = [:] }
         made[key] = palette
         return palette
     }
     static func name(_ id: String) -> String { all.first { $0.id == id }?.name ?? String(localized: "Your own color") }
-}
-
-struct PaletteDots: View {
-    @State private var settings = AppSettings.shared
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Palettes.all, id: \.id) { palette in
-                Button { withAnimation(.snappy) { settings.accent = palette.id } } label: {
-                    Circle().fill(palette.colour.swiftUI).frame(width: 28, height: 28).padding(5)
-                        .overlay { if settings.accent == palette.id { Circle().strokeBorder(palette.colour.swiftUI, lineWidth: 2.2) } }
-                        .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
-                }
-                .buttonStyle(.plain).accessibilityLabel(palette.name).accessibilityAddTraits(settings.accent == palette.id ? .isSelected : [])
-            }
-        }
-        .sensoryFeedback(.selection, trigger: settings.accent)
-    }
 }
 
 /// A few lines of a real note, drawn by the reader itself.
@@ -135,26 +121,33 @@ struct SamplePage: View {
     var body: some View {
         let palette = settings.palette(settings.mode(dark: scheme == .dark))
         ReadPageView(text: Self.note, style: ReadStyle.make(settings, palette), widthPercent: 100, still: true)
-            .frame(height: 214).clipped().background(palette.surface.swiftUI).accessibilityHidden(true)
+            .frame(height: 214).clipped().background(palette.surface.swiftUI).overlay { RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.primary.opacity(0.1), lineWidth: 1) }.accessibilityHidden(true)
     }
 }
 
 struct AppearanceSettings: View {
     @State private var settings = AppSettings.shared
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
         @Bindable var settings = settings
-        Form {
-            Section { SamplePage().listRowInsets(EdgeInsets()) }
-            Section("Theme") { ThemePicker(choice: $settings.theme) }
-            Section("Full screen") { ThemePicker(choice: $settings.fullscreenTheme) }
+        ThemedForm {
+            Section {
+                LookPicker()
+                Toggle(isOn: Binding { settings.theme == "system" } set: { settings.theme = $0 ? "system" : settings.mode(dark: scheme == .dark).rawValue }) { Glyph("Automatic", "circle.lefthalf.filled") }
+                Choice("Full screen", "arrow.up.left.and.arrow.down.right", $settings.fullscreenTheme, [("system", String(localized: "System")), ("light", String(localized: "Light")), ("dark", String(localized: "Dark")), ("black", String(localized: "Black"))])
+            } footer: { Text("Automatic follows light and dark in iOS. Notes in full screen can have a look of their own.") }
             Section("Theme color") {
-                PaletteDots()
-                ColorPicker("Your own color", selection: Binding { Color(uiColor: (Colour(hex: settings.accent) ?? settings.palette(.light).primary).ui) } set: { picked in
+                PaletteGrid()
+                ColorPicker(selection: Binding { Color(uiColor: (Colour(hex: settings.accent) ?? settings.palette(.light).primary).ui) } set: { picked in
                     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
                     UIColor(picked).getRed(&r, green: &g, blue: &b, alpha: nil)
+                    settings.customTheme = ""
                     settings.accent = Colour(min(max(r, 0), 1), min(max(g, 0), 1), min(max(b, 0), 1)).hex
-                }, supportsOpacity: false)
+                }, supportsOpacity: false) { Glyph("Your own color", "eyedropper") }
+                NavigationLink { ThemeSettings() } label: { LabeledContent { Text(settings.themeDocument?["name"] as? String ?? "") } label: { Glyph("Custom theme", "paintpalette") } }
             }
+            Section { SamplePage().listRowInsets(EdgeInsets()) } header: { Text("Preview") }
+            Section { Toggle(isOn: $settings.motion) { Glyph("Expressive motion", "wand.and.rays") } } footer: { Text("Off, pages and cards change without moving.") }
         }
     }
 }
@@ -163,34 +156,37 @@ struct ReadingSettings: View {
     @State private var settings = AppSettings.shared
     static let fonts = [("Manrope", "Manrope"), ("system", "San Francisco"), ("serif", "Noto Serif"), ("mono", "JetBrains Mono")]
     static func name(_ id: String) -> String { fonts.first { $0.0 == id }?.1 ?? id }
-    private let pictures: [(String, LocalizedStringKey)] = [("original", "Original (off)"), ("invert-dark", "Invert in dark themes"), ("auto", "Auto adapt to theme"), ("monochrome", "Theme monochrome"), ("contrast", "Separate from theme")]
+    @State private var families = FontLibrary.families
+    @State private var importing = false
+    @State private var failed: String?
+    private let pictures: [(String, String)] = [("original", String(localized: "Original (off)")), ("invert-dark", String(localized: "Invert in dark themes")), ("auto", String(localized: "Auto adapt to theme")), ("monochrome", String(localized: "Theme monochrome")), ("contrast", String(localized: "Separate from theme"))]
     var body: some View {
         @Bindable var settings = settings
-        Form {
+        ThemedForm {
             Section { SamplePage().listRowInsets(EdgeInsets()) }
-            Section("Reading") {
-                Toggle("Continue from last reading position", isOn: $settings.restorePosition)
-                Picker("Reading font", selection: $settings.font) { ForEach(Self.fonts, id: \.0) { Text($0.1).tag($0.0) } }
-                amount("Text size", "\(Int(settings.size))", $settings.size, 12...28, 1)
-                amount("Reading width", "\(Int(settings.widthPercent))%", $settings.widthPercent, 50...150, 5)
-                amount("Vertical spacing", String(format: "%.2f", settings.lineHeight), $settings.lineHeight, 1.15...2.2, 0.05)
+            Section("Reading font") { FontCards(families: families) { importing = true }.listRowInsets(EdgeInsets()) }
+            Section("Page") {
+                Amount(name: "Text size", value: "\(Int(settings.size)) pt", small: Image(systemName: "textformat.size.smaller"), large: Image(systemName: "textformat.size.larger"), to: $settings.size, range: 12...28, step: 1)
+                Amount(name: "Reading width", value: "\(Int(settings.widthPercent))%", small: Image(systemName: "arrow.right.and.line.vertical.and.arrow.left"), large: Image(systemName: "arrow.left.and.line.vertical.and.arrow.right"), to: $settings.widthPercent, range: 50...150, step: 5)
+                Amount(name: "Vertical spacing", value: String(format: "%.2f", settings.lineHeight), small: Image(systemName: "arrow.down.and.line.horizontal.and.arrow.up"), large: Image(systemName: "arrow.up.and.line.horizontal.and.arrow.down"), to: $settings.lineHeight, range: 1.15...2.2, step: 0.05)
+            }
+            Section { Toggle(isOn: $settings.restorePosition) { Glyph("Keep my place", "bookmark") } } footer: { Text("Notes open where you stopped reading.") }
+            Section {
+                Choice("Images", "photo", $settings.imageAppearance, pictures)
+                Choice("Diagrams", "point.3.connected.trianglepath.dotted", $settings.svgAppearance, pictures)
+            } header: { Text("Images & diagrams") } footer: {
+                Text("Auto adapts neutral ink and paper and keeps readable colors. Original files and PDF exports are unchanged.")
             }
             Section {
-                Picker("Image appearance", selection: $settings.imageAppearance) { ForEach(pictures, id: \.0) { Text($0.1).tag($0.0) } }
-                Picker("Diagram appearance", selection: $settings.svgAppearance) { ForEach(pictures, id: \.0) { Text($0.1).tag($0.0) } }
-            } header: { Text("Images & diagrams") } footer: {
-                Text("Auto adapts neutral ink and paper, preserving readable colors. Theme monochrome recolors the whole image. Separation preserves original colors and adds a readable backing and edge. Original files and PDF exports are unchanged.")
-            }
-            Section { Toggle("Show web images", isOn: $settings.webImages) } footer: {
-                Text("Pictures linked from the web are downloaded when shown and cached on this device. Off, they show their description and nothing is fetched.")
-            }
+                Toggle(isOn: $settings.webPreviews) { Glyph("YouTube thumbnails", "play.rectangle") }
+                Toggle(isOn: $settings.webImages) { Glyph("Web images", "globe") }
+            } header: { Text("From the web") } footer: { Text("Downloaded when shown and kept on this device. Off, nothing is fetched.") }
         }
-    }
-    private func amount(_ name: LocalizedStringKey, _ value: String, _ to: Binding<Double>, _ range: ClosedRange<Double>, _ step: Double) -> some View {
-        VStack(alignment: .leading) {
-            HStack { Text(name); Spacer(); Text(value).foregroundStyle(.secondary).monospacedDigit() }
-            Slider(value: to, in: range, step: step) { Text(name) }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.font]) { result in
+            guard let url = try? result.get() else { return }
+            do { settings.font = try FontLibrary.add(url); families = FontLibrary.families } catch { failed = error.localizedDescription }
         }
+        .alert("Reze", isPresented: Binding { failed != nil } set: { if !$0 { failed = nil } }) { Button("OK") {} } message: { Text(failed ?? "") }
     }
 }
 
@@ -198,15 +194,20 @@ struct WritingSettings: View {
     @State private var settings = AppSettings.shared
     var body: some View {
         @Bindable var settings = settings
-        Form {
-            Section { Toggle("Formatting buttons", isOn: $settings.formatButtons) } footer: { Text("Shown at the bottom of the note while you write in Live, Source and Split.") }
-            Section { Toggle("Typewriter scrolling", isOn: $settings.typewriterScroll) } footer: { Text("Vertically centers the active line in Source, Split and Live while typing.") }
-            Section { Toggle("Line numbers in Source", isOn: $settings.lineNumbers) }
-            Section { Toggle("Spell check", isOn: $settings.spellCheck); Toggle("Grammar check", isOn: $settings.grammarCheck) }
-            Section { Toggle("YouTube links as cards", isOn: $settings.youtubeCards) }
-            Section { Toggle("LaTeX autofix on paste", isOn: $settings.latexAutofix) } footer: {
-                Text("Repairs validated LaTeX errors in pasted text in Source and Live. Code, links and existing formula fragments are protected; Undo restores the paste.")
+        ThemedForm {
+            Section {
+                Toggle(isOn: $settings.formatButtons) { Glyph("Formatting buttons", "bold") }
+                Toggle(isOn: $settings.typewriterScroll) { Glyph("Typewriter scrolling", "text.aligncenter") }
+                Toggle(isOn: $settings.lineNumbers) { Glyph("Line numbers in Source", "list.number") }
+            } header: { Text("Editor") } footer: { Text("Typewriter scrolling keeps the line you write in the middle of the screen.") }
+            Section("Checks") {
+                Toggle(isOn: $settings.spellCheck) { Glyph("Spell check", "text.magnifyingglass") }
+                Toggle(isOn: $settings.grammarCheck) { Glyph("Grammar check", "text.badge.checkmark") }
             }
+            Section {
+                Toggle(isOn: $settings.latexAutofix) { Glyph("Fix LaTeX on paste", "function") }
+                Toggle(isOn: $settings.youtubeCards) { Glyph("YouTube links as cards", "play.rectangle") }
+            } header: { Text("Pasting") } footer: { Text("Pasted text with broken LaTeX is repaired. Code, links and existing formulas stay as they are, and Undo brings the paste back.") }
         }
     }
 }
@@ -215,11 +216,10 @@ struct FileSettings: View {
     @State private var settings = AppSettings.shared
     var body: some View {
         @Bindable var settings = settings
-        Form {
-            Section { Toggle("Autosave existing notes", isOn: $settings.autosave) }
-            Section { Picker("On startup", selection: $settings.startup) { Text("Continue where I left off").tag("restore"); Text("New note").tag("new") } } footer: {
-                Text("Unsaved drafts are recovered in either mode. Welcome is shown only on first use.")
-            }
+        ThemedForm {
+            Section { Toggle(isOn: $settings.autosave) { Glyph("Autosave", "arrow.triangle.2.circlepath") } } footer: { Text("Off, Reze keeps your changes as a draft and asks before it closes a note.") }
+            Section { Choice("On startup", "power", $settings.startup, [("restore", String(localized: "Last note")), ("new", String(localized: "New note"))]) }
+            Section { Button { if let url = Drafts.recover() { Router.shared.open(Library.shared.openNote(url)) } else { Library.shared.message = String(localized: "No deleted draft to recover") } } label: { Glyph("Recover last deleted draft", "arrow.uturn.backward") } } footer: { Text("Brings back changes you chose not to save, as a new note.") }
         }
     }
 }

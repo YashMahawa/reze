@@ -27,6 +27,8 @@ final class NoteDocument: Identifiable {
     @ObservationIgnored private var waiting: DispatchWorkItem?
     @ObservationIgnored private var reached = false
 
+    /// Names this open note to an agent.
+    @ObservationIgnored let key = UUID().uuidString.lowercased()
     var id: ObjectIdentifier { ObjectIdentifier(self) }
     var name: String { url.deletingPathExtension().lastPathComponent }
 
@@ -43,9 +45,14 @@ final class NoteDocument: Identifiable {
         compressed = note["compressed"] as? Bool ?? true
         bom = note["bom"] as? Bool ?? false
         stamp = Self.changed(url)
+        if let draft = Drafts.kept(url), draft != markdown { text = draft; dirty = true } else { Drafts.clear(url) }
     }
 
-    func close() { save(); if reached { url.stopAccessingSecurityScopedResource(); reached = false } }
+    /// Leaving the note or the app: saved, or with autosave off kept as a draft.
+    func settle() { if AppSettings.shared.autosave { save() } else if dirty { Drafts.keep(url, text) } }
+    /// Changes given up; Settings can still bring them back.
+    func discard() { if dirty { Drafts.drop(url, text); text = saved; dirty = false } }
+    func close() { settle(); if reached { url.stopAccessingSecurityScopedResource(); reached = false } }
 
     private static func read(_ url: URL) throws -> Data {
         var data = Data(), failed: Error?, coordination: NSError?
@@ -101,6 +108,7 @@ final class NoteDocument: Identifiable {
             dirty = false
             conflicted = false
             stamp = Self.changed(url)
+            Drafts.clear(url)
         } catch { Library.shared.message = String(localized: "\(url.lastPathComponent) could not be saved: \(error.localizedDescription)") }
     }
 
@@ -148,6 +156,9 @@ final class NoteDocument: Identifiable {
               isSvg: value.hasPrefix("data:image/svg"), key: "\(value.utf8.count)|\(value.hashValue)")
     }
 
+    /// Whether the note's own file carries this picture.
+    func holds(_ target: String) -> Bool { let plain = target.removingPercentEncoding ?? target; return assets[target] ?? assets[plain] ?? assets["assets/\(plain)"] != nil }
+
     /// Keeps a new picture with the note, and gives the target to link it by.
     func add(picture data: Data, named stem: String, ending: String) -> String? {
         let stamp = String(Int(Date().timeIntervalSince1970 * 1000), radix: 36)
@@ -168,9 +179,9 @@ final class NoteDocument: Identifiable {
     }
 
     /// Every picture the note shows, by its target, as files in `folder`.
-    func stage(in folder: URL) -> [String: [String]] {
+    func stage(in folder: URL, _ allowed: (String) -> Bool = { _ in true }) -> [String: [String]] {
         var out: [String: [String]] = [:]
-        for source in Core.json("imageSources", ["markdown": text]) as? [String] ?? [] where !source.hasPrefix("data:") && !source.contains("://") {
+        for source in Core.json("imageSources", ["markdown": text]) as? [String] ?? [] where !source.hasPrefix("data:") && !source.contains("://") && allowed(source) {
             guard let data = asset(source)?.data() else { continue }
             let place = folder.appending(path: source.removingPercentEncoding ?? source).standardizedFileURL
             guard place.path.hasPrefix(folder.standardizedFileURL.path + "/") else { continue }

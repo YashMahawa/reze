@@ -84,6 +84,7 @@ enum Core {
 
     /// Gives the core the system's fonts, for the scripts its own lack. Once, before the first drawing.
     static func start() {
+        FontLibrary.start()
         let names = ["Kohinoor Devanagari", "Kohinoor Bangla", "Kohinoor Gujarati", "Kohinoor Telugu", "Tamil Sangam MN", "Gurmukhi MN",
                      "Kannada Sangam MN", "Malayalam Sangam MN", "Geeza Pro", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo",
                      "Thonburi", "Arial Hebrew"]

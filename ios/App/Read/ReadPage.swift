@@ -396,6 +396,12 @@ class ReadPage: UIView, UIScrollViewDelegate {
         return start + Int(CGFloat(max(end - start, 0)) * share)
     }
 
+    /// The place just past the bottom of the screen.
+    func bottomPlace() -> Int {
+        let y = (scroll.contentOffset.y + bounds.height - insets.bottom) / scroll.zoomScale - 18
+        return placed.first { $0.top > y && $0.row.item.source >= 0 }?.row.item.source ?? (markdown as NSString).length
+    }
+
     func go(to place: Int, animated: Bool) {
         guard let index = placed.lastIndex(where: { $0.row.item.source >= 0 && $0.row.item.source <= place }) else {
             if !complete { wantedPlace = place }

@@ -13,7 +13,9 @@ struct RezeApp: App {
         }
         .onChange(of: phase) { _, now in
             let library = Library.shared
-            if now == .active { library.refresh(); library.open.forEach { $0.refresh() } } else { library.open.forEach { $0.save(); library.remember($0) } }
+            // The relay's socket lives only while Reze is on screen.
+            if now == .active { Agent.shared.connect() } else if now == .background { Agent.shared.pause() }
+            if now == .active { library.refresh(); library.open.forEach { $0.refresh() } } else { library.open.forEach { $0.settle(); library.remember($0) } }
         }
     }
 }
@@ -35,6 +37,9 @@ final class Router {
         static func == (a: Shown, b: Shown) -> Bool { a.note === b.note }
         func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(note)) }
     }
+
+    /// The note on screen.
+    var current: NoteDocument? { wide ? beside : paths[tab]?.last?.note }
 
     func open(_ note: NoteDocument?) {
         guard let note else { return }
@@ -105,7 +110,7 @@ struct WideHome: View {
             })
         } detail: {
             if let note = router.beside { NoteView(note: note).id(ObjectIdentifier(note)) } else {
-                ContentUnavailableView("Open a note", systemImage: "doc.text")
+                ContentUnavailableView("Open a note", systemImage: "doc.text").frame(maxWidth: .infinity, maxHeight: .infinity).background(AppSettings.shared.surface.ignoresSafeArea())
             }
         }
         .sheet(item: $sheet) { which in
@@ -129,7 +134,7 @@ struct WideHome: View {
 
 /// How the app starts: the last note again, or what a test asked for.
 enum Launch {
-    static func run() {
+    @MainActor static func run() {
         let args = ProcessInfo.processInfo.arguments, router = Router.shared, library = Library.shared
         func value(_ name: String) -> String? { args.firstIndex(of: name).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil } }
         #if DEBUG
@@ -138,7 +143,12 @@ enum Launch {
                 for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) }
             }
         }
+        if let file = value("-pair"), let made = (try? Data(contentsOf: URL(filePath: file))).flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) {
+            Task { @MainActor in do { if Agent.shared.pairing != nil { _ = await Agent.shared.leave() }; try await Agent.shared.pair(made); Agent.shared.sharing = true } catch { Library.shared.message = "pair: \(error)" } }
+        }
+        if let file = value("-link") { try? Agent.shared.pairing?.link.write(toFile: file, atomically: true, encoding: .utf8) }
         if let tab = value("-tab") { router.tab = ["recent": .recent, "settings": .settings, "search": .search][tab] ?? .files; return }
+        if let id = value("-customTheme") { AppSettings.shared.customTheme = id == "none" ? "" : id }
         if let path = value("-note") {
             let note = library.openNote(URL(filePath: path), place: value("-at").flatMap { Int($0) })
             if let mode = value("-mode") { note?.mode = mode }

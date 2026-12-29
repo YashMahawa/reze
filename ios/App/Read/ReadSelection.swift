@@ -40,6 +40,7 @@ final class ReadSelection: UIView, UITextInput {
 
     /// The page was laid out again.
     func renew() { stale = true; _ = clear() }
+    var selectedWords: String { selectedTextRange.flatMap { text(in: $0) } ?? "" }
     /// Lets the selection go. True when there was one.
     func clear() -> Bool {
         guard chosen.length > 0 else { return false }
@@ -92,9 +93,6 @@ final class ReadSelection: UIView, UITextInput {
     }
     override func copy(_ sender: Any?) { UIPasteboard.general.string = words(chosen); _ = clear() }
     override func selectAll(_ sender: Any?) { gather(); inputDelegate?.selectionWillChange(self); chosen = NSRange(location: 0, length: text.length); inputDelegate?.selectionDidChange(self) }
-    func editMenu(for range: UITextRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-        UIMenu(children: suggestedActions + SelectionActions.menu(text(in: range) ?? "") { [weak self] in self?.page.onMessage($0) })
-    }
 
     // MARK: UITextInput
 
@@ -187,20 +185,5 @@ extension ReadPage {
         }
         visit(content)
         return takes
-    }
-}
-
-/// What the menu offers for selected words, besides iOS's own.
-enum SelectionActions {
-    static let assistants = [("chatgpt", "ChatGPT"), ("gemini", "Gemini"), ("claude", "Claude")]
-    static func menu(_ words: String, _ say: @escaping (String) -> Void) -> [UIMenuElement] {
-        guard !words.isEmpty else { return [] }
-        let provider = AppSettings.shared.selectionAssistant, name = assistants.first { $0.0 == provider }?.1 ?? "ChatGPT"
-        return [UIAction(title: String(localized: "Ask \(name)"), image: UIImage(systemName: "bubble.left.and.text.bubble.right")) { _ in
-            UIPasteboard.general.string = words
-            say(String(localized: "Copied. Paste it into \(name)."))
-            let page = provider == "gemini" ? "https://gemini.google.com/app" : provider == "claude" ? "https://claude.ai/new" : "https://chatgpt.com/"
-            UIApplication.shared.open(URL(string: page)!)
-        }]
     }
 }
