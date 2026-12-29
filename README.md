@@ -225,6 +225,14 @@ The last Qt build, **0.6.34**, stays on the
 Release checksums are in `SHA256SUMS` on each release. For update behaviour,
 see [updates](docs/UPDATES.md).
 
+### iOS and iPadOS
+
+**Coming soon, about 80% done.** There is nothing to download yet.
+
+<img src="docs/assets/readme/ios-reading.webp" width="240" alt="Reze on iPhone: Read mode in the Reze red palette, with a callout, a display equation and a chart"> <img src="docs/assets/readme/ios-reading-dark.webp" width="240" alt="The same note on iPhone in dark Reze red">
+
+<img src="docs/assets/readme/ipad-split.webp" width="100%" alt="Reze on iPad in Split view: Markdown source on the left, the typeset note on the right">
+
 ## Platform status
 
 | Platform | Interface | Version |
@@ -233,6 +241,7 @@ see [updates](docs/UPDATES.md).
 | Android 8+ ARM64 | Kotlin + Jetpack Compose | 1.0.2 |
 | Windows 10/11 x64 | GPUI + Rust, Material 3 Expressive | 1.0.2 |
 | macOS 11+ (Apple silicon, Intel) | GPUI + Rust | 1.0.2 |
+| iOS and iPadOS 26+ | SwiftUI and UIKit + Rust core | Coming soon, about 80% done |
 
 The interface is available in 20 languages.
 
