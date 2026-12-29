@@ -5,9 +5,9 @@ struct SlashCommand {
     let id: String, name: String, icon: String, insert: String
     var back = 0
     static let all: [SlashCommand] = [
-        .init(id: "h1", name: String(localized: "Heading 1"), icon: "textformat.size.larger", insert: "# "),
-        .init(id: "h2", name: String(localized: "Heading 2"), icon: "textformat.size", insert: "## "),
-        .init(id: "h3", name: String(localized: "Heading 3"), icon: "textformat.size.smaller", insert: "### "),
+        .init(id: "h1", name: String(localized: "Heading 1"), icon: "1.square", insert: "# "),
+        .init(id: "h2", name: String(localized: "Heading 2"), icon: "2.square", insert: "## "),
+        .init(id: "h3", name: String(localized: "Heading 3"), icon: "3.square", insert: "### "),
         .init(id: "bullets", name: String(localized: "Bulleted list"), icon: "list.bullet", insert: "- "),
         .init(id: "numbers", name: String(localized: "Numbered list"), icon: "list.number", insert: "1. "),
         .init(id: "tasks", name: String(localized: "Task list"), icon: "checklist", insert: "- [ ] "),
@@ -61,6 +61,7 @@ extension Writer {
     func suggest() {
         guard let menu else { if !suggestions.isEmpty { suggestions = [] }; return }
         guard let view, view.selectedRange.length == 0, let query = query(menu, view) else { self.menu = nil; suggestions = []; return }
+        if suggestions.isEmpty { makeRoom() }
         if !menu.link { suggestions = SlashCommand.matching(query).map { Suggestion(id: "slash:\($0.id)", title: $0.name, detail: nil, icon: $0.icon, pick: .command($0)) }; return }
         let words = query.trimmingCharacters(in: .whitespaces)
         var found = names
@@ -72,6 +73,17 @@ extension Writer {
         if !words.isEmpty, !suggestions.contains(where: { $0.title.lowercased() == words.lowercased() }) {
             suggestions.append(Suggestion(id: "create", title: String(localized: "Create note “\(words)”"), detail: words, icon: "plus", pick: .create))
         }
+    }
+    /// Measured once, as the menu opens: the height under the line being written. The
+    /// page moves up when that is too little for three rows.
+    private func makeRoom() {
+        guard let view, let end = view.selectedTextRange?.end else { return }
+        let caret = view.caretRect(for: end)
+        guard !caret.isNull, !caret.isInfinite else { return }
+        let room = view.contentOffset.y + view.bounds.height - view.contentInset.bottom - caret.maxY - 14
+        if room < 160 { view.setContentOffset(CGPoint(x: 0, y: view.contentOffset.y + 160 - room), animated: true) }
+        // Half a row shows at the end, so that it is seen to scroll.
+        listRoom = 6 + 44 * (floor((min(max(room, 160), 250) - 6) / 44 - 0.5) + 0.5)
     }
     /// What was typed after the trigger; nil closes the menu.
     private func query(_ menu: Menu, _ view: UITextView) -> String? {
@@ -127,7 +139,7 @@ struct SuggestionList: View {
             .padding(.vertical, 6).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(maxWidth: 520).frame(height: min(high, 240))
+        .frame(maxWidth: 520).frame(height: min(high, writer.listRoom))
         .glassEffect(.regular.tint(AppSettings.shared.surface.opacity(0.72)), in: .rect(cornerRadius: 24)).clipShape(.rect(cornerRadius: 24))
         .accessibilityLabel("Suggestions")
     }

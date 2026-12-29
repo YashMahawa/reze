@@ -31,11 +31,12 @@ struct RepairReview: View {
                             Image(systemName: chosen.contains(repair.id) ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(chosen.contains(repair.id) ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(repair.reason).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                                Text(repair.before).font(.custom("JetBrains Mono", size: 13)).foregroundStyle(.secondary)
+                                Text(repair.before).font(.custom("JetBrains Mono", size: 13)).strikethrough(color: .secondary).foregroundStyle(.secondary)
                                 Text(repair.after).font(.custom("JetBrains Mono", size: 13)).foregroundStyle(.tint)
                             }
                         }
-                    }.accessibilityAddTraits(chosen.contains(repair.id) ? .isSelected : [])
+                        .contentShape(.rect)
+                    }.buttonStyle(.plain).accessibilityAddTraits(chosen.contains(repair.id) ? .isSelected : [])
                 }
                 if more { Text("More repairs are available. Review again after applying these.").font(.footnote).foregroundStyle(.secondary) }
             }

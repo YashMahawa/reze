@@ -854,6 +854,10 @@ fn inline_commands(context: &mut Context) {
         let closing = markdown[from + raw.len()..].bytes().take_while(|&b| b == b'$').count().min(2);
         if let Some(body) = repaired_formula(raw) {
             let to = from + raw.len() + closing;
+            // Two dollars right before it open the same broken formula: they go
+            // with it, else three would stand in a row.
+            let run = bytes[..from].iter().rev().take_while(|&&b| b == b'$').count();
+            let from = if run == 2 && !context.math.overlaps(from - 2, from) { from - 2 } else { from };
             let after = context.wrap(&body, false, from, to);
             context.add(from, to, after, "Enclose an inline formula missing dollar signs", false);
         }
@@ -1133,6 +1137,13 @@ mod idempotence {
         }
         let clean = "Plain $\\frac{a}{b}$ and $$x$$.\n";
         assert!(matches!(mask_dollar_runs(clean), std::borrow::Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn a_broken_formula_between_double_dollars_keeps_no_stray_dollars() {
+        assert_eq!(once("The half $$\\frac{1}{2$$ here.\n"), "The half $\\frac{1}{2}$ here.\n");
+        assert_eq!(once("The half \\frac{1}{2} here.\n"), "The half $\\frac{1}{2}$ here.\n");
+        assert_eq!(once("Two $$x$$ \\frac{1}{2} here.\n"), "Two $$x$$ $\\frac{1}{2}$ here.\n");
     }
 
     #[test]

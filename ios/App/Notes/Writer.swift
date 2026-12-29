@@ -14,6 +14,7 @@ final class Writer {
     /// The `/` or `[[` menu being typed in, and what it offers.
     var menu: Menu?
     var suggestions: [Suggestion] = []
+    var listRoom: CGFloat = 240
     @ObservationIgnored var names: [(String, String)] = []
     var wantsPicture = false
 
