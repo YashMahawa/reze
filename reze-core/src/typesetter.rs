@@ -2,17 +2,17 @@
 use anyhow::{anyhow, bail, Result};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::sync::OnceLock;
 use std::sync::{Arc, LazyLock, Mutex};
 use typst::diag::{FileError, FileResult};
 use typst::foundations::{Bytes, Datetime, Duration};
 use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use typst::text::FontInfo;
 use typst::text::{Font, FontBook};
 use typst::utils::LazyHash;
@@ -28,7 +28,7 @@ pub const COMEMO_EVICT_MAX_AGE: usize = 8;
 pub const CUSTOM_FONT_CACHE_MAX_ENTRIES: usize = 32;
 pub const CUSTOM_FONT_CACHE_MAX_BYTES: usize = 64_000_000;
 
-static BUNDLED_FONT_DATA: [&[u8]; 9] = [
+pub(crate) static BUNDLED_FONT_DATA: [&[u8]; 9] = [
     include_bytes!("../fonts/NotoSans-Regular.ttf"),
     include_bytes!("../fonts/NotoSans-Bold.ttf"),
     include_bytes!("../fonts/NotoSans-Italic.ttf"),
@@ -228,7 +228,7 @@ fn get_or_parse_custom_font(bytes: &[u8]) -> Arc<[Font]> {
 static SYSTEM_FONT_SCANS: AtomicUsize = AtomicUsize::new(0);
 static SYSTEM_FONT_FACE_LOADS: AtomicUsize = AtomicUsize::new(0);
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 struct SystemFontSlot {
     path: typst_kit::fonts::FontPath,
     info: FontInfo,
@@ -236,7 +236,7 @@ struct SystemFontSlot {
     loaded: OnceLock<Option<Font>>,
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl SystemFontSlot {
     fn get(&self) -> Option<Font> {
         self.loaded
@@ -252,16 +252,16 @@ impl SystemFontSlot {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 struct SystemFonts {
     slots: Vec<SystemFontSlot>,
     combined_book: LazyHash<FontBook>,
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 static SYSTEM_FONTS: OnceLock<SystemFonts> = OnceLock::new();
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn system_fonts() -> &'static SystemFonts {
     SYSTEM_FONTS.get_or_init(|| {
         SYSTEM_FONT_SCANS.fetch_add(1, Ordering::SeqCst);
@@ -287,13 +287,13 @@ fn system_fonts() -> &'static SystemFonts {
 enum CustomSlot {
     Font(Font),
     Base(usize),
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     System(&'static SystemFonts, usize),
 }
 
 enum FontPlan {
     BaseOnly,
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     BaseAndSystem(&'static SystemFonts),
     Custom(Vec<CustomSlot>),
 }
@@ -348,12 +348,12 @@ impl ExportWorld {
             if matched_builtin_or_custom {
                 (Cow::Borrowed(&shared.base_book), FontPlan::BaseOnly)
             } else {
-                #[cfg(not(target_os = "android"))]
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 {
                     let sys = system_fonts();
                     (Cow::Borrowed(&sys.combined_book), FontPlan::BaseAndSystem(sys))
                 }
-                #[cfg(target_os = "android")]
+                #[cfg(any(target_os = "android", target_os = "ios"))]
                 {
                     (Cow::Borrowed(&shared.base_book), FontPlan::BaseOnly)
                 }
@@ -372,7 +372,7 @@ impl ExportWorld {
                     slots.push(CustomSlot::Base(idx));
                 }
             }
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if !matched_builtin_or_custom {
                 let sys = system_fonts();
                 for (idx, slot) in sys.slots.iter().enumerate() {
@@ -452,7 +452,7 @@ impl World for ExportWorld {
     fn font(&self, index: usize) -> Option<Font> {
         match &self.font_plan {
             FontPlan::BaseOnly => SHARED.base_fonts.get(index).cloned(),
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             FontPlan::BaseAndSystem(sys) => {
                 if let Some(font) = SHARED.base_fonts.get(index) {
                     Some(font.clone())
@@ -464,7 +464,7 @@ impl World for ExportWorld {
             FontPlan::Custom(slots) => match slots.get(index)? {
                 CustomSlot::Font(font) => Some(font.clone()),
                 CustomSlot::Base(idx) => SHARED.base_fonts.get(*idx).cloned(),
-                #[cfg(not(target_os = "android"))]
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 CustomSlot::System(sys, idx) => sys.slots.get(*idx)?.get(),
             },
         }
@@ -728,7 +728,7 @@ pub mod diagnostics {
             .expect("embedded CFF OpenType font")
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub fn find_cached_os_font_with_ascii() -> Option<(String, String)> {
         let sys = SYSTEM_FONTS.get()?;
         let shared = &*SHARED;
@@ -749,7 +749,7 @@ pub mod diagnostics {
         None
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub fn os_family_postscript_names(family: &str) -> Vec<String> {
         let Some(sys) = SYSTEM_FONTS.get() else {
             return Vec::new();

@@ -1,0 +1,4 @@
+module RezeCore {
+    header "reze_ios.h"
+    export *
+}

@@ -6,11 +6,12 @@ pub mod theme;
 pub mod theme_library;
 pub mod pdf_assets;
 pub mod frontmatter;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod engine_cli;
 pub mod reader_plan;
 pub mod agent_ops;
 pub mod android_native;
+pub mod shared_json;
 #[cfg(any(target_os = "android", feature = "host-jni"))]
 mod android_shared;
 pub mod chart;
@@ -646,6 +647,11 @@ pub fn is_note_target(target: &str) -> bool {
         None => !target.is_empty(),
         Some((_, extension)) => ["md", "markdown", "reze", "smd", "fmd"].iter().any(|note| extension.eq_ignore_ascii_case(note)),
     }
+}
+
+/// The families a font file holds.
+pub fn font_families(bytes: &[u8]) -> Vec<String> {
+    typst::text::Font::iter(typst::foundations::Bytes::new(bytes.to_vec())).map(|font| font.info().family.clone()).collect()
 }
 
 pub fn image_sources(markdown: &str) -> Vec<String> {
@@ -1721,8 +1727,7 @@ pub extern "system" fn Java_dev_agichaos_reze_PdfEngine_fontFamilies(
         let families = (|| -> Result<Vec<String>> {
             let path: String = env.get_string(&path)?.into();
             if std::fs::metadata(&path)?.len() > 20_000_000 { bail!("Font exceeds 20 MB"); }
-            let bytes = typst::foundations::Bytes::new(std::fs::read(path)?);
-            Ok(typst::text::Font::iter(bytes).map(|font| font.info().family.clone()).collect())
+            Ok(font_families(&std::fs::read(path)?))
         })()
         .unwrap_or_default();
         serde_json::to_string(&families).unwrap_or_else(|_| "[]".into())

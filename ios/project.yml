@@ -1,0 +1,79 @@
+name: Reze
+options:
+  bundleIdPrefix: dev.agichaos
+  deploymentTarget: { iOS: "26.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: 1.0.2
+    CURRENT_PROJECT_VERSION: 1
+    TARGETED_DEVICE_FAMILY: "1,2"
+    GENERATE_INFOPLIST_FILE: NO
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    # The core is built for Apple silicon and phones only.
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+targets:
+  Reze:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: ../reze-core/fonts/Manrope.ttf
+        buildPhase: resources
+      - path: ../reze-core/fonts/JetBrainsMono.ttf
+        buildPhase: resources
+      - path: ../reze-core/fonts/NotoSerif.ttf
+        buildPhase: resources
+      - path: ../public/palettes
+        type: folder
+        buildPhase: resources
+      - path: ../public/themes
+        type: folder
+        buildPhase: resources
+      - path: ../public/welcome
+        type: folder
+        buildPhase: resources
+    preBuildScripts:
+      - name: Shared Rust core
+        script: '"$SRCROOT/build-core.sh"'
+        basedOnDependencyAnalysis: false
+        outputFiles: ["$(BUILT_PRODUCTS_DIR)/libreze_ios.a"]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Reze
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIAppFonts: [Manrope.ttf, JetBrainsMono.ttf, NotoSerif.ttf]
+        LSSupportsOpeningDocumentsInPlace: true
+        UIFileSharingEnabled: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Markdown note
+            LSHandlerRank: Alternate
+            CFBundleTypeRole: Editor
+            LSItemContentTypes: [net.daringfireball.markdown]
+          - CFBundleTypeName: Portable Reze note
+            LSHandlerRank: Owner
+            CFBundleTypeRole: Editor
+            LSItemContentTypes: [dev.agichaos.reze.note]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: dev.agichaos.reze.note
+            UTTypeDescription: Portable Reze note
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification: { public.filename-extension: [reze, smd, fmd] }
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: net.daringfireball.markdown
+            UTTypeDescription: Markdown note
+            UTTypeConformsTo: [public.plain-text]
+            UTTypeTagSpecification: { public.filename-extension: [md, markdown, mdown] }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.agichaos.reze
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/bridge/include
+        OTHER_LDFLAGS: ["$(BUILT_PRODUCTS_DIR)/libreze_ios.a", "-lc++"]

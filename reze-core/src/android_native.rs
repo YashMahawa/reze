@@ -573,6 +573,10 @@ fn draw(tree: &usvg::Tree, scale: f32) -> Option<Raster> {
     Some(Raster { width: pixmap.width(), height: pixmap.height(), baseline: 0.0, pixels: pixmap.take() })
 }
 
+/// The iOS app's list of system font files, set once before the first drawing:
+/// only the system knows where they are.
+pub static PHONE_FONTS: OnceLock<Vec<std::path::PathBuf>> = OnceLock::new();
+
 fn font_database() -> &'static std::sync::Arc<usvg::fontdb::Database> {
     static FONTS: OnceLock<std::sync::Arc<usvg::fontdb::Database>> = OnceLock::new();
     FONTS.get_or_init(|| {
@@ -580,6 +584,17 @@ fn font_database() -> &'static std::sync::Arc<usvg::fontdb::Database> {
         if cfg!(target_os = "android") {
             fonts.load_fonts_dir("/system/fonts");
             fonts.set_monospace_family("Droid Sans Mono");
+            fonts.set_serif_family("Noto Serif");
+        } else if cfg!(target_os = "ios") {
+            // The app's own fonts, so a drawing reads as on Android; the
+            // system's follow for the scripts these lack.
+            for font in crate::typesetter::BUNDLED_FONT_DATA {
+                fonts.load_font_source(usvg::fontdb::Source::Binary(std::sync::Arc::new(font)));
+            }
+            for path in PHONE_FONTS.get().into_iter().flatten() {
+                let _ = fonts.load_font_file(path);
+            }
+            fonts.set_monospace_family("JetBrains Mono");
             fonts.set_serif_family("Noto Serif");
         } else {
             fonts.load_system_fonts();

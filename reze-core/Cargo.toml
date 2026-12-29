@@ -42,8 +42,11 @@ unicode-properties = "0.1"
 # Audit the same command inventory already embedded by MiTeX; test-only.
 mitex-spec-gen = "=0.2.4"
 
-[target.'cfg(not(target_os = "android"))'.dependencies]
+# The phones' apps bring their own fonts; only computers are searched for them.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 typst-kit = { version = "0.15", default-features = false, features = ["scan-fonts"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 jni = { version = "0.21", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
