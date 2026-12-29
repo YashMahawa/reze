@@ -7,6 +7,7 @@ struct NoteView: View {
     @State private var library = Library.shared
     @State private var page: ReadPage?
     @State private var small = false
+    @State private var writer = Writer()
     @State private var fullscreen = false
     @State private var contents = false
     @State private var exporting = false
@@ -28,7 +29,7 @@ struct NoteView: View {
                                  insets: UIEdgeInsets(top: max(top, room.safeAreaInsets.top), left: 0, bottom: room.safeAreaInsets.bottom + 56, right: 0),
                                  place: note.place, folds: note.folds, setUp: setUp)
                 } else {
-                    SourceEditor(note: note, palette: palette, insets: UIEdgeInsets(top: max(top, room.safeAreaInsets.top) + 8, left: 0, bottom: room.safeAreaInsets.bottom + 64, right: 0))
+                    SourceEditor(note: note, palette: palette, insets: UIEdgeInsets(top: max(top, room.safeAreaInsets.top) + 8, left: 0, bottom: room.safeAreaInsets.bottom + 64, right: 0), writer: writer)
                 }
             }
             .ignoresSafeArea()
@@ -76,7 +77,12 @@ struct NoteView: View {
             .buttonStyle(.plain).tint(.primary).glassEffect(.regular.interactive(), in: .capsule)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if writer.writing {
+                Button("Undo", systemImage: "arrow.uturn.backward") { writer.run("undo") }.disabled(!writer.canUndo).tint(.primary)
+                Button("Done", systemImage: "keyboard.chevron.compact.down") { writer.view?.resignFirstResponder() }.tint(.primary)
+            }
             Menu("More", systemImage: "ellipsis") {
+                if writer.writing { Button("Redo", systemImage: "arrow.uturn.forward") { writer.run("redo") }.disabled(!writer.canRedo); Divider() }
                 Button("Save", systemImage: "square.and.arrow.down") { note.save(); say("Saved") }
                 Button("Export", systemImage: "square.and.arrow.up") { note.save(); exporting = true }
                 Divider()
@@ -87,6 +93,13 @@ struct NoteView: View {
     }
 
     @ViewBuilder private var bottomBar: some View {
+        if writer.writing, note.mode != "reader" {
+            if settings.formatButtons { FormattingBar(writer: writer).padding(.horizontal, 10).padding(.bottom, 8) }
+        } else {
+            restingBar
+        }
+    }
+    @ViewBuilder private var restingBar: some View {
         if fullscreen {
             HStack { Spacer(); round("Exit full screen", "arrow.down.right.and.arrow.up.left") { fullscreen = false } }.padding(.horizontal, 20)
         } else if small {
@@ -101,7 +114,7 @@ struct NoteView: View {
                             Button { note.mode = mode } label: {
                                 Text(modeName(mode)).font(.subheadline.weight(note.mode == mode ? .semibold : .medium)).foregroundStyle(note.mode == mode ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                                     .frame(maxWidth: .infinity).frame(height: 40)
-                                    .background { if note.mode == mode { Capsule().fill(.primary.opacity(0.08)) } }.contentShape(.capsule)
+                                    .background { if note.mode == mode { Capsule().fill(settings.palette(settings.mode(dark: scheme == .dark, fullscreen: false)).high.swiftUI.opacity(0.85)) } }.contentShape(.capsule)
                             }.buttonStyle(.plain).accessibilityAddTraits(note.mode == mode ? .isSelected : [])
                         }
                     }

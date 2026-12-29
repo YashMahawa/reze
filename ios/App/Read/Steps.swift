@@ -105,7 +105,7 @@ final class StepsNode: Node {
 }
 
 final class StepsView: UIView, UIScrollViewDelegate {
-    private let node: StepsNode
+    let node: StepsNode
     private weak var page: ReadPage?
     private let pager = UIScrollView()
     private let count = UILabel(), dots = UIPageControl()

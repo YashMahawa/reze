@@ -129,7 +129,7 @@ final class PictureNode: Node {
 
 final class PictureView: UIImageView {
     private weak var page: ReadPage?
-    private let node: PictureNode
+    let node: PictureNode
     init(_ node: PictureNode, _ page: ReadPage) {
         self.node = node
         self.page = page

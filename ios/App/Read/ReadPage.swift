@@ -12,9 +12,6 @@ final class ReadPage: UIView, UIScrollViewDelegate {
     // What the page asks of the app.
     var onLink: (String) -> Void = { _ in }
     var onTick: ((Int) -> Void)?
-    var onPicture: (Pictures.Source, ReadStyle, String, String?) -> Void = { _, _, _, _ in }
-    var onFormula: (String, ReadStyle) -> Void = { _, _ in }
-    var onPresent: (StepDeck, Int, ReadStyle) -> Void = { _, _, _ in }
     var onMessage: (String) -> Void = { _ in }
     /// The place at the top of the page (UTF-16 in the note), as it scrolls.
     var onPlace: (Int) -> Void = { _ in }
@@ -213,9 +210,29 @@ final class ReadPage: UIView, UIScrollViewDelegate {
             showRows()
         }
         if done { onReady() }
+        #if DEBUG
+        if done, !shownOff, let kind = UserDefaults.standard.string(forKey: "open") { shownOff = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.showOff(kind) } }
+        #endif
         if let wanted = wantedPlace { wantedPlace = nil; go(to: wanted, animated: false) }
     }
     private var placedOnce: Int?
+    #if DEBUG
+    private var shownOff = false
+    /// Screenshots: opens the first picture, equation or deck of the note full screen.
+    private func showOff(_ kind: String) {
+        func find(_ view: UIView) -> UIView? {
+            if kind == "steps", view is StepsView { return view }
+            if kind == "picture", view is PictureView { return view }
+            for next in view.subviews { if let found = find(next) { return found } }
+            return nil
+        }
+        switch find(content) {
+        case let steps as StepsView: act(.present(steps.node.deck, 0, style!))
+        case let picture as PictureView: act(.picture(picture.node.source, style!, title: "Picture", copied: nil))
+        default: act(.formula("x(t) = a_0 + \\sum_{k=1}^{\\infty} (a_k \\cos k\\omega_0 t + b_k \\sin k\\omega_0 t)", style!))
+        }
+    }
+    #endif
 
     // MARK: Rows on screen
 
@@ -321,9 +338,9 @@ final class ReadPage: UIView, UIScrollViewDelegate {
             lay(at: topPlace(), changed: [])
         case .tick(let place): onTick?(place); UIImpactFeedbackGenerator(style: .light).impactOccurred()
         case .copy(let text): UIPasteboard.general.string = text; onMessage(String(localized: "Copied"))
-        case .picture(let source, let style, let title, let copied): onPicture(source, style, title, copied)
-        case .formula(let tex, let style): onFormula(tex, style)
-        case .present(let deck, let step, let style): onPresent(deck, step, style)
+        case .picture(let source, let style, let title, _): Viewer.picture(source, style, title, from: self)
+        case .formula(let tex, let style): Viewer.formula(tex, style, from: self)
+        case .present(let deck, let step, let style): front?.present(Presenter(deck, step, style, self), animated: true)
         case .table(let table):
             UIPasteboard.general.image = table.picture()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
