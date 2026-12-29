@@ -37,7 +37,9 @@ final class NoteDocument: Identifiable {
         reached = url.startAccessingSecurityScopedResource()
         let data = try Self.read(url)
         let note = try JSONSerialization.jsonObject(with: Core.call("openNote", ["extension": url.pathExtension], blob: data)) as? [String: Any] ?? [:]
-        let markdown = note["markdown"] as? String ?? ""
+        var markdown = note["markdown"] as? String ?? ""
+        // Swift's own storage; what comes out of JSON is slow to walk.
+        markdown.makeContiguousUTF8()
         text = markdown
         saved = markdown
         assets = note["assets"] as? [String: String] ?? [:]

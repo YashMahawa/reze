@@ -81,6 +81,21 @@ enum Formulas {
         return out
     }
 
+    private static let ahead = DispatchQueue(label: "reze.formulas", qos: .userInitiated)
+    private static var coming = Set<String>()
+    /// Draws again, off the main thread, those dropped from memory that a scroll is about to reach.
+    static func warm(_ gather: @escaping () -> [Formula]) {
+        ahead.async {
+            let missing = gather().filter { $0.pixels != nil && coming.insert($0.key).inserted }
+            defer { coming.removeAll() }
+            let gone = missing.filter { pictures.object(forKey: $0.key as NSString) == nil }
+            let groups = Dictionary(grouping: gone) { "\($0.scale)|\($0.ink)" }.values.flatMap { group in
+                stride(from: 0, to: group.count, by: 8).map { Array(group[$0..<min($0 + 8, group.count)]) }
+            }
+            if !groups.isEmpty { DispatchQueue.concurrentPerform(iterations: groups.count) { draw(groups[$0]) } }
+        }
+    }
+
     fileprivate static func picture(_ formula: Formula) -> Core.Drawn? {
         if let box = pictures.object(forKey: formula.key as NSString) { return box.drawn }
         guard formula.pixels != nil else { return nil }

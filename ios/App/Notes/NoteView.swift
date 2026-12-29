@@ -9,7 +9,7 @@ struct NoteView: View {
     @State private var settings = AppSettings.shared
     @State private var library = Library.shared
     @State private var page: ReadPage?
-    @State private var small = false
+    @State private var bars = Bars()
     @State private var writer = Writer()
     @State private var fullscreen = false
     @State private var contents = false
@@ -32,13 +32,16 @@ struct NoteView: View {
     @State private var revealed = false
     @State private var reveals = 0
     @State private var menuOpen = false
-    @State private var travel: CGFloat = 0
-    private var bare: Bool { fullscreen ? !revealed : small }
+    /// Changes with every step of a scroll, so it must not be state the view is made again for.
+    private final class Travel { var gone: CGFloat = 0 }
+    @State private var travel = Travel()
     private var mode: String { note.mode == "split" && !splitRoom ? before : note.mode }
     private var modes: [String] { splitRoom ? ["live", "editor", "reader", "split"] : ["live", "editor", "reader"] }
     /// The note's width, and whether iPad shows it in a window with its own buttons at the corner.
     @State private var width: CGFloat = 0
     @State private var windowed = false
+    /// The status bar's height, without the note's own bar.
+    @State private var clock: CGFloat = 0
     /// iPad keeps the switch and the tools in the top bar while they fit beside the name; else they sit at the bottom as on iPhone.
     private var barOnTop: Bool { sizeClass == .regular && width >= (windowed ? 900 : 800) && UIDevice.current.userInterfaceIdiom == .pad }
 
@@ -68,7 +71,7 @@ struct NoteView: View {
                 // Two panes where there is room for them, as Android's rule; else back to the one before.
                 splitRoom = now >= 600
                 width = now
-                if let window = (UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive } as? UIWindowScene)?.keyWindow { windowed = window.bounds.size != window.screen.bounds.size }
+                if let window = (UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive } as? UIWindowScene)?.keyWindow { clock = window.safeAreaInsets.top; windowed = window.bounds.size != window.screen.bounds.size }
                 if !splitRoom, note.mode == "split" { note.mode = before }
             }
         }
@@ -80,11 +83,12 @@ struct NoteView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { bar }
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .toolbar(bare ? .hidden : .visible, for: .navigationBar)
+        .toolbar(fullscreen && !revealed ? .hidden : .visible, for: .navigationBar)
+        .background { BarSlideHost(bars: bars, off: fullscreen) }
         .statusBarHidden(fullscreen)
         .persistentSystemOverlays(fullscreen && !revealed ? .hidden : .automatic)
-        .animation(.snappy(duration: 0.28), value: bare)
-        .onChange(of: fullscreen) { _, now in revealed = false; small = false; if now { say(String(localized: "Tap the page for controls")) } }
+        .animation(.snappy(duration: 0.28), value: fullscreen && !revealed)
+        .onChange(of: fullscreen) { _, now in revealed = false; bars.small = false; if now { say(String(localized: "Tap the page for controls")) } }
         .task(id: reveals) {
             guard reveals > 0 else { return }
             repeat { try? await Task.sleep(for: .seconds(4)) } while !Task.isCancelled && (menuOpen || contents || finder.shown || tool != nil || exporting || renaming)
@@ -93,7 +97,7 @@ struct NoteView: View {
         .modifier(NoteSheets(note: note, writer: writer, tool: $tool, edit: edit, say: say))
         .onChange(of: note.mode, initial: true) { was, now in
             if now != "split" { before = now }
-            small = false
+            bars.small = false
             finder.reading = now == "reader"
             DispatchQueue.main.async { finder.keeper = writer.keeper; finder.look() }
         }
@@ -230,7 +234,7 @@ struct NoteView: View {
         }
     }
     @ViewBuilder private var restingBar: some View {
-        if bare || barOnTop {
+        if fullscreen && !revealed || barOnTop {
             EmptyView()
         } else {
             GlassEffectContainer(spacing: 4) {
@@ -239,7 +243,10 @@ struct NoteView: View {
                     switcher.frame(maxWidth: splitRoom ? 340 : 260).glassEffect(.regular, in: .capsule)
                     round(fullscreen ? "Exit full screen" : "Full screen", fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { fullscreen.toggle() }
                 }
-            }.padding(.horizontal, 20).transition(.move(edge: .bottom).combined(with: .opacity))
+            }.padding(.horizontal, 20)
+            // Kept, only moved: making the glass anew costs frames.
+            .modifier(SlidesAway(bars: bars, off: fullscreen))
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
     private func round(_ name: LocalizedStringKey, _ icon: String, _ act: @escaping () -> Void) -> some View {
@@ -255,8 +262,7 @@ struct NoteView: View {
         GeometryReader { room in
             let page = colour.swiftUI
             VStack(spacing: 0) {
-                LinearGradient(stops: [.init(color: page.opacity(0.96), location: 0), .init(color: page.opacity(0.82), location: 0.55), .init(color: page.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: bare ? max(room.safeAreaInsets.top, 24) + 22 : room.safeAreaInsets.top + 14)
+                TopShade(bars: bars, page: page, tall: room.safeAreaInsets.top, clock: clock, fullscreen: fullscreen, revealed: revealed)
                 Spacer(minLength: 0)
                 if !barOnTop {
                     LinearGradient(colors: [page.opacity(0), page.opacity(0.85)], startPoint: .top, endPoint: .bottom).frame(height: room.safeAreaInsets.bottom + 48)
@@ -309,8 +315,8 @@ struct NoteView: View {
     /// Reading on hides the bars and turning back brings them, each after a steady 24 points, as on Android.
     private func scrolled(_ moved: CGFloat, _ atTop: Bool) {
         if fullscreen { if revealed, abs(moved) > 1 { revealed = false }; return }
-        travel = travel * moved < 0 ? moved : travel + moved
-        if atTop || travel < -24 { if small { small = false } } else if travel > 24, !small, !finder.shown { small = true }
+        travel.gone = travel.gone * moved < 0 ? moved : travel.gone + moved
+        if atTop || travel.gone < -24 { if bars.small { bars.small = false } } else if travel.gone > 24, !bars.small, !finder.shown { bars.small = true }
     }
     private func reveal() { revealed = true; reveals += 1 }
     private func go(to place: Int) {

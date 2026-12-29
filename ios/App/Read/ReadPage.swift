@@ -245,6 +245,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
         if done, !shownOff, let kind = UserDefaults.standard.string(forKey: "open") { shownOff = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.showOff(kind) } }
         #endif
         #if DEBUG
+        if done { FrameMeter.start("read", scroll) { [weak self] in guard let self else { return }; self.scrollViewDidEndZooming(self.scroll, with: self.content, atScale: self.scroll.zoomScale) } }
         if done, let zoom = UserDefaults.standard.string(forKey: "zoom").flatMap(Double.init), scroll.zoomScale == 1 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.scroll.setZoomScale(zoom, animated: false); self.scrollViewDidEndZooming(self.scroll, with: self.content, atScale: zoom) }
         }
@@ -287,6 +288,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
             old.view.removeFromSuperview()
             views[index] = nil
         }
+        warm(from: low)
         for index in wanted {
             let nodes = index < 0 ? card : placed[index].row.nodes
             let frame = CGRect(x: side, y: 18 + (index < 0 ? 0 : placed[index].top), width: bounds.width - side * 2, height: index < 0 ? cardHeight : placed[index].row.height)
@@ -299,6 +301,34 @@ class ReadPage: UIView, UIScrollViewDelegate {
                 views[index] = (view, identity(index))
             }
         }
+    }
+    private let tiles = Tiles()
+    /// Where `warm` last looked from, and at which rows.
+    private var warmed = (at: CGFloat.infinity, turn: -1)
+    /// The formulas of the next few screens either way are drawn before a scroll brings them.
+    private func warm(from after: Int) {
+        let y = scroll.contentOffset.y, tall = max(bounds.height, 1)
+        guard warmed.turn != turn || abs(y - warmed.at) > tall / 2 else { return }
+        let back = y < warmed.at && warmed.turn == turn
+        warmed = (y, turn)
+        let far = tall * 4 / scroll.zoomScale
+        var rows: [Row] = [], index = after
+        if back {
+            index = min(after, placed.count) - 1
+            let edge = y / scroll.zoomScale - far
+            while index >= 0, placed[index].bottom > edge { rows.append(placed[index].row); index -= 1 }
+        } else {
+            let edge = (y + tall) / scroll.zoomScale + far
+            while index < placed.count, placed[index].top < edge { rows.append(placed[index].row); index += 1 }
+        }
+        // A screen and a half of rows either way stands drawn.
+        let near = tall * 1.5 / scroll.zoomScale, top = y / scroll.zoomScale - near, bottom = (y + tall) / scroll.zoomScale + near
+        var first = 0, high = placed.count
+        while first < high { let middle = (first + high) / 2; if placed[middle].bottom < top { first = middle + 1 } else { high = middle } }
+        var close: [Row] = []
+        while first < placed.count, placed[first].top < bottom { close.append(placed[first].row); first += 1 }
+        if let display = style?.display { tiles.keep(display) { close.flatMap { $0.nodes.flatMap { $0.texts(.zero) }.map(\.0) } } }
+        Formulas.warm { rows.flatMap { $0.nodes.flatMap { $0.texts(.zero) }.flatMap { $0.0.block.formulas } } }
     }
     private func identity(_ index: Int) -> ObjectIdentifier? {
         if index < 0 { return card.first.map(ObjectIdentifier.init) }
@@ -406,7 +436,9 @@ class ReadPage: UIView, UIScrollViewDelegate {
     func topPlace() -> Int {
         guard scroll.contentOffset.y > -insets.top + 1 else { return 0 }
         let y = (scroll.contentOffset.y + insets.top) / scroll.zoomScale - 18
-        guard let index = placed.firstIndex(where: { $0.bottom > y }) else { return placed.last?.row.item.source ?? 0 }
+        var index = 0, high = placed.count
+        while index < high { let middle = (index + high) / 2; if placed[middle].bottom <= y { index = middle + 1 } else { high = middle } }
+        guard index < placed.count else { return placed.last?.row.item.source ?? 0 }
         let here = placed[index], start = here.row.item.source
         guard start >= 0 else { return 0 }
         let end = placed[(index + 1)...].first { $0.row.item.source >= 0 }?.row.item.source ?? (markdown as NSString).length
@@ -449,6 +481,9 @@ class ReadPage: UIView, UIScrollViewDelegate {
         lastOffset = scroll.contentOffset.y
         let atTop = scroll.contentOffset.y <= -insets.top + 4
         if scroll.isDragging || scroll.isDecelerating || atTop { onScroll(moved, atTop) }
+        #if DEBUG
+        if FrameMeter.on { onScroll(moved, atTop); onPlace(topPlace()) }
+        #endif
         if scroll.isDragging || scroll.isDecelerating { onPlace(topPlace()) }
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {

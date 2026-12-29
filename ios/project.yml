@@ -68,6 +68,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        # Lets an iPhone Pro draw the app's own animations at 120 a second.
+        CADisableMinimumFrameDurationOnPhone: true
         UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: true }
         UIAppFonts: [Manrope.ttf, JetBrainsMono.ttf, NotoSerif.ttf]
         LSApplicationQueriesSchemes: [sidestore]

@@ -179,6 +179,7 @@ final class LiveKeeper: NSObject, UITextViewDelegate, UITextDropDelegate, UIEdit
         view.selectedRange = NSRange(location: min(place, (note.text as NSString).length), length: 0)
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in if let self { FrameMeter.start("live", self.view) } }
         if arguments.contains("-type") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
                 guard let self else { return }
@@ -401,6 +402,7 @@ final class LiveKeeper: NSObject, UITextViewDelegate, UITextDropDelegate, UIEdit
         let visible = view.bounds.insetBy(dx: 0, dy: -spare).offsetBy(dx: 0, dy: -view.textContainerInset.top)
         guard let container = view.manager.textContainers.first else { return }
         let glyphs = view.manager.glyphRange(forBoundingRect: visible, in: container), near = view.manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        warm(near, last)
         var wanted = Set<String>()
         for block in last.blocks where block.range.location <= NSMaxRange(near) && NSMaxRange(block.range) >= near.location {
             guard wanted.insert(block.key).inserted else { continue }
@@ -415,6 +417,28 @@ final class LiveKeeper: NSObject, UITextViewDelegate, UITextDropDelegate, UIEdit
             }
         }
         for (key, old) in views where !wanted.contains(key) { old.removeFromSuperview(); views[key] = nil }
+    }
+    private let tiles = Tiles()
+    private var warmed = NSRange(location: 0, length: 0)
+    /// The formulas of the next few screens are drawn before a scroll brings them.
+    private func warm(_ near: NSRange, _ last: LiveBuild) {
+        guard abs(near.location - warmed.location) > near.length / 4 || warmed.length == 0 else { return }
+        let back = near.location < warmed.location, reach = near.length * 2
+        warmed = near
+        let from = max(back ? near.location - reach : near.location, 0), to = min(NSMaxRange(near) + (back ? 0 : reach), last.text.length)
+        guard to > from else { return }
+        let edge = near.length / 2, low = near.location - edge, high = NSMaxRange(near) + edge
+        if let display = style?.display {
+            tiles.keep(display) { last.blocks.filter { $0.range.location <= high && NSMaxRange($0.range) >= low }.flatMap { $0.nodes.flatMap { $0.texts(.zero) }.map(\.0) } }
+        }
+        Formulas.warm {
+            var out: [Formula] = []
+            last.text.enumerateAttribute(.slot, in: NSRange(location: from, length: to - from)) { value, _, _ in if let formula = (value as? LiveSlot)?.formula { out.append(formula) } }
+            for block in last.blocks where block.range.location <= to && NSMaxRange(block.range) >= from {
+                out += block.nodes.flatMap { $0.texts(.zero) }.flatMap { $0.0.block.formulas }
+            }
+            return out
+        }
     }
     private func block(at point: CGPoint) -> LiveBlock? {
         views.first { $0.value.frame.contains(point) }.flatMap { key, _ in last?.blocks.first { $0.key == key } }
@@ -679,6 +703,9 @@ final class LiveKeeper: NSObject, UITextViewDelegate, UITextDropDelegate, UIEdit
     func scrollViewDidScroll(_ scroll: UIScrollView) {
         let moved = scroll.contentOffset.y - lastOffset
         lastOffset = scroll.contentOffset.y
+        #if DEBUG
+        if FrameMeter.on { note.place = topPlace(); actions?.placed(note.place); actions?.scrolled(moved, false) }
+        #endif
         guard scroll.isDragging || scroll.isDecelerating else { return }
         note.place = topPlace()
         actions?.placed(note.place)

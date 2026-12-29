@@ -28,6 +28,8 @@ class Node {
 
 final class TextNode: Node {
     let block: TextBlock
+    /// Its words, drawn ahead; `Tiles` looks after it.
+    var tile: Tiles.Tile?
     init(_ block: TextBlock, at origin: CGPoint = .zero) { self.block = block; super.init(CGRect(origin: origin, size: block.size)) }
     override func makeView(_ page: ReadPage) -> UIView { TextView(self, page) }
     override func texts(_ origin: CGPoint) -> [(TextNode, CGPoint)] { [(self, CGPoint(x: origin.x + frame.minX, y: origin.y + frame.minY))] }
@@ -364,6 +366,7 @@ final class TextView: UIView, Magnified {
         super.init(frame: node.frame.insetBy(dx: -4, dy: -4))
         isOpaque = false
         contentMode = .redraw
+        (layer as? TileLayer)?.tile = { [unowned self] in tile }
         magnify(page)
         isAccessibilityElement = true
         accessibilityLabel = node.block.text.string
@@ -371,20 +374,33 @@ final class TextView: UIView, Magnified {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private var sharp: [String: Core.Drawn] = [:], made: CGFloat = 1
+    override class var layerClass: AnyClass { TileLayer.self }
+    private var sharp: [String: Core.Drawn] = [:], large: Tiles.Tile?, made: CGFloat = 1
+    /// The words as they stand, when nothing is marked in them.
+    private var tile: Tiles.Tile? {
+        guard marks.isEmpty else { return nil }
+        let ready = large ?? Tiles.ready(node)
+        return ready?.scale == contentScaleFactor ? ready : nil
+    }
     func magnify(_ page: ReadPage) {
         guard let display = page.style?.display else { return }
         let wanted = pixels(page), zoom = wanted / display
-        if contentScaleFactor != wanted { contentScaleFactor = wanted; setNeedsDisplay() }
+        if made == 1, contentScaleFactor != display { contentScaleFactor = display; setNeedsDisplay() }
         guard zoom != made else { return }
         made = zoom
-        let formulas = node.block.formulas
-        guard zoom > 1, !formulas.isEmpty else { sharp = [:]; return }
+        guard zoom > 1 else { (sharp, large) = ([:], nil); contentScaleFactor = display; setNeedsDisplay(); return }
+        let block = node.block
         ReadPage.drawing.async { [weak self] in
             // Several pinches may follow each other: only the last one counts.
             guard DispatchQueue.main.sync(execute: { self?.made == zoom }) else { return }
-            let set = Formulas.magnified(formulas, zoom)
-            DispatchQueue.main.async { if let self, self.made == zoom { self.sharp = set; self.setNeedsDisplay() } }
+            let formulas = block.formulas, set = formulas.isEmpty ? [:] : Formulas.magnified(formulas, zoom)
+            let tile = Tiles.draw(block, wanted, sharp: set)
+            DispatchQueue.main.async {
+                guard let self, self.made == zoom else { return }
+                (self.sharp, self.large) = (set, tile)
+                self.contentScaleFactor = wanted
+                self.setNeedsDisplay()
+            }
         }
     }
     override func draw(_ rect: CGRect) {
