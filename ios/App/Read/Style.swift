@@ -55,7 +55,7 @@ extension ReadStyle {
         let scale = Formulas.scale(size, display), inkHex = ink.hex
         let base = Fonts.font(font, size, weight: weight)
         var tallest: CGFloat = 0
-        for run in runs {
+        for (index, run) in runs.enumerated() {
             if run.kind == "math" {
                 let formula = Formulas.formula(run.text, display: false, scale: scale, ink: inkHex)
                 Formulas.prepare([formula])
@@ -98,6 +98,12 @@ extension ReadStyle {
             // Long code in a cell may break after its punctuation.
             if inCell, code { words = words.replacingOccurrences(of: "([_./(\\[,])", with: "$1\u{200b}", options: .regularExpression) }
             out.append(NSAttributedString(string: words, attributes: look))
+            let place = NSRange(location: out.length - (words as NSString).length, length: (words as NSString).length)
+            if code, !inCell { Wash.room(out, place) } else if run.highlighted {
+                // Marked words of several styles are one mark.
+                func marked(_ at: Int) -> Bool { runs.indices.contains(at) && runs[at].highlighted && runs[at].kind != "code" }
+                Wash.room(out, place, before: !marked(index - 1), after: !marked(index + 1))
+            }
         }
         return (out, tallest)
     }

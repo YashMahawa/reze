@@ -540,8 +540,11 @@ final class LiveBuilder {
             case "bold": out.addAttribute(bold, value: true, range: item.range)
             case "italic": out.addAttribute(italic, value: true, range: item.range)
             case "strike": out.addAttribute(.strikethroughStyle, value: 1, range: item.range)
-            case "highlight": out.addAttribute(.wash, value: Colour(0xf6c945).alpha(palette.dark ? 0.32 : 0.48).ui, range: item.range)
-            case "code": out.addAttributes([isMono: true, .wash: palette.codeBg.ui, .foregroundColor: palette.codeText.ui], range: item.range)
+            case "highlight": out.addAttribute(.wash, value: Colour(0xf6c945).alpha(palette.dark ? 0.32 : 0.48).ui, range: item.range); Wash.room(out, item.range)
+            case "code":
+                let linked = item.range.length > 0 && out.attribute(.target, at: item.range.location, effectiveRange: nil) != nil
+                out.addAttributes([isMono: true, .wash: palette.codeBg.ui, .foregroundColor: (linked ? palette.link : palette.codeText).ui], range: item.range)
+                Wash.room(out, item.range)
             case "math": out.addAttributes([isMono: true, scale: 0.88, .foregroundColor: math], range: item.range)
             case "link": out.addAttributes([.foregroundColor: palette.link.ui, .underlineStyle: 1, .underlineColor: palette.link.ui.withAlphaComponent(0.7), .target: true], range: item.range)
             case "calloutTitle": out.addAttribute(heavy, value: 600, range: item.range)

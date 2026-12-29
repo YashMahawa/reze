@@ -22,7 +22,7 @@ struct FilesView<Top: View>: View {
                 ForEach(library.rows, id: \.entry.id) { row in line(row.entry, row.depth) }
             }
         }
-        .listStyle(.plain).themedList(!router.wide)
+        .listStyle(.plain).themedList(sidebar: router.wide)
         .overlay {
             if library.rows.isEmpty { ContentUnavailableView { Label("No notes here", systemImage: "folder") } description: { Text("Make a note with +, or open a folder.") } }
         }
@@ -77,7 +77,7 @@ struct FilesView<Top: View>: View {
         } label: {
             HStack(spacing: 14) {
                 Image(systemName: entry.folder ? "folder.fill" : "doc.text").foregroundStyle(.tint).frame(width: 24)
-                Text(entry.name).foregroundStyle(.primary).lineLimit(2)
+                if entry.folder { Text(entry.name).foregroundStyle(.primary).lineLimit(2) } else { NoteLine(name: entry.name, about: entry.changed.map(NoteLine.when)) }
                 Spacer(minLength: 8)
                 if entry.folder {
                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
@@ -99,6 +99,27 @@ struct FilesView<Top: View>: View {
     }
 }
 extension FilesView where Top == EmptyView { init() { self.init(top: { EmptyView() }) } }
+
+/// A note in a list: its name as its title, and when it was last touched.
+struct NoteLine: View {
+    let name: String, about: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: (name as NSString).deletingPathExtension).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
+            if let about { Text(verbatim: about + (portable ? " · " + String(localized: "Portable note") : "")).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+        }.padding(.vertical, 3).accessibilityElement(children: .combine)
+    }
+    private var portable: Bool { name.lowercased().hasSuffix(".reze") }
+    /// The time today, the day this week, the date before that.
+    static func when(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+        if let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: .now).day, (1..<7).contains(days) {
+            return days == 1 ? String(localized: "Yesterday") : date.formatted(.dateTime.weekday(.wide))
+        }
+        return date.formatted(date: .abbreviated, time: .omitted)
+    }
+}
 
 /// Notes opened before, pinned ones first.
 struct RecentView: View {
@@ -130,7 +151,7 @@ struct RecentView: View {
         Button { router.open(library.openRecent(note)) } label: {
             HStack(spacing: 14) {
                 Image(systemName: note.pinned ? "pin.fill" : "doc.text").foregroundStyle(.tint).frame(width: 24)
-                Text(note.name).foregroundStyle(.primary).lineLimit(2)
+                NoteLine(name: note.name, about: NoteLine.when(note.opened) + (note.folder == "Documents" ? "" : " · " + note.folder))
                 Spacer(minLength: 0)
             }.contentShape(.rect)
         }

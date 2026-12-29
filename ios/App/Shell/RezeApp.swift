@@ -145,6 +145,7 @@ struct WideHome: View {
     @Environment(Router.self) private var router
     @State private var sheet: Sheet?
     @State private var column = NavigationSplitViewVisibility.automatic
+    @State private var picking = false
     enum Sheet: String, Identifiable { case search, recent, settings; var id: String { rawValue } }
 
     var body: some View {
@@ -158,7 +159,17 @@ struct WideHome: View {
             })
         } detail: {
             if let note = router.beside { NoteView(note: note).id(ObjectIdentifier(note)) } else {
-                ContentUnavailableView("Open a note", systemImage: "doc.text").frame(maxWidth: .infinity, maxHeight: .infinity).background(AppSettings.shared.surface.ignoresSafeArea())
+                ContentUnavailableView {
+                    Label("No note open", systemImage: "doc.text")
+                } description: { Text("Pick one from the sidebar, or start a new one.") } actions: {
+                    HStack(spacing: 12) {
+                        Button { router.open(Library.shared.newNote(portable: false, in: nil)) } label: { Text("New note").padding(.horizontal, 10).padding(.vertical, 4) }.buttonStyle(.glassProminent)
+                        Button { picking = true } label: { Text("Open note").padding(.horizontal, 10).padding(.vertical, 4) }.buttonStyle(.glass)
+                    }
+                }
+                .fileImporter(isPresented: $picking, allowedContentTypes: [.markdown, .rezeNote, .plainText]) { if case .success(let url) = $0 { router.open(Library.shared.openNote(url)) } }
+                .onAppear { withAnimation { column = .doubleColumn } }
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(AppSettings.shared.surface.ignoresSafeArea())
             }
         }
         .sheet(item: $sheet) { which in

@@ -16,15 +16,21 @@ struct SettingsView: View {
                     Text(verbatim: "Aa").font(Font(Fonts.font(settings.font, 52, weight: 700))).foregroundStyle((palette.heading ?? palette.primary).swiftUI).frame(height: 66)
                 } page: { ReadingSettings() }
                 tile("Writing", settings.formatButtons ? String(localized: "Buttons on") : String(localized: "Buttons off")) { icon("keyboard.fill") } page: { WritingSettings() }
-                tile("Python", Python.shared.packages.isEmpty ? String(localized: "Runs in notes") : String(localized: "\(Python.shared.packages.count) packages")) { icon("apple.terminal.fill") } page: { PythonSettings() }
+                tile("Python", Python.shared.packages.isEmpty ? String(localized: "Runs in notes") : String(localized: "\(Python.shared.packages.filter(\.asked).count) packages")) { icon("apple.terminal.fill") } page: { PythonSettings() }
                 tile("Files", settings.autosave ? String(localized: "Autosave on") : String(localized: "Autosave off")) { icon("folder.fill") } page: { FileSettings() }
                 tile("Agent connection", agentStatus) { icon("point.3.connected.trianglepath.dotted") } page: { AgentSettings() }
                 tile("Storage", String(localized: "On this device")) { icon("internaldrive.fill") } page: { StorageSettings() }
                 tile("About", String(localized: "Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")) { icon("info.circle.fill") } page: { AboutSettings() }
-                Button { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } } label: {
-                    face("Language", Locale.current.localizedString(forLanguageCode: Bundle.main.preferredLocalizations.first ?? "en") ?? "", 116) { icon("globe") }
-                }.buttonStyle(TileStyle())
-            }.padding(.horizontal, 16).padding(.bottom, 24)
+            }.padding(.horizontal, 16)
+            Button { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } } label: {
+                HStack(spacing: 14) {
+                    icon("globe")
+                    Text("Language").font(.headline).foregroundStyle(.primary)
+                    Spacer()
+                    Text(Locale.current.localizedString(forLanguageCode: Bundle.main.preferredLocalizations.first ?? "en") ?? "").font(.subheadline).foregroundStyle(.secondary)
+                    Image(systemName: "arrow.up.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }.padding(.horizontal, 18).padding(.vertical, 16).background(settings.card, in: .rect(cornerRadius: 28)).contentShape(.rect(cornerRadius: 28)).accessibilityElement(children: .combine)
+            }.buttonStyle(TileStyle()).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 24)
         }
         .background(settings.ground.ignoresSafeArea())
         .navigationTitle("Settings")

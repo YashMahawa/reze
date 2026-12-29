@@ -193,8 +193,8 @@ final class TextBlock {
         text.enumerateAttribute(.wash, in: NSRange(location: 0, length: text.length)) { value, range, _ in
             guard let wash = value as? UIColor else { return }
             context.setFillColor(wash.cgColor)
-            for box in rects(range, full: false) where box.intersects(clip) {
-                context.addPath(CGPath(roundedRect: box.insetBy(dx: -2, dy: 0), cornerWidth: 4, cornerHeight: 4, transform: nil))
+            for box in Wash.boxes(rects(range, full: false), text, range) where box.intersects(clip) {
+                context.addPath(CGPath(roundedRect: box, cornerWidth: min(5, box.width / 2), cornerHeight: 5, transform: nil))
                 context.fillPath()
             }
         }
@@ -224,5 +224,39 @@ final class TextBlock {
             }
         }
         return complete
+    }
+}
+
+/// The ground behind inline code and marked words: it has room of its own, so it
+/// never lies over the space beside it.
+enum Wash {
+    static let kern: CGFloat = 4, reach: CGFloat = 3
+    /// `range` without the backticks or equals signs that mark it.
+    static func bare(_ string: NSString, _ range: NSRange) -> NSRange {
+        func mark(_ at: Int) -> Bool { string.character(at: at) == 96 || string.character(at: at) == 61 }
+        var from = range.location, to = NSMaxRange(range)
+        guard to <= string.length else { return range }
+        while from < to, mark(from) { from += 1 }
+        while to > from, mark(to - 1) { to -= 1 }
+        return to > from ? NSRange(location: from, length: to - from) : range
+    }
+    /// Moves what stands before and after `range` away from it.
+    static func room(_ text: NSMutableAttributedString, _ range: NSRange, before: Bool = true, after: Bool = true) {
+        let string = text.string as NSString
+        guard range.length > 0 else { return }
+        let own = bare(string, range)
+        if after { text.addAttribute(.kern, value: kern, range: string.rangeOfComposedCharacterSequence(at: NSMaxRange(own) - 1)) }
+        var last = own.location - 1
+        while last >= 0, string.character(at: last) == 96 || string.character(at: last) == 61 { last -= 1 }
+        if before, last >= 0, string.character(at: last) != 10, text.attribute(.math, at: last, effectiveRange: nil) == nil {
+            text.addAttribute(.kern, value: kern, range: string.rangeOfComposedCharacterSequence(at: last))
+        }
+    }
+    /// `boxes` of a washed range, a little wider than its letters.
+    static func boxes(_ boxes: [CGRect], _ text: NSAttributedString, _ range: NSRange) -> [CGRect] {
+        let ends = text.attribute(.kern, at: NSMaxRange(range) - 1, effectiveRange: nil) != nil
+        return boxes.enumerated().map { at, box in
+            CGRect(x: box.minX - reach, y: box.minY - 0.5, width: box.width - (ends && at == boxes.count - 1 ? kern : 0) + reach * 2, height: box.height + 1)
+        }
     }
 }

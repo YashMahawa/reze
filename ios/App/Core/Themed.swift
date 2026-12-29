@@ -44,7 +44,8 @@ struct ThemedList<Content: View>: View {
 
 extension View {
     /// A plain list on the note's own page colour. The iPad's sidebar keeps its glass.
-    @ViewBuilder func themedList(_ on: Bool = true) -> some View {
-        if on { scrollContentBackground(.hidden).background(AppSettings.shared.surface.ignoresSafeArea()) } else { self }
+    /// A sidebar takes the shade behind cards, so it parts from the page beside it.
+    func themedList(sidebar: Bool = false) -> some View {
+        scrollContentBackground(.hidden).background((sidebar ? AppSettings.shared.ground : AppSettings.shared.surface).ignoresSafeArea())
     }
 }

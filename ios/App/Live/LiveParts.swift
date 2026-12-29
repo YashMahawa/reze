@@ -184,7 +184,8 @@ final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         storage.enumerateAttribute(.wash, in: range) { value, part, _ in
             guard let wash = value as? UIColor else { return }
             context.setFillColor(wash.cgColor)
-            for box in boxes(part) { UIBezierPath(roundedRect: box.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -2, dy: 0), cornerRadius: 4).fill() }
+            let part = Wash.bare(storage.string as NSString, part)
+            for box in Wash.boxes(boxes(part), storage, part) { UIBezierPath(roundedRect: box.offsetBy(dx: origin.x, dy: origin.y), cornerRadius: 5).fill() }
         }
         for found in marks where NSIntersectionRange(found, range).length > 0 {
             (found == mark ? findNow : find).setFill()
@@ -235,10 +236,16 @@ final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont ?? .systemFont(ofSize: 15)
         var out: [CGRect] = []
         let glyphs = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-        enumerateLineFragments(forGlyphRange: glyphs) { line, _, _, whole, _ in
+        enumerateLineFragments(forGlyphRange: glyphs) { line, used, _, whole, _ in
             let part = NSIntersectionRange(whole, glyphs)
             guard part.length > 0 else { return }
-            let box = self.boundingRect(forGlyphRange: part, in: container), base = line.minY + self.location(forGlyphAt: part.location).y
+            var box = self.boundingRect(forGlyphRange: part, in: container)
+            let base = line.minY + self.location(forGlyphAt: part.location).y
+            // It has no width for a range that ends where the line wraps.
+            if box.width < 0.5, NSMaxRange(part) == NSMaxRange(whole) {
+                let from = line.minX + self.location(forGlyphAt: part.location).x
+                box = CGRect(x: from, y: line.minY, width: max(used.maxX - container.lineFragmentPadding - from, 0), height: line.height)
+            }
             if box.width > 0.5 { out.append(CGRect(x: box.minX, y: base - font.ascender, width: box.width, height: font.ascender - font.descender)) }
         }
         return out

@@ -10,6 +10,7 @@ extension UTType {
 struct Entry: Identifiable, Hashable {
     let url: URL
     let folder: Bool
+    var changed: Date?
     var id: String { url.path }
     var name: String { url.lastPathComponent }
 }
@@ -122,7 +123,7 @@ final class Library {
         return found.compactMap { url in
             let directory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
             guard directory || extensions.contains(url.pathExtension.lowercased()) else { return nil }
-            return Entry(url: url, folder: directory)
+            return Entry(url: url, folder: directory, changed: directory ? nil : (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate)
         }.sorted { a, b in a.folder != b.folder ? a.folder : a.name.localizedStandardCompare(b.name) == .orderedAscending }
     }
 

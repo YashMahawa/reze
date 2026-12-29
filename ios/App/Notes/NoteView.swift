@@ -187,8 +187,8 @@ struct NoteView: View {
                     Button("Files", systemImage: "folder") { tool = .files }
                 }
                 Button("Fix LaTeX", systemImage: "wrench.and.screwdriver") { tool = .repairs }
-                Button("Word count and reading time", systemImage: "textformat.123") { tool = .statistics }
-                if !fullscreen { Toggle("Lock document to centre", systemImage: "lock", isOn: $settings.centreLock) }
+                Button("Word count", systemImage: "textformat.123") { tool = .statistics }
+                if !fullscreen { Toggle("Lock to centre", systemImage: "lock", isOn: $settings.centreLock) }
                 if mode != "reader" { Button(settings.formatButtons ? "Hide formatting buttons" : "Show formatting buttons", systemImage: "textformat") { settings.formatButtons.toggle() } }
                 Divider()
                 if windows { Button("Open in new window", systemImage: "macwindow.badge.plus") { note.save(); openWindow(value: note.url) } }
