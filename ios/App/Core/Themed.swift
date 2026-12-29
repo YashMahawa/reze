@@ -11,6 +11,8 @@ extension AppSettings {
     }
     /// Behind cards: a shade under the page in light, the page itself in dark.
     var ground: Color { dynamic { palette, mode in mode == .light ? palette.low : palette.surface } }
+    /// The iPad's sidebar.
+    var side: Color { dynamic { palette, _ in palette.low } }
     var card: Color {
         dynamic { palette, mode in
             switch mode {
@@ -46,6 +48,6 @@ extension View {
     /// A plain list on the note's own page colour. The iPad's sidebar keeps its glass.
     /// A sidebar takes the shade behind cards, so it parts from the page beside it.
     func themedList(sidebar: Bool = false) -> some View {
-        scrollContentBackground(.hidden).background((sidebar ? AppSettings.shared.ground : AppSettings.shared.surface).ignoresSafeArea())
+        scrollContentBackground(.hidden).background((sidebar ? AppSettings.shared.side : AppSettings.shared.surface).ignoresSafeArea())
     }
 }
