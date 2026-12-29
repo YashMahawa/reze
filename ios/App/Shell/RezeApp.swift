@@ -38,6 +38,18 @@ final class Router {
         func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(note)) }
     }
 
+    /// The window became wide or narrow: the note on screen stays on screen.
+    func fit(wide now: Bool) {
+        guard now != wide else { return }
+        let note = current
+        wide = now
+        guard let note else { return }
+        if now { beside = note } else {
+            if tab == .settings { tab = .files }
+            paths[tab] = [Shown(note: note)]
+        }
+    }
+
     /// The note on screen.
     var current: NoteDocument? { wide ? beside : paths[tab]?.last?.note }
 
@@ -76,7 +88,7 @@ struct Home: View {
                 .tabViewSearchActivation(.searchTabSelection)
             }
         }
-        .onChange(of: width, initial: true) { _, now in router.wide = now == .regular }
+        .onChange(of: width, initial: true) { _, now in router.fit(wide: now == .regular) }
         .task {
             guard !started else { return }
             started = true

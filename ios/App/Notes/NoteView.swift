@@ -28,8 +28,11 @@ struct NoteView: View {
     private var bare: Bool { small || fullscreen }
     private var mode: String { note.mode == "split" && !splitRoom ? before : note.mode }
     private var modes: [String] { splitRoom ? ["live", "editor", "reader", "split"] : ["live", "editor", "reader"] }
-    /// iPad keeps the switch and the tools in the top bar.
-    private var barOnTop: Bool { sizeClass == .regular && splitRoom && UIDevice.current.userInterfaceIdiom == .pad }
+    /// The note's width, and whether iPad shows it in a window with its own buttons at the corner.
+    @State private var width: CGFloat = 0
+    @State private var windowed = false
+    /// iPad keeps the switch and the tools in the top bar while they fit beside the name; else they sit at the bottom as on iPhone.
+    private var barOnTop: Bool { sizeClass == .regular && width >= (windowed ? 900 : 800) && UIDevice.current.userInterfaceIdiom == .pad }
 
     var body: some View {
         let palette = settings.palette(settings.mode(dark: scheme == .dark, fullscreen: fullscreen))
@@ -46,19 +49,21 @@ struct NoteView: View {
                     ReadPageView(text: note.text, style: style, widthPercent: settings.widthPercent, insets: insets, place: note.place, folds: note.folds, setUp: setUp)
                 }
             }
-            .ignoresSafeArea()
+            .ignoresSafeArea(edges: .vertical)
             .onChange(of: room.safeAreaInsets.top, initial: true) { _, now in top = max(top, now) }
-            .onChange(of: room.size.width + room.safeAreaInsets.leading + room.safeAreaInsets.trailing, initial: true) { _, now in
+            .onChange(of: room.size.width, initial: true) { _, now in
                 top = room.safeAreaInsets.top
                 // Two panes where there is room for them, as Android's rule; else back to the one before.
                 splitRoom = now >= 600
+                width = now
+                if let window = (UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive } as? UIWindowScene)?.keyWindow { windowed = window.bounds.size != window.screen.bounds.size }
                 if !splitRoom, note.mode == "split" { note.mode = before }
             }
         }
         .background { if let theme = settings.themeDocument { Backdrop(theme: theme, mode: settings.mode(dark: scheme == .dark, fullscreen: fullscreen)) } }
         .background(palette.surface.swiftUI.ignoresSafeArea())
         .overlay { if !fullscreen { edges(palette.surface) } }
-        .overlay(alignment: .bottom) { VStack(spacing: 8) { if !writer.suggestions.isEmpty { SuggestionList(writer: writer).padding(.horizontal, 12) }; bottomBar }.frame(maxWidth: .infinity) }
+        .overlay(alignment: .bottom) { VStack(spacing: 8) { if !writer.suggestions.isEmpty { SuggestionList(writer: writer).padding(.horizontal, 12) }; bottomBar }.frame(maxWidth: .infinity).padding(.bottom, windowed && !barOnTop ? 10 : 0) }
         .overlay(alignment: .top) { if bare { smallTitle } }
         .overlay(alignment: .bottom) { if let toast { Text(toast).font(.subheadline.weight(.medium)).padding(.horizontal, 18).padding(.vertical, 11).glassEffect().padding(.bottom, 74).transition(.opacity.combined(with: .move(edge: .bottom))) } }
         .navigationBarTitleDisplayMode(.inline)
@@ -168,7 +173,7 @@ struct NoteView: View {
             }
         } label: {
             HStack(spacing: 5) { Text(note.name).font(.headline).lineLimit(1); Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary) }
-                .padding(.horizontal, 16).frame(height: 44).frame(maxWidth: barOnTop ? 200 : nil).contentShape(.capsule)
+                .padding(.horizontal, 16).frame(height: 44).frame(maxWidth: barOnTop ? (width < 900 ? 170 : 220) : nil).contentShape(.capsule)
         }
         .buttonStyle(.plain).tint(.primary).glassEffect(.regular.interactive(), in: .capsule)
     }
