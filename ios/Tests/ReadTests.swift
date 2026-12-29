@@ -82,6 +82,35 @@ final class ReadTests: XCTestCase {
         }
     }
 
+    func testATallFormulaGrowsOnlyItsOwnLine() throws {
+        let note = "- Once the reverse voltage reaches the sharp breakdown voltage it stays constant, up to a safe current of $\\dfrac{P_{max}}{V_Z}$ (limited by the power rating of the diode), even as the current changes a lot.\n"
+        for font in ["", "serif"] {
+            let row = try XCTUnwrap(rows(note, { if !font.isEmpty { $0.font = font } }).first)
+            let text = try XCTUnwrap(row.nodes.compactMap { $0 as? TextNode }.max { $0.block.lines.count < $1.block.lines.count })
+            let heights = text.block.lines.map(\.height), plain = try XCTUnwrap(heights.min())
+            XCTAssertGreaterThanOrEqual(heights.count, 4)
+            XCTAssertEqual(heights.filter { $0 > plain + 0.5 }.count, 1, "\(heights)")
+            // Nothing drawn in a line reaches into the next one.
+            for line in text.block.lines {
+                var up: CGFloat = 0, down: CGFloat = 0
+                _ = CTLineGetTypographicBounds(line.line, &up, &down, nil)
+                XCTAssertGreaterThanOrEqual(line.baseline - up, line.top - 0.01)
+                XCTAssertLessThanOrEqual(line.baseline + down, line.top + line.height + 0.01)
+            }
+        }
+    }
+
+    func testABulletStandsOnItsFirstLine() throws {
+        // How far a bullet stands from its words, the same with a tall formula beside it.
+        func apart(_ note: String) throws -> CGFloat {
+            let texts = try XCTUnwrap(rows(note).first).nodes.compactMap { $0 as? TextNode }
+            XCTAssertEqual(texts.count, 2)
+            let bases = texts.compactMap { node in node.block.lines.first.map { node.frame.minY + $0.baseline } }
+            return bases[1] - bases[0]
+        }
+        XCTAssertEqual(try apart("- $\\dfrac{a}{b}$ is a ratio\n"), try apart("- a ratio\n"), accuracy: 0.5)
+    }
+
     func testATableCopiesWhole() throws {
         let wide = "| One | Two | Three | Four |\n|---|---|---|---|\n| $a_1 x_1 + b_1 y_1 + c_1$ | $a_1 x_1 + b_1 y_1 + c_1$ | $a_1 x_1 + b_1 y_1 + c_1$ | words |\n"
         let table = try XCTUnwrap(rows(wide)[0].nodes.first as? TableNode)

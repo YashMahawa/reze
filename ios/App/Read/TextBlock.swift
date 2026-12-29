@@ -21,8 +21,8 @@ final class MathSlot {
     init(formula: Formula, size: CGSize, ascent: CGFloat) { (self.formula, self.size, self.ascent) = (formula, size, ascent) }
 }
 
-/// Laid-out text: lines of equal least height with the glyphs centred in them,
-/// as Android's reader sets them. Made on any thread, then only read.
+/// Laid-out text: lines of equal least height with the glyphs centred in them.
+/// A line holding a tall formula grows by itself, the others keep their height. Made on any thread, then only read.
 final class TextBlock {
     struct Line {
         let line: CTLine
@@ -36,7 +36,8 @@ final class TextBlock {
     let color: Colour
 
     /// `align`: "start", "center" or "end". `font` sets the lines' own metrics.
-    init(_ text: NSAttributedString, width: CGFloat, font: CTFont, lineHeight: CGFloat, color: Colour, align: String = "start") {
+    /// `gap` is the least room between a tall formula and the lines beside it.
+    init(_ text: NSAttributedString, width: CGFloat, font: CTFont, lineHeight: CGFloat, color: Colour, align: String = "start", gap: CGFloat = 0) {
         self.text = text
         self.color = color
         let typesetter = CTTypesetterCreateWithAttributedString(text)
@@ -52,9 +53,10 @@ final class TextBlock {
             let used = drawn - CGFloat(CTLineGetTrailingWhitespaceWidth(line))
             // Glyphs of another script's font may stand taller than the text's own.
             let high = max(ascent, up), low = max(descent, down)
-            let height = max(lineHeight, high + low)
+            let height = max(lineHeight, high + low + (up > ascent || down > descent ? gap : 0))
+            let spare = min(gap, height - high - low) / 2
             var baseline = top + (height - ascent - descent) / 2 + ascent
-            baseline = min(max(baseline, top + high), top + height - low)
+            baseline = min(max(baseline, top + high + spare), top + height - low - spare)
             let paragraph = string.paragraphRange(for: NSRange(location: start, length: 0))
             let flush: CGFloat = align == "center" ? 0.5 : (align == "end") != Self.rightToLeft(string, paragraph) ? 1 : 0
             let x = width.isFinite ? max((width - used) * flush, 0) : 0

@@ -58,10 +58,9 @@ struct Layout {
 
     func paragraph(_ runs: [ReadRun], size: CGFloat? = nil, weight: Int = 400, leading: CGFloat? = nil, align: String = "start", at x: CGFloat = 0, _ y: CGFloat = 0) -> TextNode {
         let size = size ?? self.size
-        let (text, slot) = style.text(runs, size: size, weight: weight, room: width)
-        // A tall formula sets every line of its paragraph, so none touches the next.
-        let line = max(size * (leading ?? style.lineHeight), slot > 0 ? slot + 0.12 * size : 0)
-        let block = TextBlock(text, width: width, font: Fonts.font(style.font, size, weight: weight), lineHeight: line, color: style.ink, align: align)
+        let text = style.text(runs, size: size, weight: weight, room: width)
+        let block = TextBlock(text, width: width, font: Fonts.font(style.font, size, weight: weight), lineHeight: size * (leading ?? style.lineHeight),
+                              color: style.ink, align: align, gap: size * ReadStyle.formulaGap)
         return TextNode(block, at: CGPoint(x: x, y: y))
     }
 
@@ -126,6 +125,9 @@ struct Layout {
             }
         }
         let (body1, height) = layout.segments(rest1, x: x)
+        // The marker stands on its first line, also where a formula makes that line taller.
+        let first = (body1.first as? TextNode).flatMap { text in text.block.lines.first.map { text.frame.minY + $0.baseline } } ?? baseline
+        nodes = nodes.map { $0.moved(0, first - baseline) }
         return (nodes + body1, max(height, nodes.map(\.frame.maxY).max() ?? 0))
     }
 

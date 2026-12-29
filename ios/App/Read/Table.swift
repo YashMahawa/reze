@@ -21,10 +21,10 @@ final class TableNode: Node {
         let measures: [[CGFloat]] = (0..<columns).map { column in
             var word: CGFloat = 0, line: CGFloat = 0, formula: CGFloat = 0
             for row in texts {
-                let m = TextBlock.measures(row[column].0)
+                let m = TextBlock.measures(row[column])
                 word = max(word, m.word + 24)
                 line = max(line, m.line + 24)
-                row[column].0.enumerateAttribute(.math, in: NSRange(location: 0, length: row[column].0.length)) { slot, _, _ in
+                row[column].enumerateAttribute(.math, in: NSRange(location: 0, length: row[column].length)) { slot, _, _ in
                     if let slot = slot as? MathSlot { formula = max(formula, ceil(slot.size.width) + 24) }
                 }
             }
@@ -36,9 +36,9 @@ final class TableNode: Node {
         let full = max(widths.reduce(0, +), widths.isEmpty ? width : 0)
         for (row, line) in texts.enumerated() {
             var x: CGFloat = 0, tall: CGFloat = 0, made: [TextNode] = []
-            for (column, (text, slot)) in line.enumerated() where column < widths.count {
+            for (column, text) in line.enumerated() where column < widths.count {
                 let block = TextBlock(text, width: widths[column] - 24, font: Fonts.font(style.font, size, weight: rows[row].tableHeader ? 700 : 400),
-                                      lineHeight: max(size * 1.4, slot > 0 ? slot + 0.12 * size : 0), color: style.ink)
+                                      lineHeight: size * 1.4, color: style.ink, gap: size * ReadStyle.formulaGap)
                 made.append(TextNode(block, at: CGPoint(x: x + 12, y: y + 8)))
                 tall = max(tall, block.size.height + 16)
                 x += widths[column]

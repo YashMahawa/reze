@@ -48,13 +48,15 @@ struct Asset {
 
 /// Words with their look: runs become one attributed string, formulas standing in it.
 extension ReadStyle {
+    /// Room around a tall formula's line, in ems.
+    static let formulaGap: CGFloat = 0.2
+
     /// A table's cell keeps formulas whole and its code unpainted.
-    func text(_ source: [ReadRun], size: CGFloat, weight: Int = 400, inCell: Bool = false, room: CGFloat = .infinity) -> (NSAttributedString, slot: CGFloat) {
+    func text(_ source: [ReadRun], size: CGFloat, weight: Int = 400, inCell: Bool = false, room: CGFloat = .infinity) -> NSAttributedString {
         let out = NSMutableAttributedString()
         let scale = Formulas.scale(size, display), inkHex = ink.hex
         let runs = inCell ? source : Self.breakable(source, scale, inkHex)
         let base = Fonts.font(font, size, weight: weight)
-        var tallest: CGFloat = 0
         for (index, run) in runs.enumerated() {
             if run.kind == "math" {
                 let formula = Formulas.formula(run.text, display: false, scale: scale, ink: inkHex)
@@ -65,8 +67,6 @@ extension ReadStyle {
                     // Last resort only: one piece wider than the whole column.
                     let k = !inCell && whole > room ? room / whole : 1
                     let slot = MathSlot(formula: formula, size: CGSize(width: whole * k, height: pixels.height / display * k), ascent: pixels.baseline / display * k)
-                    let above = slot.ascent - 0.34 * size, below = slot.size.height - slot.ascent + 0.34 * size
-                    tallest = max(tallest, 2 * (max(above, below) + 0.08 * size))
                     out.append(Self.standing(slot, base, [.copied: copy, .foregroundColor: ink.ui]))
                     continue
                 }
@@ -105,7 +105,7 @@ extension ReadStyle {
                 Wash.room(out, place, before: !marked(index - 1), after: !marked(index + 1))
             }
         }
-        return (out, tallest)
+        return out
     }
 
     /// One character that takes `slot`'s room.
