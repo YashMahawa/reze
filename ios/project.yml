@@ -112,3 +112,15 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: Reze
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/bridge/include
         OTHER_LDFLAGS: ["$(BUILT_PRODUCTS_DIR)/libreze_ios.a", "-lc++"]
+    scheme:
+      testTargets: [RezeTests]
+  RezeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: Reze }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.agichaos.reze.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/bridge/include

@@ -58,14 +58,16 @@ final class Expiry: NSObject, UNUserNotificationCenterDelegate {
         store.set(refreshed, forKey: "refreshed")
         plan()
     }
+    /// A day and 8 hours before `date`, those still to come.
+    nonisolated static func reminders(before date: Date, now: Date = .now) -> [(hours: Int, at: Date)] {
+        [24, 8].map { ($0, date - Double($0) * 3600) }.filter { $0.at > now }
+    }
     /// Sets the two reminders again for the date as it is now.
     func plan() {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: ["refresh-24", "refresh-8"])
         guard reminds, let date else { return }
-        for hours in [24, 8] {
-            let at = date - Double(hours) * 3600
-            guard at > .now else { continue }
+        for (hours, at) in Self.reminders(before: date) {
             let note = UNMutableNotificationContent()
             note.title = String(localized: "Refresh Reze in SideStore")
             note.body = String(localized: "Reze stops opening in \(hours) hours. Your notes stay either way.")
