@@ -18,6 +18,8 @@ class ReadPage: UIView, UIScrollViewDelegate {
     /// Points scrolled since the last call, and whether the page is at its top.
     var onScroll: (CGFloat, Bool) -> Void = { _, _ in }
     var onTap: () -> Void = {}
+    /// A zoomed page moves only up and down.
+    var centred = true { didSet { if centred != oldValue { centre() } } }
     /// The row tapped, by its place in the note.
     var onRow: ((Int) -> Void)?
     var onReady: () -> Void = {}
@@ -420,7 +422,12 @@ class ReadPage: UIView, UIScrollViewDelegate {
     // MARK: Scrolling and zoom
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
+    private func centre() {
+        let middle = max((scroll.contentSize.width - bounds.width) / 2, 0)
+        if centred, !scroll.isZooming, abs(scroll.contentOffset.x - middle) > 0.5 { scroll.contentOffset.x = middle }
+    }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        centre()
         showRows()
         let moved = scroll.contentOffset.y - lastOffset
         lastOffset = scroll.contentOffset.y
@@ -429,6 +436,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
         if scroll.isDragging || scroll.isDecelerating { onPlace(topPlace()) }
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        centre()
         // Words are drawn again at the new scale, so they stay sharp.
         guard let display = style?.display else { return }
         sharpness = display * min(max(scale, 1), 3)

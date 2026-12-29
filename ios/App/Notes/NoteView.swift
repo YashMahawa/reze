@@ -25,7 +25,12 @@ struct NoteView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
 
-    private var bare: Bool { small || fullscreen }
+    /// Full screen shows its controls for a while after a tap or a swipe from the top.
+    @State private var revealed = false
+    @State private var reveals = 0
+    @State private var menuOpen = false
+    @State private var travel: CGFloat = 0
+    private var bare: Bool { fullscreen ? !revealed : small }
     private var mode: String { note.mode == "split" && !splitRoom ? before : note.mode }
     private var modes: [String] { splitRoom ? ["live", "editor", "reader", "split"] : ["live", "editor", "reader"] }
     /// The note's width, and whether iPad shows it in a window with its own buttons at the corner.
@@ -46,10 +51,14 @@ struct NoteView: View {
                 }
                 if mode == "split" { Rectangle().fill(palette.outlineVariant.swiftUI).frame(width: 1) }
                 if mode == "reader" || mode == "split" {
-                    ReadPageView(text: note.text, style: style, widthPercent: settings.widthPercent, insets: insets, place: note.place, folds: note.folds, setUp: setUp)
+                    ReadPageView(text: note.text, style: style, widthPercent: settings.widthPercent, insets: insets, place: note.place, folds: note.folds, centred: settings.centreLock, setUp: setUp)
                 }
             }
             .ignoresSafeArea(edges: .vertical)
+            .simultaneousGesture(TapGesture().onEnded { reveal() }, isEnabled: fullscreen)
+            .overlay(alignment: .top) {
+                if fullscreen, !revealed { Color.clear.frame(height: 32).contentShape(.rect).ignoresSafeArea().gesture(DragGesture(minimumDistance: 8).onChanged { if $0.translation.height > 8 { reveal() } }) }
+            }
             .onChange(of: room.safeAreaInsets.top, initial: true) { _, now in top = max(top, now) }
             .onChange(of: room.size.width, initial: true) { _, now in
                 top = room.safeAreaInsets.top
@@ -62,19 +71,26 @@ struct NoteView: View {
         }
         .background { if let theme = settings.themeDocument { Backdrop(theme: theme, mode: settings.mode(dark: scheme == .dark, fullscreen: fullscreen)) } }
         .background(palette.surface.swiftUI.ignoresSafeArea())
-        .overlay { if !fullscreen { edges(palette.surface) } }
+        .overlay { if !fullscreen || revealed { edges(palette.surface) } }
         .overlay(alignment: .bottom) { VStack(spacing: 8) { if !writer.suggestions.isEmpty { SuggestionList(writer: writer).padding(.horizontal, 12) }; bottomBar }.frame(maxWidth: .infinity).padding(.bottom, windowed && !barOnTop ? 10 : 0) }
-        .overlay(alignment: .top) { if bare { smallTitle } }
         .overlay(alignment: .bottom) { if let toast { Text(toast).font(.subheadline.weight(.medium)).padding(.horizontal, 18).padding(.vertical, 11).glassEffect().padding(.bottom, 74).transition(.opacity.combined(with: .move(edge: .bottom))) } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { bar }
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .toolbar(bare ? .hidden : .visible, for: .navigationBar)
         .statusBarHidden(fullscreen)
+        .persistentSystemOverlays(fullscreen && !revealed ? .hidden : .automatic)
         .animation(.snappy(duration: 0.28), value: bare)
+        .onChange(of: fullscreen) { _, now in revealed = false; small = false; if now { say(String(localized: "Tap the page for controls")) } }
+        .task(id: reveals) {
+            guard reveals > 0 else { return }
+            repeat { try? await Task.sleep(for: .seconds(4)) } while !Task.isCancelled && (menuOpen || contents || finder.shown || tool != nil || exporting || renaming)
+            if !Task.isCancelled { revealed = false }
+        }
         .modifier(NoteSheets(note: note, writer: writer, tool: $tool, edit: edit, say: say))
         .onChange(of: note.mode, initial: true) { was, now in
             if now != "split" { before = now }
+            small = false
             finder.reading = now == "reader"
             DispatchQueue.main.async { finder.keeper = writer.keeper; finder.look() }
         }
@@ -135,9 +151,15 @@ struct NoteView: View {
             }
             if barOnTop {
                 Button("Contents", systemImage: "list.bullet") { contents = true }.tint(.primary)
-                Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { fullscreen = true }.tint(.primary)
+                Button(fullscreen ? "Exit full screen" : "Full screen", systemImage: fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { fullscreen.toggle() }.tint(.primary)
+            }
+            if fullscreen, mode != "editor" {
+                Button(settings.centreLock ? "Centre locked · unlock horizontal movement" : "Lock document to centre", systemImage: settings.centreLock ? "lock" : "lock.open") {
+                    settings.centreLock.toggle(); reveal(); say(settings.centreLock ? String(localized: "Locked to the centre") : String(localized: "Moves sideways when zoomed"))
+                }.tint(.primary).contentTransition(.symbolEffect(.replace))
             }
             Menu("More", systemImage: "ellipsis") {
+                Section {}.onAppear { menuOpen = true }.onDisappear { menuOpen = false }
                 if writer.writing {
                     Button("Redo", systemImage: "arrow.uturn.forward") { writer.run("redo") }.disabled(!writer.canRedo)
                     Button("Find in note", systemImage: "magnifyingglass") { finder.open() }
@@ -154,6 +176,7 @@ struct NoteView: View {
                 }
                 Button("Fix LaTeX", systemImage: "wrench.and.screwdriver") { tool = .repairs }
                 Button("Word count and reading time", systemImage: "textformat.123") { tool = .statistics }
+                if !fullscreen { Toggle("Lock document to centre", systemImage: "lock", isOn: $settings.centreLock) }
                 if mode != "reader" { Button(settings.formatButtons ? "Hide formatting buttons" : "Show formatting buttons", systemImage: "textformat") { settings.formatButtons.toggle() } }
                 Divider()
                 Button("Rename note", systemImage: "pencil") { name = note.name; renaming = true }
@@ -200,26 +223,17 @@ struct NoteView: View {
         }
     }
     @ViewBuilder private var restingBar: some View {
-        if fullscreen {
-            HStack { Spacer(); round("Exit full screen", "arrow.down.right.and.arrow.up.left") { fullscreen = false } }.padding(.horizontal, 20)
-        } else if barOnTop {
+        if bare || barOnTop {
             EmptyView()
-        } else if small {
-            Button { small = false } label: { Text(modeName(mode)).font(.subheadline.weight(.semibold)).foregroundStyle(.tint).padding(.horizontal, 18).frame(height: 34).contentShape(.capsule) }
-                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule)
         } else {
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) {
                     round("Contents", "list.bullet") { contents = true }
                     switcher.frame(maxWidth: splitRoom ? 340 : 260).glassEffect(.regular.interactive(), in: .capsule)
-                    round("Full screen", "arrow.up.left.and.arrow.down.right") { fullscreen = true }
+                    round(fullscreen ? "Exit full screen" : "Full screen", fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { fullscreen.toggle() }
                 }
-            }.padding(.horizontal, 20)
+            }.padding(.horizontal, 20).transition(.move(edge: .bottom).combined(with: .opacity))
         }
-    }
-    private var smallTitle: some View {
-        Button { fullscreen = false; small = false } label: { Text(note.name).font(.footnote.weight(.semibold)).lineLimit(1).padding(.horizontal, 14).frame(height: 28).contentShape(.capsule) }
-            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).opacity(fullscreen ? 0 : 1)
     }
     private func round(_ name: LocalizedStringKey, _ icon: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) { Image(systemName: icon).font(.system(size: 18, weight: .medium)).frame(width: 48, height: 48).contentShape(.circle) }
@@ -263,11 +277,15 @@ struct NoteView: View {
         page.onLink = follow
         page.onMessage = { say($0) }
     }
+    /// Reading on hides the bars and turning back brings them, each after a steady 24 points, as on Android.
     private func scrolled(_ moved: CGFloat, _ atTop: Bool) {
-        if barOnTop { return }
-        if atTop || moved < -14 { if small { small = false } } else if moved > 3, !small, !fullscreen { small = true }
+        if fullscreen { if revealed, abs(moved) > 1 { revealed = false }; return }
+        travel = travel * moved < 0 ? moved : travel + moved
+        if atTop || travel < -24 { if small { small = false } } else if travel > 24, !small, !finder.shown { small = true }
     }
+    private func reveal() { revealed = true; reveals += 1 }
     private func go(to place: Int) {
+        if fullscreen { revealed = false }
         note.place = place
         if mode != "reader" { writer.keeper?.go(to: place, animated: true) }
         if mode == "reader" || mode == "split" { page?.go(to: place, animated: true) }

@@ -22,6 +22,7 @@ final class AppSettings {
     var webImages: Bool { didSet { store.set(webImages, forKey: "webImages") } }
     var startup: String { didSet { store.set(startup, forKey: "startup") } }
     var autosave: Bool { didSet { store.set(autosave, forKey: "autosave") } }
+    var centreLock: Bool { didSet { store.set(centreLock, forKey: "centerLock") } }
     var formatButtons: Bool { didSet { store.set(formatButtons, forKey: "formatButtons") } }
     var typewriterScroll: Bool { didSet { store.set(typewriterScroll, forKey: "typewriterScroll") } }
     var lineNumbers: Bool { didSet { store.set(lineNumbers, forKey: "lineNumbers") } }
@@ -51,6 +52,7 @@ final class AppSettings {
         widthPercent = number("widthPercent", 90); restorePosition = flag("restorePosition", true)
         imageAppearance = text("imageAppearance", "auto"); svgAppearance = text("svgAppearance", "auto"); breakEquations = flag("breakEquations", false)
         webImages = flag("webImages", true); startup = text("startup", "restore"); autosave = flag("autosave", true)
+        centreLock = store.object(forKey: "centerLock") as? Bool ?? true
         formatButtons = flag("formatButtons", true); typewriterScroll = flag("typewriterScroll", false); lineNumbers = flag("lineNumbers", true)
         spellCheck = flag("spellCheck", false); grammarCheck = flag("grammarCheck", false); youtubeCards = flag("youtubeCards", true)
         latexAutofix = flag("latexAutofix", false); customTheme = text("customTheme", "")

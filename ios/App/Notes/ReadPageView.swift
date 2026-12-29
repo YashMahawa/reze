@@ -25,6 +25,7 @@ struct ReadPageView: UIViewRepresentable {
     var insets = UIEdgeInsets.zero
     var place: Int?
     var folds: [String: Int] = [:]
+    var centred = true
     var setUp: (ReadPage) -> Void = { _ in }
 
     final class Shown { var key = ""; var first = true }
@@ -38,6 +39,7 @@ struct ReadPageView: UIViewRepresentable {
     }
     func updateUIView(_ page: ReadPage, context: Context) {
         page.insets = insets
+        page.centred = centred
         var style = style
         style.display = page.traitCollection.displayScale > 0 ? page.traitCollection.displayScale : style.display
         let key = "\(text.hashValue)|\(style.size)|\(style.lineHeight)|\(style.font)|\(style.palette.hashKey)|\(style.imageMode)|\(style.svgMode)|\(style.display)|\(widthPercent)|\(UserDefaults.standard.bool(forKey: "webImages"))"
