@@ -154,6 +154,17 @@ final class Library {
             return note
         } catch { message = error.localizedDescription; return nil }
     }
+    /// A note made from a `[[link]]` that named none.
+    func createNote(named name: String) {
+        let url = root.appending(path: name.replacingOccurrences(of: "/", with: "-") + ".md")
+        do { try Data().write(to: url, options: .withoutOverwriting); refresh() } catch { message = error.localizedDescription }
+    }
+    /// Notes closed lately, the last first.
+    private(set) var closed: [URL] = []
+    func reopen() -> NoteDocument? {
+        while let url = closed.first { closed.removeFirst(); if FileManager.default.fileExists(atPath: url.path) { return openNote(url) } }
+        return nil
+    }
     func newFolder(_ name: String, in folder: URL? = nil) {
         do { try FileManager.default.createDirectory(at: Self.free(name, "", in: folder ?? root), withIntermediateDirectories: false); refresh() } catch { message = error.localizedDescription }
     }
@@ -240,6 +251,8 @@ final class Library {
         remember(note)
         note.close()
         open.removeAll { $0 === note }
+        closed.removeAll { $0 == note.url }
+        closed = Array(([note.url] + closed).prefix(12))
     }
 
     func remember(_ note: NoteDocument) {

@@ -11,13 +11,15 @@ struct EditorView: UIViewRepresentable {
     let insets: UIEdgeInsets
     let writer: Writer
     let actions: Actions
+    var source = false
 
     /// What the editor asks of the note's screen.
     struct Actions {
         var link: (String) -> Void
         var message: (String) -> Void
         var scrolled: (CGFloat, Bool) -> Void
-        var tapped: () -> Void
+        /// The place at the top, as the reader scrolls.
+        var placed: (Int) -> Void = { _ in }
     }
 
     func makeCoordinator() -> LiveKeeper { LiveKeeper(note, writer) }
@@ -28,7 +30,7 @@ struct EditorView: UIViewRepresentable {
         view.insets = insets
         var style = style
         style.display = view.traitCollection.displayScale > 0 ? view.traitCollection.displayScale : style.display
-        keeper.update(style, widthPercent, source: note.mode != "live")
+        keeper.update(style, widthPercent, source: source)
     }
     static func dismantleUIView(_ view: LiveTextView, coordinator: LiveKeeper) { coordinator.writer.writing = false }
 }
@@ -168,7 +170,9 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
                 guard let self else { return }
                 self.view.becomeFirstResponder()
                 if let at = arguments.firstIndex(of: "-caret").flatMap({ Int(arguments[$0 + 1]) }) { self.view.selectedRange = NSRange(location: at, length: 0) }
-                if let at = arguments.firstIndex(of: "-insert") { self.view.insertText(arguments[at + 1]) }
+                if let at = arguments.firstIndex(of: "-insert") {
+                    for letter in arguments[at + 1] where self.textView(self.view, shouldChangeTextIn: self.view.selectedRange, replacementText: String(letter)) { self.view.insertText(String(letter)) }
+                }
             }
         }
         #endif
@@ -211,6 +215,8 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
             if turned { returnTo = place }
         }
     }
+    /// A place to bring into sight once the look is built (a match found).
+    var reveal: Int?
     private var returnTo: Int?
 
     func resized() {
@@ -312,6 +318,13 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
             view.alpha = 1
         } else if let back = returnTo { returnTo = nil; go(to: back, animated: false)
         } else if let was, let anchor, let now = lineTop(anchor), abs(now - was) > 0.5, !view.isDragging { view.contentOffset.y = max(view.contentOffset.y + now - was, -view.contentInset.top) }
+        if let at = reveal {
+            reveal = nil
+            if let y = lineTop(at) {
+                let top = view.contentOffset.y + view.contentInset.top, bottom = view.contentOffset.y + view.bounds.height - view.contentInset.bottom
+                if y < top + 8 || y + 40 > bottom { go(to: at, animated: true, share: 0.35) }
+            }
+        }
         view.setNeedsLayout()
         if view.isFirstResponder, !changes.isEmpty { follow() }
         if view.manager.numbers != nil { view.setNeedsDisplay() }
@@ -467,18 +480,20 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
     }
     func textViewDidChange(_ view: UITextView) {
         note.edited(view.text)
+        writer.suggest()
         writer.look()
         run(after: view.textStorage.length > 100_000 ? 0.15 : 0.02)
     }
     func textViewDidChangeSelection(_ view: UITextView) {
         tidyTyping()
         guard view.isFirstResponder else { return }
+        if writer.menu != nil { writer.suggest() }
         writer.look()
         if !source { run() }
         if AppSettings.shared.typewriterScroll { follow() }
     }
     func textViewDidBeginEditing(_ view: UITextView) { writer.writing = true; writer.look(); run() }
-    func textViewDidEndEditing(_ view: UITextView) { writer.writing = false; run() }
+    func textViewDidEndEditing(_ view: UITextView) { writer.writing = false; writer.menu = nil; writer.suggest(); run() }
     func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool { !writer.typed(text, in: range) }
 
     /// Keeps the caret in sight, or in the middle for typewriter scrolling.
@@ -494,18 +509,39 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
         if abs(y - view.contentOffset.y) > 1 { view.setContentOffset(CGPoint(x: 0, y: y), animated: AppSettings.shared.typewriterScroll && AppSettings.shared.motion) }
     }
 
-    /// A pasted picture is kept with the note; LaTeX from elsewhere is put right when Settings asks. True when handled.
+    /// Paste as every Reze does: a picture is kept with the note, an address over words links them,
+    /// a YouTube address becomes a card, rich text becomes Markdown, LaTeX is put right. True when handled.
     func pasted() -> Bool {
-        let board = UIPasteboard.general
-        if !board.hasStrings, let picture = board.image { return insert(picture) }
-        guard AppSettings.shared.latexAutofix, let words = board.string, let fixed = Core.edit("fixLatex", ["text": words]) as? String, fixed != words else { return false }
-        writer.replace(view.selectedRange, fixed)
+        let board = UIPasteboard.general, all = view.text as NSString, chosen = view.selectedRange
+        guard let words = board.string else { return board.image.map(insert) ?? false }
+        let from = max(chosen.location - 16_384, 0), before = all.substring(with: NSRange(location: from, length: chosen.location - from))
+        let code = Core.edit("inCode", ["before": before]) as? Bool ?? false
+        let plain = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        // An SVG copied as text goes in as a picture, except in code.
+        if !code, plain.hasSuffix("</svg>"), plain.hasPrefix("<svg") || (plain.hasPrefix("<?xml") && plain.contains("<svg")), let target = note.add(picture: Data(plain.utf8), named: "picture", ending: "svg") {
+            writer.replace(chosen, "![](\(target))")
+            return true
+        }
+        var made = Core.edit("paste", ["clip": words, "selection": all.substring(with: chosen), "before": before, "cards": AppSettings.shared.youtubeCards]) as? String
+        if made == nil, !code, let data = board.data(forPasteboardType: "public.html"), let html = String(data: data, encoding: .utf8),
+           let markdown = Core.edit("html", ["html": html]) as? String, !markdown.isEmpty, markdown != plain { made = markdown }
+        if made == nil, AppSettings.shared.latexAutofix { made = Core.edit("repairPaste", ["text": words, "before": before]) as? String }
+        writer.replace(chosen, made ?? words)
         return true
     }
     @discardableResult func insert(_ picture: UIImage) -> Bool {
         guard let data = picture.pngData(), let target = note.add(picture: data, named: "image", ending: "png") else { return false }
         writer.replace(view.selectedRange, "![](\(target))")
         return true
+    }
+    /// The whole note changed by a tool, as one step for undo.
+    func rewrite(_ next: String) {
+        let old = view.text as NSString, new = next as NSString
+        var head = 0, tail = 0
+        let least = min(old.length, new.length)
+        while head < least, old.character(at: head) == new.character(at: head) { head += 1 }
+        while tail < least - head, old.character(at: old.length - 1 - tail) == new.character(at: new.length - 1 - tail) { tail += 1 }
+        writer.replace(NSRange(location: head, length: old.length - tail - head), new.substring(with: NSRange(location: head, length: new.length - tail - head)))
     }
 
     // MARK: Places
@@ -515,19 +551,20 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
         let y = view.contentOffset.y + view.contentInset.top - view.textContainerInset.top + 2
         return view.manager.characterIndexForGlyph(at: view.manager.glyphIndex(for: CGPoint(x: 0, y: max(y, 0)), in: container))
     }
-    func go(to place: Int, animated: Bool) {
+    func go(to place: Int, animated: Bool, share: CGFloat = 0) {
         view.layoutIfNeeded()
         guard let y = lineTop(place) else { return }
         view.manager.ensureLayout(for: view.textContainer)
         view.layoutIfNeeded()
         let last = max(view.contentSize.height + view.contentInset.bottom - view.bounds.height, -view.contentInset.top)
-        view.setContentOffset(CGPoint(x: 0, y: place <= 0 ? -view.contentInset.top : min(max(y - view.contentInset.top - 8, -view.contentInset.top), last)), animated: animated && !UIAccessibility.isReduceMotionEnabled)
+        view.setContentOffset(CGPoint(x: 0, y: place <= 0 && share == 0 ? -view.contentInset.top : min(max(y - view.contentInset.top - 8 - share * (view.bounds.height - view.contentInset.top - view.contentInset.bottom), -view.contentInset.top), last)), animated: animated && !UIAccessibility.isReduceMotionEnabled)
     }
     func scrollViewDidScroll(_ scroll: UIScrollView) {
         let moved = scroll.contentOffset.y - lastOffset
         lastOffset = scroll.contentOffset.y
         guard scroll.isDragging || scroll.isDecelerating else { return }
         note.place = topPlace()
+        actions?.placed(note.place)
         if !view.isFirstResponder { actions?.scrolled(moved, scroll.contentOffset.y <= -view.contentInset.top + 4) }
     }
 

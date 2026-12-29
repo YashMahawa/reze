@@ -28,6 +28,7 @@ final class AppSettings {
     var spellCheck: Bool { didSet { store.set(spellCheck, forKey: "spellCheck") } }
     var grammarCheck: Bool { didSet { store.set(grammarCheck, forKey: "grammarCheck") } }
     var youtubeCards: Bool { didSet { store.set(youtubeCards, forKey: "youtubeCards") } }
+    var selectionAssistant: String { didSet { store.set(selectionAssistant, forKey: "selectionAssistant") } }
     var latexAutofix: Bool { didSet { store.set(latexAutofix, forKey: "latexAutofix") } }
     /// The imported theme in use, or "".
     var customTheme: String { didSet { store.set(customTheme, forKey: "customTheme") } }
@@ -45,7 +46,7 @@ final class AppSettings {
         webImages = flag("webImages", true); startup = text("startup", "restore"); autosave = flag("autosave", true)
         formatButtons = flag("formatButtons", true); typewriterScroll = flag("typewriterScroll", false); lineNumbers = flag("lineNumbers", true)
         spellCheck = flag("spellCheck", false); grammarCheck = flag("grammarCheck", false); youtubeCards = flag("youtubeCards", true)
-        latexAutofix = flag("latexAutofix", false); customTheme = text("customTheme", "")
+        latexAutofix = flag("latexAutofix", false); selectionAssistant = text("selectionAssistant", "chatgpt"); customTheme = text("customTheme", "")
         pdf = d.dictionary(forKey: "pdf") ?? ["pageSize": "a4", "margin": 14, "fontSize": 10.5, "lineHeight": 1.5, "paragraphSpacing": 0.65,
                                               "fontFamily": "Manrope", "pageNumbers": true, "themed": false]
     }
@@ -84,6 +85,8 @@ final class AppSettings {
     var tint: Color {
         Color(uiColor: UIColor { [self] traits in palette(mode(dark: traits.userInterfaceStyle == .dark)).primary.ui })
     }
+    /// The page's own colour, for glass that words are read on.
+    var surface: Color { Color(uiColor: UIColor { [self] traits in palette(mode(dark: traits.userInterfaceStyle == .dark)).surface.ui }) }
     var scheme: ColorScheme? { theme == "system" ? nil : theme == "light" ? .light : .dark }
 }
 

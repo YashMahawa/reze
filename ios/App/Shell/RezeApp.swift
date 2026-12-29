@@ -47,6 +47,8 @@ final class Router {
     func swap(_ note: NoteDocument) {
         if wide { beside = note } else if paths[tab]?.isEmpty == false { paths[tab]![paths[tab]!.count - 1] = Shown(note: note) }
     }
+    /// The note on screen was closed.
+    func closed() { if wide { beside = Library.shared.open.first } else if paths[tab]?.isEmpty == false { paths[tab]!.removeLast() } }
     func path(_ place: Place) -> Binding<[Shown]> { Binding { self.paths[place] ?? [] } set: { self.paths[place] = $0 } }
 }
 
@@ -89,7 +91,7 @@ struct Home: View {
 struct WideHome: View {
     @State private var router = Router.shared
     @State private var sheet: Sheet?
-    @State private var column = NavigationSplitViewVisibility.all
+    @State private var column = NavigationSplitViewVisibility.automatic
     enum Sheet: String, Identifiable { case search, recent, settings; var id: String { rawValue } }
 
     var body: some View {
@@ -131,6 +133,11 @@ enum Launch {
         let args = ProcessInfo.processInfo.arguments, router = Router.shared, library = Library.shared
         func value(_ name: String) -> String? { args.firstIndex(of: name).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil } }
         #if DEBUG
+        if args.contains("-landscape") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) }
+            }
+        }
         if let tab = value("-tab") { router.tab = ["recent": .recent, "settings": .settings, "search": .search][tab] ?? .files; return }
         if let path = value("-note") {
             let note = library.openNote(URL(filePath: path), place: value("-at").flatMap { Int($0) })

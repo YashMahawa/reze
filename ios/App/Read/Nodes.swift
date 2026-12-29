@@ -128,6 +128,21 @@ final class PictureNode: Node {
 }
 
 final class PictureView: UIImageView {
+    /// Find's words in the drawing, as parts of its size.
+    var marks: [CGRect] = [] {
+        didSet {
+            guard marks != oldValue else { return }
+            layer.sublayers?.filter { $0.name == "mark" }.forEach { $0.removeFromSuperlayer() }
+            for part in marks {
+                let mark = CALayer()
+                mark.name = "mark"
+                mark.frame = CGRect(x: part.minX * bounds.width, y: part.minY * bounds.height, width: part.width * bounds.width, height: part.height * bounds.height).insetBy(dx: -2, dy: -1)
+                mark.cornerRadius = 3
+                mark.backgroundColor = node.style.palette.find.cg
+                layer.addSublayer(mark)
+            }
+        }
+    }
     private weak var page: ReadPage?
     let node: PictureNode
     init(_ node: PictureNode, _ page: ReadPage) {

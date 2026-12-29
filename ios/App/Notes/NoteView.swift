@@ -15,30 +15,47 @@ struct NoteView: View {
     @State private var name = ""
     @State private var toast: String?
     @State private var top: CGFloat = 0
+    @State private var finder = Finder()
+    @State private var tool: NoteSheets.Tool?
+    /// Whether two panes fit, and the mode Split was entered from.
+    @State private var splitRoom = false
+    @State private var before = "live"
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
 
     private var bare: Bool { small || fullscreen }
+    private var mode: String { note.mode == "split" && !splitRoom ? before : note.mode }
+    private var modes: [String] { splitRoom ? ["live", "editor", "reader", "split"] : ["live", "editor", "reader"] }
+    /// iPad keeps the switch and the tools in the top bar.
+    private var barOnTop: Bool { sizeClass == .regular && splitRoom && UIDevice.current.userInterfaceIdiom == .pad }
 
     var body: some View {
         let palette = settings.palette(settings.mode(dark: scheme == .dark, fullscreen: fullscreen))
         GeometryReader { room in
-            Group {
-                if note.mode == "reader" {
-                    ReadPageView(text: note.text, style: .make(settings, palette, note: note), widthPercent: settings.widthPercent,
-                                 insets: UIEdgeInsets(top: max(top, room.safeAreaInsets.top), left: 0, bottom: room.safeAreaInsets.bottom + 56, right: 0),
-                                 place: note.place, folds: note.folds, setUp: setUp)
-                } else {
-EditorView(note: note, style: .make(settings, palette, note: note), widthPercent: settings.widthPercent,
-                               insets: UIEdgeInsets(top: max(top, room.safeAreaInsets.top), left: 0, bottom: room.safeAreaInsets.bottom + 56, right: 0), writer: writer,
-                               actions: .init(link: follow, message: say, scrolled: scrolled, tapped: {}))
+            let insets = UIEdgeInsets(top: max(top, room.safeAreaInsets.top), left: 0, bottom: room.safeAreaInsets.bottom + (finder.shown ? 64 : barOnTop ? 16 : 56), right: 0)
+            let style = ReadStyle.make(settings, palette, note: note)
+            HStack(spacing: 0) {
+                if mode != "reader" {
+                    EditorView(note: note, style: style, widthPercent: settings.widthPercent, insets: insets, writer: writer,
+                               actions: .init(link: follow, message: say, scrolled: scrolled, placed: { if mode == "split" { page?.go(to: $0, animated: false) } }), source: mode != "live")
+                }
+                if mode == "split" { Rectangle().fill(palette.outlineVariant.swiftUI).frame(width: 1) }
+                if mode == "reader" || mode == "split" {
+                    ReadPageView(text: note.text, style: style, widthPercent: settings.widthPercent, insets: insets, place: note.place, folds: note.folds, setUp: setUp)
                 }
             }
             .ignoresSafeArea()
             .onChange(of: room.safeAreaInsets.top, initial: true) { _, now in top = max(top, now) }
+            .onChange(of: room.size.width + room.safeAreaInsets.leading + room.safeAreaInsets.trailing, initial: true) { _, now in
+                top = room.safeAreaInsets.top
+                // Two panes where there is room for them, as Android's rule; else back to the one before.
+                splitRoom = now >= 600
+                if !splitRoom, note.mode == "split" { note.mode = before }
+            }
         }
         .background(palette.surface.swiftUI.ignoresSafeArea())
-        .overlay(alignment: .bottom) { bottomBar }
+        .overlay(alignment: .bottom) { VStack(spacing: 8) { if !writer.suggestions.isEmpty { SuggestionList(writer: writer).padding(.horizontal, 12) }; bottomBar }.frame(maxWidth: .infinity) }
         .overlay(alignment: .top) { if bare { smallTitle } }
         .overlay(alignment: .bottom) { if let toast { Text(toast).font(.subheadline.weight(.medium)).padding(.horizontal, 18).padding(.vertical, 11).glassEffect().padding(.bottom, 74).transition(.opacity.combined(with: .move(edge: .bottom))) } }
         .navigationBarTitleDisplayMode(.inline)
@@ -47,6 +64,20 @@ EditorView(note: note, style: .make(settings, palette, note: note), widthPercent
         .toolbar(bare ? .hidden : .visible, for: .navigationBar)
         .statusBarHidden(fullscreen)
         .animation(.snappy(duration: 0.28), value: bare)
+        .modifier(NoteSheets(note: note, writer: writer, tool: $tool, edit: edit, say: say))
+        .onChange(of: note.mode, initial: true) { was, now in
+            if now != "split" { before = now }
+            finder.reading = now == "reader"
+            DispatchQueue.main.async { finder.keeper = writer.keeper; finder.look() }
+        }
+        .onChange(of: note.text) { if finder.shown { finder.look() } }
+        .background { Group {
+            Button("") { finder.open() }.keyboardShortcut("f")
+            Button("") { finder.replacing = true; finder.open() }.keyboardShortcut("f", modifiers: [.command, .option])
+            Button("") { finder.step(1) }.keyboardShortcut("g")
+            Button("") { finder.step(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])
+            Button("") { note.save(); say(String(localized: "Saved")) }.keyboardShortcut("s")
+        }.opacity(0).accessibilityHidden(true) }
         .sheet(isPresented: $contents) { ContentsSheet(note: note) { go(to: $0) } }
         .sheet(isPresented: $exporting) { ExportSheet(note: note) }
         .alert("Rename note", isPresented: $renaming) {
@@ -59,44 +90,95 @@ EditorView(note: note, style: .make(settings, palette, note: note), widthPercent
             Button("Keep mine") { note.save(overwriting: true) }
         } message: { Text("This note was changed by another app while you were editing it.") }
         .onChange(of: note.jump, initial: true) { _, to in if let to { note.jump = nil; go(to: to) } }
+        #if DEBUG
+        .task {
+            let arguments = ProcessInfo.processInfo.arguments
+            func value(_ name: String) -> String? { arguments.firstIndex(of: name).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil } }
+            try? await Task.sleep(for: .seconds(1.5))
+            if let mode = value("-mode"), note.mode != mode { note.mode = mode }
+            if let words = value("-find") { finder.query = words; finder.replacing = arguments.contains("-replace"); finder.open() }
+            if let which = value("-tool") { tool = ["statistics": .statistics, "repairs": .repairs, "share": .share, "saveas": .saveAs][which] }
+        }
+        #endif
         .onDisappear { note.save(); library.remember(note) }
     }
 
     // MARK: Bars
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            Menu {
-                Section("Open notes") {
-                    ForEach(library.open) { other in
-                        Button { Router.shared.swap(other) } label: { if other === note { Label(other.name, systemImage: "checkmark") } else { Text(other.name) } }
-                    }
-                }
-            } label: {
-                HStack(spacing: 5) { Text(note.name).font(.headline).lineLimit(1); Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary) }
-                    .padding(.horizontal, 16).frame(height: 44).contentShape(.capsule)
-            }
-            .buttonStyle(.plain).tint(.primary).glassEffect(.regular.interactive(), in: .capsule)
-        }
+        if barOnTop {
+            ToolbarItem(placement: .topBarLeading) { title }.sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .principal) { switcher.frame(width: 300).glassEffect(.regular.interactive(), in: .capsule) }.sharedBackgroundVisibility(.hidden)
+        } else { ToolbarItem(placement: .principal) { title } }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if writer.writing {
                 Button("Undo", systemImage: "arrow.uturn.backward") { writer.run("undo") }.disabled(!writer.canUndo).tint(.primary)
                 Button("Done", systemImage: "keyboard.chevron.compact.down") { writer.view?.resignFirstResponder() }.tint(.primary)
+            } else {
+                Button("Find in note", systemImage: "magnifyingglass") { finder.open() }.tint(.primary)
+            }
+            if barOnTop {
+                Button("Contents", systemImage: "list.bullet") { contents = true }.tint(.primary)
+                Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { fullscreen = true }.tint(.primary)
             }
             Menu("More", systemImage: "ellipsis") {
-                if writer.writing { Button("Redo", systemImage: "arrow.uturn.forward") { writer.run("redo") }.disabled(!writer.canRedo); Divider() }
-                Button("Save", systemImage: "square.and.arrow.down") { note.save(); say("Saved") }
+                if writer.writing {
+                    Button("Redo", systemImage: "arrow.uturn.forward") { writer.run("redo") }.disabled(!writer.canRedo)
+                    Button("Find in note", systemImage: "magnifyingglass") { finder.open() }
+                    Divider()
+                }
+                Button("Save", systemImage: "square.and.arrow.down") { note.save(); say(String(localized: "Saved")) }
+                Button("Save as", systemImage: "square.and.arrow.down.on.square") { tool = .saveAs }
                 Button("Export", systemImage: "square.and.arrow.up") { note.save(); exporting = true }
+                Button("Share note", systemImage: "paperplane") { tool = .share }
+                Divider()
+                Menu("Insert picture", systemImage: "photo") {
+                    Button("Photos", systemImage: "photo.on.rectangle") { tool = .picture }
+                    Button("Files", systemImage: "folder") { tool = .files }
+                }
+                Button("Fix LaTeX", systemImage: "wrench.and.screwdriver") { tool = .repairs }
+                Button("Word count and reading time", systemImage: "textformat.123") { tool = .statistics }
+                if mode != "reader" { Button(settings.formatButtons ? "Hide formatting buttons" : "Show formatting buttons", systemImage: "textformat") { settings.formatButtons.toggle() } }
                 Divider()
                 Button("Rename note", systemImage: "pencil") { name = note.name; renaming = true }
-                Button("Close note", systemImage: "xmark") { library.close(note); if Router.shared.wide { Router.shared.beside = library.open.first } else { Router.shared.paths[Router.shared.tab]?.removeLast() } }
+                Button("Reopen closed note", systemImage: "clock.arrow.circlepath") { if let last = library.reopen() { Router.shared.open(last) } }.disabled(library.closed.isEmpty)
+                Button("Close note", systemImage: "xmark") { library.close(note); Router.shared.closed() }
+                Divider()
+                Link(destination: URL(string: "https://github.com/YashMahawa/reze/issues/new")!) { Label("Report a bug", systemImage: "ladybug") }
             }.tint(.primary)
         }
     }
+    private var title: some View {
+        Menu {
+            Section("Open notes") {
+                ForEach(library.open) { other in
+                    Button { Router.shared.swap(other) } label: { if other === note { Label(other.name, systemImage: "checkmark") } else { Text(other.name) } }
+                }
+            }
+        } label: {
+            HStack(spacing: 5) { Text(note.name).font(.headline).lineLimit(1); Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary) }
+                .padding(.horizontal, 16).frame(height: 44).frame(maxWidth: barOnTop ? 200 : nil).contentShape(.capsule)
+        }
+        .buttonStyle(.plain).tint(.primary).glassEffect(.regular.interactive(), in: .capsule)
+    }
+    private var switcher: some View {
+        HStack(spacing: 0) {
+            ForEach(modes, id: \.self) { each in
+                Button { note.mode = each } label: {
+                    Text(modeName(each)).font(.subheadline.weight(mode == each ? .semibold : .medium)).foregroundStyle(mode == each ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity).frame(height: barOnTop ? 36 : 40)
+                        .background { if mode == each { Capsule().fill(settings.palette(settings.mode(dark: scheme == .dark, fullscreen: false)).high.swiftUI.opacity(0.85)) } }.contentShape(.capsule)
+                }.buttonStyle(.plain).accessibilityAddTraits(mode == each ? .isSelected : [])
+            }
+        }
+        .padding(4)
+    }
 
     @ViewBuilder private var bottomBar: some View {
-        if writer.writing, note.mode != "reader" {
-            if settings.formatButtons { FormattingBar(writer: writer).padding(.horizontal, 10).padding(.bottom, 8) }
+        if finder.shown {
+            FindBar(finder: finder, writes: mode != "reader")
+        } else if writer.writing, mode != "reader" {
+            if settings.formatButtons { GeometryReader { room in FormattingBar(writer: writer).padding(.horizontal, 10).frame(width: mode == "split" ? room.size.width / 2 : room.size.width) }.frame(height: 48).padding(.bottom, 8) }
         } else {
             restingBar
         }
@@ -104,23 +186,16 @@ EditorView(note: note, style: .make(settings, palette, note: note), widthPercent
     @ViewBuilder private var restingBar: some View {
         if fullscreen {
             HStack { Spacer(); round("Exit full screen", "arrow.down.right.and.arrow.up.left") { fullscreen = false } }.padding(.horizontal, 20)
+        } else if barOnTop {
+            EmptyView()
         } else if small {
-            Button { small = false } label: { Text(modeName(note.mode)).font(.subheadline.weight(.semibold)).foregroundStyle(.tint).padding(.horizontal, 18).frame(height: 34).contentShape(.capsule) }
+            Button { small = false } label: { Text(modeName(mode)).font(.subheadline.weight(.semibold)).foregroundStyle(.tint).padding(.horizontal, 18).frame(height: 34).contentShape(.capsule) }
                 .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule)
         } else {
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) {
                     round("Contents", "list.bullet") { contents = true }
-                    HStack(spacing: 0) {
-                        ForEach(["live", "editor", "reader"], id: \.self) { mode in
-                            Button { note.mode = mode } label: {
-                                Text(modeName(mode)).font(.subheadline.weight(note.mode == mode ? .semibold : .medium)).foregroundStyle(note.mode == mode ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                                    .frame(maxWidth: .infinity).frame(height: 40)
-                                    .background { if note.mode == mode { Capsule().fill(settings.palette(settings.mode(dark: scheme == .dark, fullscreen: false)).high.swiftUI.opacity(0.85)) } }.contentShape(.capsule)
-                            }.buttonStyle(.plain).accessibilityAddTraits(note.mode == mode ? .isSelected : [])
-                        }
-                    }
-                    .padding(4).frame(maxWidth: 260).glassEffect(.regular.interactive(), in: .capsule)
+                    switcher.frame(maxWidth: splitRoom ? 340 : 260).glassEffect(.regular.interactive(), in: .capsule)
                     round("Full screen", "arrow.up.left.and.arrow.down.right") { fullscreen = true }
                 }
             }.padding(.horizontal, 20)
@@ -134,25 +209,35 @@ EditorView(note: note, style: .make(settings, palette, note: note), widthPercent
         Button(action: act) { Image(systemName: icon).font(.system(size: 18, weight: .medium)).frame(width: 48, height: 48).contentShape(.circle) }
             .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(name)
     }
-    private func modeName(_ mode: String) -> LocalizedStringKey { mode == "editor" ? "Source" : mode == "live" ? "Live" : "Read" }
+    private func modeName(_ mode: String) -> LocalizedStringKey { mode == "editor" ? "Source" : mode == "live" ? "Live" : mode == "split" ? "Split" : "Read" }
 
     // MARK: The page
 
     private func setUp(_ page: ReadPage) {
-        DispatchQueue.main.async { self.page = page }
-        page.onPlace = { [weak note] in note?.place = $0 }
+        DispatchQueue.main.async { self.page = page; finder.page = page; finder.keeper = writer.keeper; if finder.shown { finder.look() } }
+        page.onPlace = { [weak note, weak writer] in
+            note?.place = $0
+            if note?.mode == "split" { writer?.keeper?.go(to: $0, animated: false) }
+        }
+        page.onRow = { [weak note, weak writer] in
+            guard note?.mode == "split", let keeper = writer?.keeper else { return }
+            keeper.go(to: $0, animated: false)
+            keeper.view.selectedRange = NSRange(location: min($0, keeper.view.textStorage.length), length: 0)
+        }
         page.onFolds = { [weak note] in note?.folds = $0 }
-        page.onTick = { [weak note] in note?.tick($0) }
+        page.onTick = { [weak note, weak writer] in if note?.mode == "split", let keeper = writer?.keeper { keeper.tick($0) } else { note?.tick($0) } }
         page.onScroll = scrolled
         page.onLink = follow
         page.onMessage = { say($0) }
     }
     private func scrolled(_ moved: CGFloat, _ atTop: Bool) {
+        if barOnTop { return }
         if atTop || moved < -14 { if small { small = false } } else if moved > 3, !small, !fullscreen { small = true }
     }
     private func go(to place: Int) {
         note.place = place
-        if note.mode == "reader" { page?.go(to: place, animated: true) } else { writer.keeper?.go(to: place, animated: true) }
+        if mode != "reader" { writer.keeper?.go(to: place, animated: true) }
+        if mode == "reader" || mode == "split" { page?.go(to: place, animated: true) }
     }
     private func follow(_ link: String) {
         if link.hasPrefix("#") {
@@ -172,6 +257,8 @@ EditorView(note: note, style: .make(settings, palette, note: note), widthPercent
             Router.shared.open(next)
         } else { say(String(localized: "Note not found")) }
     }
+    /// A tool's change: through the editor when there is one, so undo knows it.
+    private func edit(_ next: String) { if mode != "reader", let keeper = writer.keeper { keeper.rewrite(next) } else { note.replaceText(next) } }
     private func say(_ words: String) {
         withAnimation { toast = words }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { withAnimation { if toast == words { toast = nil } } }

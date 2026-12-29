@@ -18,6 +18,8 @@ class ReadPage: UIView, UIScrollViewDelegate {
     /// Points scrolled since the last call, and whether the page is at its top.
     var onScroll: (CGFloat, Bool) -> Void = { _, _ in }
     var onTap: () -> Void = {}
+    /// The row tapped, by its place in the note.
+    var onRow: ((Int) -> Void)?
     var onReady: () -> Void = {}
 
     fileprivate(set) var style: ReadStyle?
@@ -30,8 +32,8 @@ class ReadPage: UIView, UIScrollViewDelegate {
     private var widthPercent: CGFloat = 90
 
     /// One laid-out row and where it stands.
-    private struct Placed { let row: Row; let top: CGFloat; var bottom: CGFloat { top + row.height } }
-    private var placed: [Placed] = []
+    struct Placed { let row: Row; let top: CGFloat; var bottom: CGFloat { top + row.height } }
+    private(set) var placed: [Placed] = []
     private var cardHeight: CGFloat = 0
     private var card: [Node] = []
     private var views: [Int: (view: UIView, nodes: ObjectIdentifier?)] = [:]
@@ -42,6 +44,16 @@ class ReadPage: UIView, UIScrollViewDelegate {
     private var complete = false
     private var wantedPlace: Int?
     private var side: CGFloat = 12
+    /// Find's pattern, its matches down the page, and the one gone to.
+    private var pattern: FindPattern?
+    private(set) var hits: [ReadHit] = []
+    private(set) var hit = 0
+    var onHits: (Int, Int) -> Void = { _, _ in }
+    /// Folds opened to show a match, until Find closes.
+    private var opened: [String: Int] = [:]
+    private var finding = 0
+    private var dressed: Set<Int> = []
+    lazy var selection = ReadSelection(self)
     private(set) var sharpness: CGFloat = 3
     private var lastOffset: CGFloat = 0
 
@@ -60,6 +72,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         tap.delegate = self
         content.addGestureRecognizer(tap)
+        content.addSubview(selection)
         NotificationCenter.default.addObserver(self, selector: #selector(pictureCame), name: .webPicture, object: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -129,7 +142,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
         laidWidth = bounds.width
         side = Self.side(bounds.width, widthPercent)
         let width = bounds.width - side * 2, screen = bounds.height
-        style.folds = folds
+        style.folds = folds.merging(opened) { $1 }
         style.repeats = repeats
         style.canTick = onTick != nil
         style.pictureMaxHeight = max((screen - insets.top) * 0.92, 200)
@@ -200,6 +213,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
         let zoom = scroll.zoomScale
         let height = 18 + y + 64
         content.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+        selection.frame = CGRect(x: side, y: 18, width: bounds.width - side * 2, height: height - 18)
         content.center = CGPoint(x: bounds.width * zoom / 2, y: height * zoom / 2)
         scroll.contentSize = CGSize(width: bounds.width * zoom, height: height * zoom)
         if animated, shift != nil {
@@ -214,7 +228,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
             }
             showRows()
         }
-        if done { onReady() }
+        if done { onReady(); if pattern != nil { mark(going: false) }; selection.renew() }
         #if DEBUG
         if done, !shownOff, let kind = UserDefaults.standard.string(forKey: "open") { shownOff = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.showOff(kind) } }
         #endif
@@ -251,6 +265,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
         var low = 0, high = placed.count
         while low < high { let middle = (low + high) / 2; if placed[middle].bottom < top - spare { low = middle + 1 } else { high = middle } }
         while low < placed.count, placed[low].top < bottom + spare { wanted.insert(low); low += 1 }
+        defer { if pattern != nil, wanted != dressed { dressed = wanted; redress() } }
         for (index, old) in views where !wanted.contains(index) || old.nodes != identity(index) {
             old.view.removeFromSuperview()
             views[index] = nil
@@ -262,7 +277,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
             UIView.performWithoutAnimation {
                 let view = UIView(frame: frame)
                 for node in nodes { view.addSubview(node.makeView(self)) }
-                content.addSubview(view)
+                content.insertSubview(view, at: 0)
                 views[index] = (view, identity(index))
             }
         }
@@ -272,7 +287,100 @@ class ReadPage: UIView, UIScrollViewDelegate {
         return index < placed.count ? placed[index].row.nodes.first.map(ObjectIdentifier.init) : nil
     }
 
-    func shown(_ view: TextView) {}
+    func shown(_ view: TextView) { dress(view) }
+
+    // MARK: Find
+
+    private func dress(_ view: TextView) {
+        guard let style else { return }
+        view.marks = hits.enumerated().filter { $0.element.text === view.node }.flatMap { index, hit in
+            view.node.block.rects(hit.range).map { ($0, index == self.hit ? style.palette.findCurrent : style.palette.find) }
+        }
+    }
+    /// Marks every match, going to the first from the top of the page on.
+    func find(_ pattern: FindPattern?) {
+        self.pattern = pattern
+        if pattern == nil, !opened.isEmpty { opened = [:]; lay(at: topPlace()) }
+        mark(going: true)
+    }
+    private func mark(going: Bool) {
+        finding += 1
+        let now = finding, placed = placed
+        guard let pattern else { hits = []; hit = 0; redress(); onHits(0, 0); return }
+        Self.laying.async { [weak self] in
+            var found: [ReadHit] = []
+            for (row, place) in placed.enumerated() {
+                func look(_ nodes: [(TextNode, CGPoint)], step: Int?) {
+                    for (node, origin) in nodes {
+                        for range in node.matches(pattern) {
+                            let box = node.block.rects(range).first ?? .zero
+                            found.append(ReadHit(row: row, rect: box.offsetBy(dx: origin.x, dy: origin.y), text: node, range: range, step: step))
+                        }
+                    }
+                }
+                for node in place.row.nodes {
+                    if let deck = node as? StepsNode { for step in 0..<deck.steps { look(deck.texts(step: step), step: step) } } else { look(node.texts(.zero), step: nil) }
+                    for case let picture as PictureNode in node.all {
+                        for part in DrawingWords.find(picture.source, pattern) {
+                            found.append(ReadHit(row: row, rect: node.frame, text: nil, picture: picture))
+                            _ = part
+                        }
+                    }
+                }
+                // Code and callouts that are folded hold matches too.
+                for block in place.row.item.blocks where block.kind == "code" || block.calloutFold != nil {
+                    let key = foldKey(block, self?.repeats ?? [:]), shut = self?.isShut(block, key) ?? false
+                    guard shut, !["mermaid", "svg", "reze-steps", "reze-tree", "reze-diagram", "reze-chart"].contains(fenceLanguage(block.language)) else { continue }
+                    let words = block.callout != nil ? place.row.item.blocks.map(\.plainText).joined(separator: "\n") : block.plainText
+                    let already = found.filter { $0.row == row }.count
+                    for _ in 0..<max(pattern.matches(words).count - already, 0) { found.append(ReadHit(row: row, rect: .zero, fold: key)) }
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self, self.finding == now else { return }
+                self.hits = found
+                if going {
+                    let top = self.topPlace()
+                    self.hit = found.firstIndex { placed[$0.row].row.item.source >= top } ?? 0
+                } else { self.hit = min(self.hit, max(found.count - 1, 0)) }
+                self.onHits(found.count, self.hit)
+                self.redress()
+                if going, !found.isEmpty { self.show(hit: self.hit) }
+            }
+        }
+    }
+    private func isShut(_ block: ReadBlock, _ key: String) -> Bool {
+        let value = folds.merging(opened) { $1 }[key]
+        return block.kind == "code" ? (value ?? 1) == 1 : value.map { $0 == 0 } ?? (block.calloutFold == "folded")
+    }
+    private func redress() {
+        func visit(_ view: UIView) {
+            if let text = view as? TextView { dress(text) }
+            if let picture = view as? PictureView { picture.marks = pattern.map { DrawingWords.find(picture.node.source, $0) } ?? [] }
+            view.subviews.forEach(visit)
+        }
+        visit(content)
+    }
+    func show(hit at: Int) {
+        guard hits.indices.contains(at), placed.indices.contains(hits[at].row) else { return }
+        hit = at
+        let found = hits[at], row = placed[found.row]
+        if let fold = found.fold {
+            opened[fold] = fold.contains("/code/") ? 0 : 1
+            return lay(at: topPlace(), changed: [fold])
+        }
+        redress()
+        let y = (18 + row.top + found.rect.minY) * scroll.zoomScale, high = max(found.rect.height, 20) * scroll.zoomScale
+        let top = scroll.contentOffset.y + insets.top + 12, bottom = scroll.contentOffset.y + bounds.height - scroll.contentInset.bottom - 12
+        if y < top || y + high > bottom {
+            let last = max(scroll.contentSize.height + scroll.contentInset.bottom - bounds.height, -insets.top)
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: min(max(y - (bottom - top) * 0.35 - insets.top, -insets.top), last)), animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+        if let step = found.step {
+            func turn(_ view: UIView) { if let deck = view as? StepsView, row.row.nodes.contains(where: { $0 === deck.node }) { deck.turn(to: step, animated: true) } else { view.subviews.forEach(turn) } }
+            DispatchQueue.main.async { turn(self.content) }
+        }
+    }
 
     // MARK: Places
 
@@ -354,7 +462,27 @@ class ReadPage: UIView, UIScrollViewDelegate {
     }
 
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
-        if let view = content.hitTest(tap.location(in: content), with: nil) as? TextView, let link = view.node.block.link(at: view.inText(tap.location(in: view))) { onLink(link) } else { onTap() }
+        if selection.clear() { return }
+        if let view = words(at: tap.location(in: content)), let link = view.node.block.link(at: view.inText(tap.location(in: view))) { onLink(link) } else {
+            onTap()
+            let y = tap.location(in: content).y - 18
+            if let onRow, let row = placed.first(where: { $0.top <= y && y <= $0.bottom }) { onRow(row.row.item.source) }
+        }
+    }
+
+    /// The text under a point of the page.
+    func words(at point: CGPoint) -> TextView? {
+        for case let row in content.subviews where row !== selection && row.frame.contains(point) {
+            var found: TextView?
+            func visit(_ view: UIView) {
+                guard view.bounds.contains(view.convert(point, from: content)) else { return }
+                if let text = view as? TextView { found = text }
+                view.subviews.forEach(visit)
+            }
+            visit(row)
+            return found
+        }
+        return nil
     }
 
     @objc private func pictureCame() {

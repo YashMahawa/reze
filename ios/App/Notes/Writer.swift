@@ -11,6 +11,11 @@ final class Writer {
     var writing = false
     var canUndo = false
     var canRedo = false
+    /// The `/` or `[[` menu being typed in, and what it offers.
+    var menu: Menu?
+    var suggestions: [Suggestion] = []
+    @ObservationIgnored var names: [(String, String)] = []
+    var wantsPicture = false
 
     private func apply(_ value: Any?) {
         guard let view, let edit = value as? [String: Any], let start = edit["start"] as? Int, let end = edit["end"] as? Int, let text = edit["text"] as? String, let select = edit["select"] as? [Int], select.count == 2 else { return }
@@ -54,6 +59,7 @@ final class Writer {
             replace(NSRange(location: range.location, length: (line as NSString).length), next)
             view.selectedRange = NSRange(location: range.location + (next as NSString).length, length: 0)
             look()
+        case "image": wantsPicture = true
         case "undo": view.undoManager?.undo(); look()
         case "redo": view.undoManager?.redo(); look()
         default: break
@@ -78,6 +84,7 @@ final class Writer {
     func typed(_ text: String, in range: NSRange) -> Bool {
         guard let view, view.markedTextRange == nil else { return false }
         let all = view.text as NSString
+        if range.length == 0 { trigger(text, at: range.location, in: all) }
         let start = all.lineRange(for: NSRange(location: range.location, length: 0)).location
         let lineRange = all.lineRange(for: NSRange(location: range.location, length: 0))
         let line = all.substring(with: lineRange).trimmingCharacters(in: .newlines), caret = range.location - start
@@ -119,7 +126,7 @@ struct FormattingBar: View {
     private static let more: [(String, LocalizedStringKey, String)] = [
         ("strike", "Strikethrough", "strikethrough"), ("highlight", "Highlight", "highlighter"), ("inline_code", "Inline code", "chevron.left.forwardslash.chevron.right"),
         ("wikilink", "Link to a note", "link.badge.plus"), ("quote", "Blockquote", "text.quote"), ("numbered", "Numbered list", "list.number"), ("inline_math", "Inline math", "function"),
-        ("mathblock", "Maths block", "sum"), ("table", "Table", "tablecells"), ("callout", "Callout", "info.circle"), ("codeblock", "Code block", "curlybraces"), ("divider", "Divider", "minus"),
+        ("image", "Picture", "photo"), ("mathblock", "Maths block", "sum"), ("table", "Table", "tablecells"), ("callout", "Callout", "info.circle"), ("codeblock", "Code block", "curlybraces"), ("divider", "Divider", "minus"),
     ]
     var body: some View {
         HStack(spacing: 0) {
@@ -140,7 +147,7 @@ struct FormattingBar: View {
         }
         .tint(.primary).buttonStyle(.plain)
         .padding(.horizontal, 6).frame(height: 48).frame(maxWidth: 520)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassEffect(.regular.tint(AppSettings.shared.surface.opacity(0.6)).interactive(), in: .capsule)
     }
     private func button(_ id: String, _ name: LocalizedStringKey, _ icon: String) -> some View {
         Button { writer.run(id) } label: { face(icon, id) }.accessibilityLabel(name).accessibilityAddTraits(writer.lit.contains(id) ? .isSelected : [])

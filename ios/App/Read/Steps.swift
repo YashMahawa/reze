@@ -70,8 +70,8 @@ struct StepPage {
 /// A `reze-steps` deck as a card in the page: one step at a time, swiped or stepped through.
 final class StepsNode: Node {
     let deck: StepDeck, style: ReadStyle
-    fileprivate let head: [Node], headHeight: CGFloat
-    fileprivate let pages: [StepPage], pageHeight: CGFloat
+    let head: [Node], headHeight: CGFloat
+    let pages: [StepPage], pageHeight: CGFloat
     static let edge: CGFloat = 14, foot: CGFloat = 44
 
     init(_ deck: StepDeck, _ style: ReadStyle, _ width: CGFloat) {
@@ -180,7 +180,7 @@ final class StepsView: UIView, UIScrollViewDelegate {
 
     private func settle(_ step: Int) {
         current = step
-        page?.remember(node.deck.key, step)
+        if page?.folds[node.deck.key] ?? 0 != step { page?.remember(node.deck.key, step) }
         dots.currentPage = step
         back.isEnabled = step > 0
         forward.isEnabled = step < node.pages.count - 1
