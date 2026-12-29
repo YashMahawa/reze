@@ -168,11 +168,32 @@ final class PictureView: UIImageView, Magnified {
         if let ready = Pictures.cached(key) { image = UIImage(cgImage: ready.image); magnify(page); return }
         ReadPage.drawing.async { [weak self] in
             let made = Pictures.load(node.source, node.style, width: node.width, body: node.body)
-            DispatchQueue.main.async { if let made, let self { self.image = UIImage(cgImage: made.image); if let page = self.page { self.magnify(page) } } }
+            DispatchQueue.main.async { if let made, let self, self.moving == nil { self.image = UIImage(cgImage: made.image); if let page = self.page { self.magnify(page) } } }
+        }
+    }
+    private var moving: Moving?, looked = false
+    /// A GIF plays while its row is on the page.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { moving?.stop(); return }
+        guard Moving.allowed, case .file(let asset) = node.source, !asset.isSvg else { return }
+        if let moving { return moving.play(in: self) }
+        guard !looked else { return }
+        looked = true
+        let side = max(bounds.width, bounds.height) * node.style.display, style = node.style
+        ReadPage.drawing.async { [weak self] in
+            guard let data = asset.data(), let found = Moving(data, pixels: side, mode: style.imageMode, style: style) else { return }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.moving = found
+                if self.window != nil { found.play(in: self) }
+            }
         }
     }
     private var shown: CGFloat = 0
     func magnify(_ page: ReadPage) {
+        // The next frame would only undo it.
+        guard moving == nil else { return }
         var style = node.style
         style.display = pixels(page)
         guard style.display != shown, shown > 0 || style.display > node.style.display else { return }
@@ -181,7 +202,7 @@ final class PictureView: UIImageView, Magnified {
         ReadPage.drawing.async { [weak self] in
             guard DispatchQueue.main.sync(execute: { self?.shown == style.display }) else { return }
             let made = Pictures.load(node.source, style, width: node.width, body: node.body)
-            DispatchQueue.main.async { if let made, let self, self.shown == style.display { self.image = UIImage(cgImage: made.image) } }
+            DispatchQueue.main.async { if let made, let self, self.shown == style.display, self.moving == nil { self.image = UIImage(cgImage: made.image) } }
         }
     }
     required init?(coder: NSCoder) { fatalError() }

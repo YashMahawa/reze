@@ -164,14 +164,14 @@ enum Pictures {
     }
 
     /// Recolours neutral ink and paper for the theme, as Android's `adaptPicture`; nil leaves it as it is.
-    static func adapt(_ image: CGImage, _ mode: String, _ style: ReadStyle) -> CGImage? {
+    static func adapt(_ image: CGImage, _ mode: String, _ style: ReadStyle, sure: Bool = false) -> CGImage? {
         if mode == "contrast" || mode == "original" || (mode == "invert-dark" && !style.palette.dark) { return nil }
         let w = image.width, h = image.height
         guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let base = context.data else { return nil }
         context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         let p = UnsafeMutableBufferPointer(start: base.assumingMemoryBound(to: UInt8.self), count: w * h * 4)
-        if mode == "auto", !diagramLike(UnsafeBufferPointer(p), w, h) { return nil }
+        if mode == "auto", !sure, !diagramLike(UnsafeBufferPointer(p), w, h) { return nil }
         let paper = style.paper, ink = style.ink
         for i in stride(from: 0, to: p.count, by: 4) where p[i + 3] > 0 {
             let a = Double(p[i + 3])

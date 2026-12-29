@@ -29,6 +29,9 @@ final class Viewer: UIViewController, UIScrollViewDelegate, UIGestureRecognizerD
     private let scroll = UIScrollView(), picture = UIImageView()
     private var natural = CGSize.zero, sharp: CGFloat = 1, tools = UIStackView(), drawn = false
 
+    /// The picture's own file when it is a GIF: it plays, and is shared as it is.
+    var file: Asset?
+    private var moving: Moving?
     /// `draw` gives the picture at a zoom, fitted to a screen.
     init(name: String, copied: String?, code: String? = nil, ground: Colour, sharpens: Bool, draw: @escaping (CGFloat, CGSize) -> CGImage?) {
         self.code = code
@@ -101,9 +104,19 @@ final class Viewer: UIViewController, UIScrollViewDelegate, UIGestureRecognizerD
                 self.picture.bounds.size = self.natural
                 self.scroll.contentSize = self.natural
                 self.centre()
+                self.move()
             }
         }
     }
+    private func move() {
+        guard moving == nil, Moving.allowed, let file else { return }
+        let side = max(natural.width, natural.height) * traitCollection.displayScale
+        ReadPage.drawing.async { [weak self] in
+            guard let data = file.data(), let found = Moving(data, pixels: side) else { return }
+            DispatchQueue.main.async { if let self { self.moving = found; found.play(in: self.picture) } }
+        }
+    }
+    override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); if isBeingDismissed { moving?.stop() } }
     private func centre() {
         let content = scroll.contentSize, room = scroll.bounds.size
         picture.center = CGPoint(x: max(content.width, room.width) / 2, y: max(content.height, room.height) / 2)
@@ -147,9 +160,12 @@ final class Viewer: UIViewController, UIScrollViewDelegate, UIGestureRecognizerD
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
     private func share(_ from: UIView) {
-        guard let data = picture.image?.pngData() else { return }
+        // A moving picture goes as it is, not as one of its frames.
+        let whole = moving == nil ? nil : file?.data()
+        guard let data = whole ?? picture.image?.pngData() else { return }
+        let ending = whole.map { $0.starts(with: [0x47]) ? "gif" : $0.starts(with: [0x52]) ? "webp" : "png" } ?? "png"
         let clean = name.replacingOccurrences(of: "/", with: "-").prefix(60)
-        let file = FileManager.default.temporaryDirectory.appending(path: "\(clean.isEmpty ? "Picture" : clean).png")
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(clean.isEmpty ? "Picture" : clean).\(ending)")
         guard (try? data.write(to: file)) != nil else { return }
         let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
         sheet.popoverPresentationController?.sourceView = from
@@ -161,13 +177,15 @@ extension Viewer {
     static func picture(_ source: Pictures.Source, _ style: ReadStyle, _ title: String, from page: ReadPage) {
         var code: String?
         switch source { case .mermaid(let text), .svg(let text): code = text; default: break }
-        page.front?.present(Viewer(name: title, copied: nil, code: code, ground: style.palette.surface, sharpens: source.isDrawing) { zoom, room in
+        let viewer = Viewer(name: title, copied: nil, code: code, ground: style.palette.surface, sharpens: source.isDrawing) { zoom, room in
             var own = style
             own.paper = style.palette.surface
             // Enough pixels for the zoom, never more than memory should hold.
             own.display = min(style.display * zoom, 9000 / max(room.width, room.height))
             return Pictures.load(source, own, width: room.width - 24, body: style.size)?.image
-        }, animated: true)
+        }
+        if case .file(let asset) = source, !asset.isSvg { viewer.file = asset }
+        page.front?.present(viewer, animated: true)
     }
     static func formula(_ tex: String, _ style: ReadStyle, from page: ReadPage) {
         page.front?.present(Viewer(name: String(localized: "Equation"), copied: tex, ground: style.palette.surface, sharpens: false) { _, _ in
