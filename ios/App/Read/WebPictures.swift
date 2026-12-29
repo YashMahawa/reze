@@ -13,6 +13,8 @@ enum WebPictures {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.path
     }()
+    /// Counts the pictures that came, so what waited for them is laid out again.
+    private(set) static var turn = 0
     static var enabled: Bool { UserDefaults.standard.object(forKey: "webImages") as? Bool ?? true }
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
@@ -33,7 +35,7 @@ enum WebPictures {
     private static func download(_ url: String) {
         func finish(_ data: Data?) {
             _ = Core.json("webImageFinish", ["dir": folder, "url": url], blob: data)
-            DispatchQueue.main.async { NotificationCenter.default.post(name: .webPicture, object: url) }
+            DispatchQueue.main.async { turn += 1; NotificationCenter.default.post(name: .webPicture, object: url) }
         }
         guard let address = URL(string: url) else { return finish(nil) }
         session.dataTask(with: address) { data, response, _ in

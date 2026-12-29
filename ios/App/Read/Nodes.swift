@@ -203,7 +203,8 @@ final class TaskView: UIView {
     @objc private func tapped() { if let action = node.action { page?.act(action) } }
     // The box is small; a finger is not.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { node.action != nil && bounds.insetBy(dx: -14, dy: -12).contains(point) }
-    override func draw(_ rect: CGRect) {
+    override func draw(_ rect: CGRect) { Self.paint(node, bounds) }
+    static func paint(_ node: TaskNode, _ bounds: CGRect) {
         let s = bounds.width, radius = 0.22 * s
         if node.checked {
             node.accent.ui.setFill()

@@ -2,7 +2,7 @@ import UIKit
 
 /// The page a note is read on: rows laid out off the main thread, and views
 /// only for those near the screen.
-final class ReadPage: UIView, UIScrollViewDelegate {
+class ReadPage: UIView, UIScrollViewDelegate {
     static let drawing = DispatchQueue(label: "reze.pictures", qos: .userInitiated, attributes: .concurrent)
     private static let laying = DispatchQueue(label: "reze.layout", qos: .userInitiated)
 
@@ -20,8 +20,8 @@ final class ReadPage: UIView, UIScrollViewDelegate {
     var onTap: () -> Void = {}
     var onReady: () -> Void = {}
 
-    private(set) var style: ReadStyle?
-    private(set) var folds: [String: Int] = [:]
+    fileprivate(set) var style: ReadStyle?
+    fileprivate(set) var folds: [String: Int] = [:]
     private var markdown = ""
     private var blocks: [ReadBlock] = []
     private var sections: [String] = []
@@ -114,6 +114,12 @@ final class ReadPage: UIView, UIScrollViewDelegate {
         }
     }
 
+    /// The margin either side of the text at a page's width.
+    static func side(_ width: CGFloat, _ percent: CGFloat) -> CGFloat {
+        let column = min(max(min(width - 24, min(width, 720) * min(max(percent, 50), 150) / 100), min(200, width)), width)
+        return max((width - column) / 2, 12)
+    }
+
     /// Lays the page out again, keeping `place` at the top. `changed` names the
     /// folds that turned, so rows without them are used as they are.
     private func lay(at place: Int?, changed: Set<String>? = nil) {
@@ -121,8 +127,7 @@ final class ReadPage: UIView, UIScrollViewDelegate {
         turn += 1
         let now = turn
         laidWidth = bounds.width
-        let column = min(max(min(bounds.width - 24, min(bounds.width, 720) * min(max(widthPercent, 50), 150) / 100), min(200, bounds.width)), bounds.width)
-        side = max((bounds.width - column) / 2, 12)
+        side = Self.side(bounds.width, widthPercent)
         let width = bounds.width - side * 2, screen = bounds.height
         style.folds = folds
         style.repeats = repeats
@@ -370,4 +375,11 @@ extension ReadPage: UIGestureRecognizerDelegate {
         }
         return true
     }
+}
+
+/// Answers Read's own cards where they stand in Live: it shows nothing itself.
+final class CardPage: ReadPage {
+    var onAct: (ReadAction) -> Bool = { _ in false }
+    func take(_ style: ReadStyle, _ folds: [String: Int]) { self.style = style; self.folds = folds }
+    override func act(_ action: ReadAction) { if !onAct(action) { super.act(action) } }
 }

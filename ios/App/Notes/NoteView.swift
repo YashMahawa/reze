@@ -29,7 +29,9 @@ struct NoteView: View {
                                  insets: UIEdgeInsets(top: max(top, room.safeAreaInsets.top), left: 0, bottom: room.safeAreaInsets.bottom + 56, right: 0),
                                  place: note.place, folds: note.folds, setUp: setUp)
                 } else {
-                    SourceEditor(note: note, palette: palette, insets: UIEdgeInsets(top: max(top, room.safeAreaInsets.top) + 8, left: 0, bottom: room.safeAreaInsets.bottom + 64, right: 0), writer: writer)
+EditorView(note: note, style: .make(settings, palette, note: note), widthPercent: settings.widthPercent,
+                               insets: UIEdgeInsets(top: max(top, room.safeAreaInsets.top), left: 0, bottom: room.safeAreaInsets.bottom + 56, right: 0), writer: writer,
+                               actions: .init(link: follow, message: say, scrolled: scrolled, tapped: {}))
                 }
             }
             .ignoresSafeArea()
@@ -110,7 +112,7 @@ struct NoteView: View {
                 HStack(spacing: 10) {
                     round("Contents", "list.bullet") { contents = true }
                     HStack(spacing: 0) {
-                        ForEach(["editor", "reader"], id: \.self) { mode in
+                        ForEach(["live", "editor", "reader"], id: \.self) { mode in
                             Button { note.mode = mode } label: {
                                 Text(modeName(mode)).font(.subheadline.weight(note.mode == mode ? .semibold : .medium)).foregroundStyle(note.mode == mode ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                                     .frame(maxWidth: .infinity).frame(height: 40)
@@ -141,15 +143,16 @@ struct NoteView: View {
         page.onPlace = { [weak note] in note?.place = $0 }
         page.onFolds = { [weak note] in note?.folds = $0 }
         page.onTick = { [weak note] in note?.tick($0) }
-        page.onScroll = { moved, atTop in
-            if atTop || moved < -14 { if small { small = false } } else if moved > 3, !small, !fullscreen { small = true }
-        }
+        page.onScroll = scrolled
         page.onLink = follow
         page.onMessage = { say($0) }
     }
+    private func scrolled(_ moved: CGFloat, _ atTop: Bool) {
+        if atTop || moved < -14 { if small { small = false } } else if moved > 3, !small, !fullscreen { small = true }
+    }
     private func go(to place: Int) {
         note.place = place
-        page?.go(to: place, animated: true)
+        if note.mode == "reader" { page?.go(to: place, animated: true) } else { writer.keeper?.go(to: place, animated: true) }
     }
     private func follow(_ link: String) {
         if link.hasPrefix("#") {

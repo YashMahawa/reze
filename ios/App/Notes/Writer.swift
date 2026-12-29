@@ -5,6 +5,7 @@ import UIKit
 @Observable
 final class Writer {
     @ObservationIgnored weak var view: UITextView?
+    @ObservationIgnored weak var keeper: LiveKeeper?
     /// Formats around the caret, for the lit buttons.
     var lit: Set<String> = []
     var writing = false
