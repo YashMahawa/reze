@@ -146,6 +146,13 @@ pub fn save_atomic(path: &Path, container: &Container, text: &str) -> anyhow::Re
     Ok(())
 }
 
+/// [`save_atomic`] without the backup: for a note the person did not edit
+/// themselves (a link in it followed a rename), whose backup stays theirs.
+pub fn save_unasked(path: &Path, container: &Container, text: &str) -> anyhow::Result<()> {
+    write_atomic(path, &encode(container, text)?, false)?;
+    Ok(())
+}
+
 /// The bytes a note's file holds: its text in the format it was stored as.
 fn encode(container: &Container, text: &str) -> anyhow::Result<Vec<u8>> {
     Ok(match container {

@@ -874,5 +874,6 @@
  "Add connects your app and installs the Reze skill. Then restart the app.": "‘추가’를 누르면 앱이 연결되고 Reze 스킬이 설치됩니다. 그런 다음 앱을 다시 시작하세요.",
  "For claude.ai, upload the skill in its settings.": "claude.ai에서는 설정에서 스킬을 업로드하세요.",
  "Other apps": "기타 앱",
- "Tunnel, access token and manual setup.": "터널, 액세스 토큰, 수동 설정."
+ "Tunnel, access token and manual setup.": "터널, 액세스 토큰, 수동 설정.",
+ "Links updated in notes: {count}": "링크가 업데이트된 노트: {count}"
 }

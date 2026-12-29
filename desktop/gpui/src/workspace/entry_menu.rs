@@ -30,7 +30,7 @@ fn new_note(path: &Path) -> std::io::Result<()> {
 }
 
 /// Rename in place, never over something else.
-fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(super) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     // A change of case only names the same file where case is ignored.
     if to.exists() && to.canonicalize().ok() != from.canonicalize().ok() {
         return Err(std::io::ErrorKind::AlreadyExists.into());
@@ -126,11 +126,7 @@ impl Workspace {
                     let name = target.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
                     let from = target.clone();
                     this.ask_name(at, tr("Rename"), &name, tr("Rename"), move |this, next, window, cx| {
-                        let to = from.with_file_name(next);
-                        match rename(&from, &to) {
-                            Ok(()) => this.rescan_folder(cx),
-                            Err(error) => this.notify_text(crate::i18n::trf("Could not rename: {error}", &[("error", &error.to_string())]), window, cx),
-                        }
+                        this.rename_entry(from.clone(), from.with_file_name(next), window, cx);
                     }, window, cx);
                 })
                 .icon("Rename")

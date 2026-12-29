@@ -874,5 +874,6 @@
  "Add connects your app and installs the Reze skill. Then restart the app.": "Ekle, uygulamanızı bağlar ve Reze becerisini kurar. Ardından uygulamayı yeniden başlatın.",
  "For claude.ai, upload the skill in its settings.": "claude.ai için beceriyi ayarlarından yükleyin.",
  "Other apps": "Diğer uygulamalar",
- "Tunnel, access token and manual setup.": "Tünel, erişim belirteci ve elle kurulum."
+ "Tunnel, access token and manual setup.": "Tünel, erişim belirteci ve elle kurulum.",
+ "Links updated in notes: {count}": "Bağlantıları güncellenen not sayısı: {count}"
 }

@@ -874,5 +874,6 @@
  "Add connects your app and installs the Reze skill. Then restart the app.": "“যোগ করুন” আপনার অ্যাপ সংযুক্ত করে ও Reze স্কিল ইনস্টল করে। তারপর অ্যাপটি আবার চালু করুন।",
  "For claude.ai, upload the skill in its settings.": "claude.ai-এর জন্য, এর সেটিংসে স্কিলটি আপলোড করুন।",
  "Other apps": "অন্যান্য অ্যাপ",
- "Tunnel, access token and manual setup.": "টানেল, অ্যাক্সেস টোকেন ও ম্যানুয়াল সেটআপ।"
+ "Tunnel, access token and manual setup.": "টানেল, অ্যাক্সেস টোকেন ও ম্যানুয়াল সেটআপ।",
+ "Links updated in notes: {count}": "যেসব নোটে লিংক আপডেট হয়েছে: {count}"
 }

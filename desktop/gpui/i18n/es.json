@@ -874,5 +874,6 @@
  "Add connects your app and installs the Reze skill. Then restart the app.": "Añadir conecta tu app e instala la skill de Reze. Después reinicia la app.",
  "For claude.ai, upload the skill in its settings.": "Para claude.ai, sube la skill en sus ajustes.",
  "Other apps": "Otras apps",
- "Tunnel, access token and manual setup.": "Túnel, token de acceso y configuración manual."
+ "Tunnel, access token and manual setup.": "Túnel, token de acceso y configuración manual.",
+ "Links updated in notes: {count}": "Notas con enlaces actualizados: {count}"
 }

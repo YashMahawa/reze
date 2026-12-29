@@ -874,5 +874,6 @@
  "Add connects your app and installs the Reze skill. Then restart the app.": "Tambah menghubungkan aplikasi dan memasang skill Reze. Lalu mulai ulang aplikasinya.",
  "For claude.ai, upload the skill in its settings.": "Untuk claude.ai, unggah skill di pengaturannya.",
  "Other apps": "Aplikasi lain",
- "Tunnel, access token and manual setup.": "Tunnel, token akses, dan penyiapan manual."
+ "Tunnel, access token and manual setup.": "Tunnel, token akses, dan penyiapan manual.",
+ "Links updated in notes: {count}": "Catatan dengan tautan yang diperbarui: {count}"
 }

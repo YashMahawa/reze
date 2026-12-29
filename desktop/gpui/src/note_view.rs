@@ -1636,6 +1636,19 @@ impl NoteView {
     /// Replace the whole note with `next` as one undoable edit of only the
     /// part that changed (an agent's write).
     pub fn replace_text(&mut self, next: &str, cx: &mut Context<Self>) {
+        self.replace_changed(next, false, cx);
+    }
+
+    /// `replace_text` for links that follow a rename: the caret stays at its
+    /// words and the note where it was scrolled.
+    pub fn update_links(&mut self, next: &str, cx: &mut Context<Self>) {
+        let (scroll, later) = (self.editor.scroll, self.reveal_later);
+        self.replace_changed(next, true, cx);
+        self.editor.scroll = scroll;
+        self.reveal_later = later;
+    }
+
+    fn replace_changed(&mut self, next: &str, stay: bool, cx: &mut Context<Self>) {
         if self.text == next {
             return;
         }
@@ -1650,7 +1663,18 @@ impl NoteView {
         while !old.is_char_boundary(old.len() - suffix) || !next.is_char_boundary(next.len() - suffix) {
             suffix -= 1;
         }
-        self.edit(prefix..old.len() - suffix, &next[prefix..next.len() - suffix], None, "agent", cx);
+        let select = stay.then(|| {
+            let (end, grown) = (old.len() - suffix, next.len() - suffix);
+            let place = |at: usize| match at {
+                at if at <= prefix => at,
+                at if at >= end => at - end + grown,
+                at => (prefix..=at.min(grown)).rev().find(|&at| next.is_char_boundary(at)).unwrap_or(prefix),
+            };
+            place(self.selection.start)..place(self.selection.end)
+        });
+        let reversed = self.reversed;
+        self.edit(prefix..old.len() - suffix, &next[prefix..next.len() - suffix], select, "agent", cx);
+        self.reversed = stay && reversed;
     }
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {

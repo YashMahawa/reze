@@ -874,5 +874,6 @@
  "Add connects your app and installs the Reze skill. Then restart the app.": "Nút Thêm kết nối ứng dụng và cài kỹ năng Reze. Sau đó khởi động lại ứng dụng.",
  "For claude.ai, upload the skill in its settings.": "Với claude.ai, hãy tải kỹ năng lên trong phần cài đặt.",
  "Other apps": "Ứng dụng khác",
- "Tunnel, access token and manual setup.": "Đường hầm, mã truy cập và thiết lập thủ công."
+ "Tunnel, access token and manual setup.": "Đường hầm, mã truy cập và thiết lập thủ công.",
+ "Links updated in notes: {count}": "Số ghi chú đã cập nhật liên kết: {count}"
 }

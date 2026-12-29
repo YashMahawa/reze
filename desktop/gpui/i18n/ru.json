@@ -874,5 +874,6 @@
  "Add connects your app and installs the Reze skill. Then restart the app.": "«Добавить» подключает приложение и устанавливает навык Reze. Затем перезапустите приложение.",
  "For claude.ai, upload the skill in its settings.": "Для claude.ai загрузите навык в его настройках.",
  "Other apps": "Другие приложения",
- "Tunnel, access token and manual setup.": "Туннель, токен доступа и ручная настройка."
+ "Tunnel, access token and manual setup.": "Туннель, токен доступа и ручная настройка.",
+ "Links updated in notes: {count}": "Заметок с обновлёнными ссылками: {count}"
 }

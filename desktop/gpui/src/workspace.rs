@@ -28,6 +28,7 @@ mod bars;
 mod entry_menu;
 mod folder_tree;
 mod format_menu;
+mod link_update;
 mod outline;
 mod parts;
 mod placement;

@@ -874,5 +874,6 @@
  "Add connects your app and installs the Reze skill. Then restart the app.": "「新增」會連接你的應用程式並安裝 Reze 技能。接著重新啟動應用程式。",
  "For claude.ai, upload the skill in its settings.": "在 claude.ai 中，請在設定裡上傳該技能。",
  "Other apps": "其他應用程式",
- "Tunnel, access token and manual setup.": "通道、存取權杖和手動設定。"
+ "Tunnel, access token and manual setup.": "通道、存取權杖和手動設定。",
+ "Links updated in notes: {count}": "已更新連結的筆記：{count}"
 }
