@@ -307,8 +307,9 @@ final class TextView: UIView {
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
         context.translateBy(x: 4, y: 4)
-        for (box, colour) in marks { context.setFillColor(colour.cg); context.addPath(CGPath(roundedRect: box, cornerWidth: 3, cornerHeight: 3, transform: nil)); context.fillPath() }
-        node.block.draw(in: context, clip: rect.offsetBy(dx: -4, dy: -4))
+        node.block.draw(in: context, clip: rect.offsetBy(dx: -4, dy: -4)) {
+            for (box, colour) in marks { context.setFillColor(colour.cg); context.addPath(CGPath(roundedRect: box, cornerWidth: 3, cornerHeight: 3, transform: nil)); context.fillPath() }
+        }
     }
     func inText(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - 4, y: point.y - 4) }
 }

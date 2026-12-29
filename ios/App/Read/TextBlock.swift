@@ -188,7 +188,7 @@ final class TextBlock {
 
     /// Draws the lines crossing `clip`. Gives false when a formula is still to be drawn.
     @discardableResult
-    func draw(in context: CGContext, clip: CGRect = .infinite) -> Bool {
+    func draw(in context: CGContext, clip: CGRect = .infinite, marks: () -> Void = {}) -> Bool {
         var complete = true
         text.enumerateAttribute(.wash, in: NSRange(location: 0, length: text.length)) { value, range, _ in
             guard let wash = value as? UIColor else { return }
@@ -198,6 +198,7 @@ final class TextBlock {
                 context.fillPath()
             }
         }
+        marks()
         for line in lines where line.top < clip.maxY && line.top + line.height > clip.minY {
             context.saveGState()
             context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)

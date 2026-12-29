@@ -45,7 +45,7 @@ struct NoteView: View {
     var body: some View {
         let palette = settings.palette(settings.mode(dark: scheme == .dark, fullscreen: fullscreen))
         GeometryReader { room in
-            let insets = UIEdgeInsets(top: max(top, room.safeAreaInsets.top), left: 0, bottom: room.safeAreaInsets.bottom + (finder.shown ? 64 : barOnTop ? 16 : 56), right: 0)
+            let insets = UIEdgeInsets(top: max(top, room.safeAreaInsets.top), left: 0, bottom: room.safeAreaInsets.bottom + (finder.shown ? FindBar.height(finder, writes: mode != "reader") + 12 : barOnTop ? 16 : 56), right: 0)
             let style = ReadStyle.make(settings, palette, note: note)
             HStack(spacing: 0) {
                 if mode != "reader" {
@@ -193,7 +193,7 @@ struct NoteView: View {
                 Divider()
                 if windows { Button("Open in new window", systemImage: "macwindow.badge.plus") { note.save(); openWindow(value: note.url) } }
                 Button("Rename note", systemImage: "pencil") { name = note.name; renaming = true }
-                Button("Reopen closed note", systemImage: "clock.arrow.circlepath") { if let last = library.reopen() { router.open(last) } }.disabled(library.closed.isEmpty)
+                Button("Reopen closed", systemImage: "clock.arrow.circlepath") { if let last = library.reopen() { router.open(last) } }.disabled(library.closed.isEmpty)
                 Button("Close note", systemImage: "xmark") { if note.dirty, !settings.autosave { closing = true } else { close() } }
                 Divider()
                 Link(destination: URL(string: "https://github.com/YashMahawa/reze/issues/new")!) { Label("Report a bug", systemImage: "ladybug") }
@@ -228,7 +228,7 @@ struct NoteView: View {
 
     @ViewBuilder private var bottomBar: some View {
         if finder.shown {
-            FindBar(finder: finder, writes: mode != "reader")
+            FindBar(finder: finder, writes: mode != "reader") { withAnimation(.snappy) { note.mode = "live" } }
         } else if writer.writing, mode != "reader" {
             if settings.formatButtons { GeometryReader { room in FormattingBar(writer: writer).padding(.horizontal, 10).frame(width: mode == "split" ? room.size.width / 2 : room.size.width) }.frame(height: 48).padding(.bottom, 8) }
         } else {
