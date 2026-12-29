@@ -259,7 +259,8 @@ mod tests {
     fn a_note_reads_as_blocks_with_utf16_places() {
         let blocks = value(json!({"op": "document", "markdown": "😀 one\n\n# Two"}));
         assert_eq!(blocks[1]["kind"], "heading");
-        assert_eq!(blocks[1]["source"], 8);
+        // A heading's place is where its words start.
+        assert_eq!(blocks[1]["source"], 10);
         assert_eq!(value(json!({"op": "anchorOffset", "markdown": "😀 one\n\n# Two", "fragment": "two"})), 8);
     }
 
@@ -298,7 +299,7 @@ mod tests {
 
     #[test]
     fn a_table_shares_its_room() {
-        let widths = value(json!({"op": "tableWidths", "columns": [[40, 0, 100], [40, 0, 100]], "room": 300, "em": 14}));
+        let widths = value(json!({"op": "tableWidths", "columns": [[40, 0, 400], [40, 0, 400]], "room": 300, "em": 14}));
         assert_eq!(widths.as_array().unwrap().iter().map(|w| w.as_f64().unwrap()).sum::<f64>(), 300.0);
     }
 

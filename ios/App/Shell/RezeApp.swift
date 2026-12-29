@@ -2,37 +2,145 @@ import SwiftUI
 
 @main
 struct RezeApp: App {
+    @Environment(\.scenePhase) private var phase
     init() { Core.start() }
-    var body: some Scene { WindowGroup { Trial() } }
-}
-
-/// Until the app's own screens are here: the welcome note, or the file named by `-note`.
-struct Trial: View {
-    @Environment(\.colorScheme) private var scheme
-    var body: some View { TrialPage(dark: scheme == .dark).ignoresSafeArea() }
-}
-
-struct TrialPage: UIViewRepresentable {
-    let dark: Bool
-    func makeUIView(context: Context) -> ReadPage { let p = ReadPage(); p.insets = UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0); p.onTick = { _ in }; return p }
-    func updateUIView(_ page: ReadPage, context: Context) {
-        let args = ProcessInfo.processInfo.arguments
-        let folder = Bundle.main.url(forResource: "welcome", withExtension: nil)!
-        let file = args.firstIndex(of: "-note").map { URL(filePath: args[$0 + 1]) } ?? folder.appending(path: "Welcome.md")
-        let theme = Bundle.main.url(forResource: "red", withExtension: "json", subdirectory: "palettes").flatMap { try? Data(contentsOf: $0) }
-            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        var style = ReadStyle(palette: Palette(theme: theme, accent: "red", mode: dark ? .dark : .light))
-        style.display = UIScreen.main.scale
-        style.asset = { target in
-            let url = file.deletingLastPathComponent().appending(path: target.removingPercentEncoding ?? target)
-            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-            return Asset(url: url, data: { try? Data(contentsOf: url) }, isSvg: url.pathExtension.lowercased() == "svg", key: url.path)
+    var body: some Scene {
+        WindowGroup {
+            Home()
+                .tint(AppSettings.shared.tint)
+                .preferredColorScheme(AppSettings.shared.scheme)
+                .onOpenURL { url in Router.shared.open(Library.shared.openNote(url)) }
         }
-        let start = Date()
-        page.onReady = { print("ready", Date().timeIntervalSince(start)) }
-        let place = args.firstIndex(of: "-at").flatMap { Int(args[$0 + 1]) }
-        page.show((try? String(contentsOf: file, encoding: .utf8)) ?? "", style: style, widthPercent: 90, at: place, folds: [:])
-        page.superview?.backgroundColor = style.palette.surface.ui
-        page.scroll.backgroundColor = style.palette.surface.ui
+        .onChange(of: phase) { _, now in
+            let library = Library.shared
+            if now == .active { library.refresh(); library.open.forEach { $0.refresh() } } else { library.open.forEach { $0.save(); library.remember($0) } }
+        }
+    }
+}
+
+/// Which tab shows, and the notes open over each.
+@Observable
+final class Router {
+    static let shared = Router()
+    enum Place: Hashable { case files, recent, settings, search }
+    var tab = Place.files
+    var paths: [Place: [Shown]] = [:]
+    /// The note beside the sidebar on iPad.
+    var beside: NoteDocument?
+    @ObservationIgnored var wide = false
+
+    /// A note on a tab's stack.
+    struct Shown: Hashable {
+        let note: NoteDocument
+        static func == (a: Shown, b: Shown) -> Bool { a.note === b.note }
+        func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(note)) }
+    }
+
+    func open(_ note: NoteDocument?) {
+        guard let note else { return }
+        if wide { beside = note; return }
+        let tab = tab == .settings ? .files : tab
+        self.tab = tab
+        if paths[tab]?.last?.note !== note { paths[tab, default: []].append(Shown(note: note)) }
+    }
+    /// Another open note takes this one's place.
+    func swap(_ note: NoteDocument) {
+        if wide { beside = note } else if paths[tab]?.isEmpty == false { paths[tab]![paths[tab]!.count - 1] = Shown(note: note) }
+    }
+    func path(_ place: Place) -> Binding<[Shown]> { Binding { self.paths[place] ?? [] } set: { self.paths[place] = $0 } }
+}
+
+struct Home: View {
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var router = Router.shared
+    @State private var library = Library.shared
+    @State private var started = false
+
+    var body: some View {
+        Group {
+            if width == .regular { WideHome() } else {
+                TabView(selection: $router.tab) {
+                    Tab("Files", systemImage: "folder", value: .files) { stack(.files) { FilesView() } }
+                    Tab("Recent", systemImage: "clock", value: .recent) { stack(.recent) { RecentView() } }
+                    Tab("Settings", systemImage: "gearshape", value: .settings) { NavigationStack { SettingsView() } }
+                    Tab(value: .search, role: .search) { stack(.search) { SearchView() } }
+                }
+                .tabBarMinimizeBehavior(.onScrollDown)
+            }
+        }
+        .onChange(of: width, initial: true) { _, now in router.wide = now == .regular }
+        .task {
+            guard !started else { return }
+            started = true
+            Launch.run()
+        }
+        .alert("Reze", isPresented: Binding { library.message != nil } set: { if !$0 { library.message = nil } }) { Button("OK") {} } message: { Text(library.message ?? "") }
+    }
+
+    private func stack<Root: View>(_ place: Router.Place, @ViewBuilder _ root: () -> Root) -> some View {
+        NavigationStack(path: router.path(place)) {
+            root().navigationDestination(for: Router.Shown.self) { NoteView(note: $0.note).id(ObjectIdentifier($0.note)).toolbar(.hidden, for: .tabBar) }
+        }
+    }
+}
+
+/// iPad: files at the side, the note beside them.
+struct WideHome: View {
+    @State private var router = Router.shared
+    @State private var sheet: Sheet?
+    @State private var column = NavigationSplitViewVisibility.all
+    enum Sheet: String, Identifiable { case search, recent, settings; var id: String { rawValue } }
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $column) {
+            FilesView(top: {
+                Section {
+                    row("Search", "magnifyingglass", .search)
+                    row("Recent", "clock", .recent)
+                    row("Settings", "gearshape", .settings)
+                }
+            })
+        } detail: {
+            if let note = router.beside { NoteView(note: note).id(ObjectIdentifier(note)) } else {
+                ContentUnavailableView("Open a note", systemImage: "doc.text")
+            }
+        }
+        .sheet(item: $sheet) { which in
+            NavigationStack {
+                Group {
+                    switch which {
+                    case .search: SearchView()
+                    case .recent: RecentView()
+                    case .settings: SettingsView()
+                    }
+                }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { sheet = nil } } }
+            }
+        }
+        .onChange(of: router.beside?.id) { sheet = nil }
+    }
+    private func row(_ name: LocalizedStringKey, _ icon: String, _ to: Sheet) -> some View {
+        Button { sheet = to } label: { Label { Text(name).foregroundStyle(.primary) } icon: { Image(systemName: icon).foregroundStyle(.tint) } }
+    }
+}
+
+/// How the app starts: the last note again, or what a test asked for.
+enum Launch {
+    static func run() {
+        let args = ProcessInfo.processInfo.arguments, router = Router.shared, library = Library.shared
+        func value(_ name: String) -> String? { args.firstIndex(of: name).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil } }
+        #if DEBUG
+        if let tab = value("-tab") { router.tab = ["recent": .recent, "settings": .settings, "search": .search][tab] ?? .files; return }
+        if let path = value("-note") {
+            let note = library.openNote(URL(filePath: path), place: value("-at").flatMap { Int($0) })
+            if let mode = value("-mode") { note?.mode = mode }
+            return router.open(note)
+        }
+        if args.contains("-files") { return }
+        #endif
+        guard router.beside == nil, router.paths.values.allSatisfy(\.isEmpty) else { return }
+        if library.recents.isEmpty { router.open(library.openNote(URL.documentsDirectory.appending(path: "Welcome.reze"))) }
+        else if AppSettings.shared.startup == "restore", let last = library.recents.max(by: { $0.opened < $1.opened }), let url = Library.resolve(last.bookmark), FileManager.default.fileExists(atPath: url.path) { router.open(library.openNote(url)) }
+        else if AppSettings.shared.startup == "new" { router.open(library.newNote(portable: false)) }
     }
 }
