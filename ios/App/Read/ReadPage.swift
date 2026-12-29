@@ -18,6 +18,8 @@ class ReadPage: UIView, UIScrollViewDelegate {
     /// Points scrolled since the last call, and whether the page is at its top.
     var onScroll: (CGFloat, Bool) -> Void = { _, _ in }
     var onTap: () -> Void = {}
+    /// What a held link shows.
+    var onPeek: ((String) -> LinkPeek)?
     /// A zoomed page moves only up and down.
     var centred = true { didSet { if centred != oldValue { centre() } } }
     /// The row tapped, by its place in the note.
@@ -75,6 +77,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
         tap.delegate = self
         content.addGestureRecognizer(tap)
         content.addSubview(selection)
+        content.addInteraction(UIContextMenuInteraction(delegate: self))
         NotificationCenter.default.addObserver(self, selector: #selector(pictureCame), name: .webPicture, object: nil)
     }
     required init?(coder: NSCoder) { fatalError() }

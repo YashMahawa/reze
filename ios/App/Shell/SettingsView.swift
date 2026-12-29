@@ -213,11 +213,18 @@ struct WritingSettings: View {
 }
 
 struct FileSettings: View {
+    @State private var library = Library.shared
+    @State private var choosing = false
     @State private var settings = AppSettings.shared
     var body: some View {
         @Bindable var settings = settings
         ThemedForm {
             Section { Toggle(isOn: $settings.autosave) { Glyph("Autosave", "arrow.triangle.2.circlepath") } } footer: { Text("Off, Reze keeps your changes as a draft and asks before it closes a note.") }
+            Section {
+                Button { choosing = true } label: { LabeledContent { Text(library.place?.lastPathComponent ?? "Reze") } label: { Glyph("New notes go to", "square.and.pencil") } }.buttonStyle(.plain)
+                if library.place != nil { Button("Use Reze's own folder") { library.setPlace(nil) } }
+            } footer: { Text("With a folder open in Files, new notes go into that folder.") }
+            .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { if case .success(let url) = $0 { library.setPlace(url) } }
             Section { Choice("On startup", "power", $settings.startup, [("restore", String(localized: "Last note")), ("new", String(localized: "New note"))]) }
             Section { Button { if let url = Drafts.recover() { Router.shared.open(Library.shared.openNote(url)) } else { Library.shared.message = String(localized: "No deleted draft to recover") } } label: { Glyph("Recover last deleted draft", "arrow.uturn.backward") } } footer: { Text("Brings back changes you chose not to save, as a new note.") }
         }

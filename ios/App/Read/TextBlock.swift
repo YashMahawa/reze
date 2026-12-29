@@ -162,6 +162,19 @@ final class TextBlock {
         return (attribute(.target, at) ?? attribute(.target, at - 1)) as? String
     }
 
+    /// Where the link under a point stands, on its line.
+    func linkBox(at point: CGPoint) -> CGRect? {
+        guard let line = lines.first(where: { point.y >= $0.top && point.y < $0.top + $0.height }) else { return nil }
+        let at = min(CTLineGetStringIndexForPosition(line.line, CGPoint(x: point.x - line.x, y: 0)), text.length - 1)
+        var range = NSRange()
+        for place in [at, at - 1] where place >= 0 {
+            if text.attribute(.target, at: place, longestEffectiveRange: &range, in: NSRange(location: 0, length: text.length)) != nil {
+                return rects(range).first { $0.midY >= line.top && $0.midY < line.top + line.height }
+            }
+        }
+        return nil
+    }
+
     /// The text of `range` as it is copied: a formula gives its source.
     func copied(_ range: NSRange) -> String {
         var out = ""

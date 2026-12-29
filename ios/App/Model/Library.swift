@@ -144,8 +144,28 @@ final class Library {
         return url
     }
 
+    /// Where a new note goes when no folder is open: the chosen folder, or Reze's own.
+    private(set) var place: URL? = {
+        guard let url = UserDefaults.standard.data(forKey: "newNoteFolder").flatMap(resolve) else { return nil }
+        _ = url.startAccessingSecurityScopedResource()
+        return url
+    }()
+    func setPlace(_ url: URL?) {
+        place?.stopAccessingSecurityScopedResource()
+        guard let url else { place = nil; UserDefaults.standard.removeObject(forKey: "newNoteFolder"); return }
+        _ = url.startAccessingSecurityScopedResource()
+        guard let mark = try? url.bookmarkData() else { message = String(localized: "This folder could not be opened"); return }
+        place = url
+        UserDefaults.standard.set(mark, forKey: "newNoteFolder")
+    }
+    /// A note's text, open or not.
+    func words(of url: URL) -> String? {
+        if let here = open.first(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) { return here.text }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return (Core.json("openNote", ["extension": url.pathExtension], blob: data) as? [String: Any])?["markdown"] as? String
+    }
     func newNote(portable: Bool, in folder: URL? = nil) -> NoteDocument? {
-        let url = Self.free(String(localized: "Untitled"), portable ? "reze" : "md", in: folder ?? root)
+        let url = Self.free(String(localized: "Untitled"), portable ? "reze" : "md", in: folder ?? (isHome ? place ?? root : root))
         do {
             try (portable ? Core.call("packNote", ["markdown": "", "assets": [String: String](), "compressed": true]) : Data()).write(to: url, options: .withoutOverwriting)
             refresh()

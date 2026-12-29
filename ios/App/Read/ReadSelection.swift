@@ -81,7 +81,8 @@ final class ReadSelection: UIView, UITextInput {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         guard bounds.contains(point) else { return false }
         if chosen.length > 0 { return true }
-        return page.words(at: convert(point, to: page.content)) != nil && !page.takes(convert(point, to: page.content))
+        let place = convert(point, to: page.content)
+        return page.words(at: place) != nil && page.link(at: place) == nil && !page.takes(convert(point, to: page.content))
     }
     override var canBecomeFirstResponder: Bool { true }
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {

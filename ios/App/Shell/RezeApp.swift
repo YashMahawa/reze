@@ -29,6 +29,8 @@ final class Router {
     var paths: [Place: [Shown]] = [:]
     /// The note beside the sidebar on iPad.
     var beside: NoteDocument?
+    var welcome = false
+    var palette = false
     @ObservationIgnored var wide = false
 
     /// A note on a tab's stack.
@@ -64,6 +66,12 @@ final class Router {
     func swap(_ note: NoteDocument) {
         if wide { beside = note } else if paths[tab]?.isEmpty == false { paths[tab]![paths[tab]!.count - 1] = Shown(note: note) }
     }
+    /// The next open note, or the one before.
+    func cycle(_ step: Int) {
+        let open = Library.shared.open
+        guard let note = current, open.count > 1, let at = open.firstIndex(where: { $0 === note }) else { return }
+        swap(open[(at + step + open.count) % open.count])
+    }
     /// The note on screen was closed.
     func closed() { if wide { beside = Library.shared.open.first } else if paths[tab]?.isEmpty == false { paths[tab]!.removeLast() } }
     func path(_ place: Place) -> Binding<[Shown]> { Binding { self.paths[place] ?? [] } set: { self.paths[place] = $0 } }
@@ -88,6 +96,17 @@ struct Home: View {
                 .tabViewSearchActivation(.searchTabSelection)
             }
         }
+        .sheet(isPresented: $router.welcome) { Welcome { sample in router.welcome = false; if sample { router.open(library.openNote(URL.documentsDirectory.appending(path: "Welcome.reze"))) } } }
+        .sheet(isPresented: $router.palette) { CommandPalette(entries: Commands.all(router, library)) }
+        .background { Group {
+            Button("") { router.palette = true }.keyboardShortcut("p")
+            Button("") { router.open(library.newNote(portable: false)) }.keyboardShortcut("t")
+            Button("") { router.open(library.newNote(portable: false)) }.keyboardShortcut("n")
+            Button("") { router.open(library.reopen()) }.keyboardShortcut("t", modifiers: [.command, .shift])
+            Button("") { router.cycle(1) }.keyboardShortcut(.tab, modifiers: .control)
+            Button("") { router.cycle(-1) }.keyboardShortcut(.tab, modifiers: [.control, .shift])
+            ForEach(1..<10) { n in Button("") { if library.open.indices.contains(n - 1) { router.swap(library.open[n - 1]) } }.keyboardShortcut(KeyEquivalent(Character("\(n)"))) }
+        }.opacity(0).accessibilityHidden(true) }
         .onChange(of: width, initial: true) { _, now in router.fit(wide: now == .regular) }
         .task {
             guard !started else { return }
@@ -161,16 +180,43 @@ enum Launch {
         if let file = value("-link") { try? Agent.shared.pairing?.link.write(toFile: file, atomically: true, encoding: .utf8) }
         if let tab = value("-tab") { router.tab = ["recent": .recent, "settings": .settings, "search": .search][tab] ?? .files; return }
         if let id = value("-customTheme") { AppSettings.shared.customTheme = id == "none" ? "" : id }
+        if args.contains("-palette") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { router.palette = true } }
         if let path = value("-note") {
             let note = library.openNote(URL(filePath: path), place: value("-at").flatMap { Int($0) })
             if let mode = value("-mode") { note?.mode = mode }
             return router.open(note)
         }
         if args.contains("-files") { return }
+        if args.contains("-welcome") { router.welcome = true; return }
         #endif
         guard router.beside == nil, router.paths.values.allSatisfy(\.isEmpty) else { return }
-        if library.recents.isEmpty { router.open(library.openNote(URL.documentsDirectory.appending(path: "Welcome.reze"))) }
+        if library.recents.isEmpty { router.welcome = true }
         else if AppSettings.shared.startup == "restore", let last = library.recents.max(by: { $0.opened < $1.opened }), let url = Library.resolve(last.bookmark), FileManager.default.fileExists(atPath: url.path) { router.open(library.openNote(url)) }
         else if AppSettings.shared.startup == "new" { router.open(library.newNote(portable: false)) }
+    }
+}
+
+extension Notification.Name { static let command = Notification.Name("reze.command") }
+
+/// What the palette offers: commands, open notes, then the folder's.
+@MainActor enum Commands {
+    static func all(_ router: Router, _ library: Library) -> [CommandPalette.Entry] {
+        func act(_ id: String, _ name: String, _ icon: String, _ keys: String = "") -> CommandPalette.Entry { .init(id: id, name: name, detail: keys, icon: icon) { NotificationCenter.default.post(name: .command, object: id) } }
+        var out: [CommandPalette.Entry] = [
+            .init(id: "new", name: String(localized: "New Markdown note"), detail: "⌘N", icon: "square.and.pencil") { router.open(library.newNote(portable: false)) },
+            .init(id: "newreze", name: String(localized: "New portable note"), icon: "doc.badge.plus") { router.open(library.newNote(portable: true)) },
+            .init(id: "reopen", name: String(localized: "Reopen closed note"), detail: "⇧⌘T", icon: "clock.arrow.circlepath") { router.open(library.reopen()) },
+        ]
+        if router.current != nil {
+            out += [act("live", String(localized: "Live"), "pencil.line"), act("editor", String(localized: "Source"), "chevron.left.forwardslash.chevron.right"), act("reader", String(localized: "Read"), "book"), act("split", String(localized: "Split"), "rectangle.split.2x1"),
+                    act("find", String(localized: "Find in note"), "magnifyingglass", "⌘F"), act("replace", String(localized: "Find and replace"), "arrow.2.squarepath", "⌥⌘F"), act("contents", String(localized: "Contents"), "list.bullet"),
+                    act("fullscreen", String(localized: "Full screen"), "arrow.up.left.and.arrow.down.right", "⌃⌘F"), act("save", String(localized: "Save"), "square.and.arrow.down", "⌘S"), act("saveas", String(localized: "Save as"), "square.and.arrow.down.on.square", "⇧⌘S"),
+                    act("export", String(localized: "Export"), "square.and.arrow.up", "⇧⌘E"), act("share", String(localized: "Share note"), "paperplane"), act("rename", String(localized: "Rename note"), "pencil"), act("repairs", String(localized: "Fix LaTeX"), "wrench.and.screwdriver"),
+                    act("statistics", String(localized: "Word count and reading time"), "textformat.123"), act("close", String(localized: "Close note"), "xmark", "⌘W")]
+        }
+        out += library.open.map { note in .init(id: "tab:" + note.url.path, name: note.name, detail: String(localized: "Open"), icon: "doc.text.fill", note: true) { router.open(note) } }
+        let base = library.root.path + "/", open = Set(library.open.map(\.url.path))
+        out += Library.notes(under: library.root).filter { !open.contains($0.path) }.prefix(2000).map { url in .init(id: "note:" + url.path, name: url.deletingPathExtension().lastPathComponent, detail: String(url.path.dropFirst(base.count)), icon: "doc.text", note: true) { router.open(library.openNote(url)) } }
+        return out
     }
 }

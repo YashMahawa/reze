@@ -25,12 +25,13 @@ private func glassButton(_ symbol: String, _ name: String, _ act: @escaping (UIB
 /// to look closer, pull down to close.
 final class Viewer: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     private let draw: (CGFloat, CGSize) -> CGImage?
-    private let name: String, copied: String?, ground: Colour, sharpens: Bool
+    private let name: String, copied: String?, code: String?, ground: Colour, sharpens: Bool
     private let scroll = UIScrollView(), picture = UIImageView()
     private var natural = CGSize.zero, sharp: CGFloat = 1, tools = UIStackView(), drawn = false
 
     /// `draw` gives the picture at a zoom, fitted to a screen.
-    init(name: String, copied: String?, ground: Colour, sharpens: Bool, draw: @escaping (CGFloat, CGSize) -> CGImage?) {
+    init(name: String, copied: String?, code: String? = nil, ground: Colour, sharpens: Bool, draw: @escaping (CGFloat, CGSize) -> CGImage?) {
+        self.code = code
         (self.name, self.copied, self.ground, self.sharpens, self.draw) = (name, copied, ground, sharpens, draw)
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .overFullScreen
@@ -63,6 +64,14 @@ final class Viewer: UIViewController, UIScrollViewDelegate, UIGestureRecognizerD
             glassButton("square.and.arrow.up", String(localized: "Share")) { [weak self] from in self?.share(from) },
             glassButton("xmark", String(localized: "Close")) { [weak self] _ in self?.dismiss(animated: true) },
         ])
+        if let code {
+            tools.insertArrangedSubview(glassButton("chevron.left.forwardslash.chevron.right", String(localized: "Copy source")) { button in
+                UIPasteboard.general.string = code
+                button.configuration?.image = UIImage(systemName: "checkmark")
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { button.configuration?.image = UIImage(systemName: "chevron.left.forwardslash.chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)) }
+            }, at: 0)
+        }
         tools.spacing = 10
         tools.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tools)
@@ -150,7 +159,9 @@ final class Viewer: UIViewController, UIScrollViewDelegate, UIGestureRecognizerD
 
 extension Viewer {
     static func picture(_ source: Pictures.Source, _ style: ReadStyle, _ title: String, from page: ReadPage) {
-        page.front?.present(Viewer(name: title, copied: nil, ground: style.palette.surface, sharpens: source.isDrawing) { zoom, room in
+        var code: String?
+        switch source { case .mermaid(let text), .svg(let text): code = text; default: break }
+        page.front?.present(Viewer(name: title, copied: nil, code: code, ground: style.palette.surface, sharpens: source.isDrawing) { zoom, room in
             var own = style
             own.paper = style.palette.surface
             // Enough pixels for the zoom, never more than memory should hold.

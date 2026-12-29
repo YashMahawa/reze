@@ -101,6 +101,11 @@ struct NoteView: View {
             Button("") { finder.step(1) }.keyboardShortcut("g")
             Button("") { finder.step(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])
             Button("") { note.save(); say(String(localized: "Saved")) }.keyboardShortcut("s")
+            Button("") { tool = .saveAs }.keyboardShortcut("s", modifiers: [.command, .shift])
+            Button("") { exporting = true }.keyboardShortcut("e", modifiers: [.command, .shift])
+            Button("") { fullscreen.toggle() }.keyboardShortcut("f", modifiers: [.command, .control])
+            Button("") { if note.dirty, !settings.autosave { closing = true } else { close() } }.keyboardShortcut("w")
+            if fullscreen { Button("") { fullscreen = false }.keyboardShortcut(.cancelAction) }
         }.opacity(0).accessibilityHidden(true) }
         .sheet(isPresented: $contents) { ContentsSheet(note: note) { go(to: $0) } }
         .sheet(isPresented: $exporting) { ExportSheet(note: note) }
@@ -132,6 +137,10 @@ struct NoteView: View {
         #if DEBUG
         .task { if UserDefaults.standard.string(forKey: "export") != nil { exporting = true } }
         #endif
+        .onReceive(NotificationCenter.default.publisher(for: .command)) { command in
+            guard Router.shared.current === note, let id = command.object as? String else { return }
+            act(id)
+        }
         .onDisappear { note.settle(); library.remember(note) }
     }
 
@@ -258,6 +267,26 @@ struct NoteView: View {
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 
+    /// A command by name, from the palette.
+    private func act(_ id: String) {
+        switch id {
+        case "find": finder.open()
+        case "replace": finder.replacing = true; finder.open()
+        case "contents": contents = true
+        case "fullscreen": fullscreen.toggle()
+        case "export": note.save(); exporting = true
+        case "share": tool = .share
+        case "saveas": tool = .saveAs
+        case "save": note.save(); say(String(localized: "Saved"))
+        case "rename": name = note.name; renaming = true
+        case "repairs": tool = .repairs
+        case "statistics": tool = .statistics
+        case "close": if note.dirty, !settings.autosave { closing = true } else { close() }
+        case "live", "editor", "reader", "split": if id != "split" || splitRoom { note.mode = id }
+        default: writer.run(id)
+        }
+    }
+
     private func close() { library.close(note); Router.shared.closed() }
 
     private func setUp(_ page: ReadPage) {
@@ -275,6 +304,7 @@ struct NoteView: View {
         page.onTick = { [weak note, weak writer] in if note?.mode == "split", let keeper = writer?.keeper { keeper.tick($0) } else { note?.tick($0) } }
         page.onScroll = scrolled
         page.onLink = follow
+        page.onPeek = peek
         page.onMessage = { say($0) }
     }
     /// Reading on hides the bars and turning back brings them, each after a steady 24 points, as on Android.
@@ -307,6 +337,18 @@ struct NoteView: View {
             }
             Router.shared.open(next)
         } else { say(String(localized: "Note not found")) }
+    }
+    private func peek(_ link: String) -> LinkPeek {
+        if link.hasPrefix("#") {
+            let name = String(link.dropFirst()).removingPercentEncoding ?? String(link.dropFirst())
+            if let (label, words) = LinkPeek.footnote(note.text, name) { return LinkPeek(title: label, target: link, words: words) }
+            return LinkPeek(title: note.name, target: link, words: LinkPeek.excerpt(note.text, name))
+        }
+        if let url = URL(string: link), let scheme = url.scheme?.lowercased(), ["http", "https", "mailto", "tel"].contains(scheme) { return LinkPeek(title: url.host() ?? link, target: link, web: true) }
+        let shown = link.removingPercentEncoding ?? link
+        guard let url = library.resolve(link, from: note), let text = library.words(of: url) else { return LinkPeek(title: shown, target: shown, missing: true) }
+        let part = link.split(separator: "#", maxSplits: 1).dropFirst().first.map { String($0).removingPercentEncoding ?? String($0) } ?? ""
+        return LinkPeek(title: url.deletingPathExtension().lastPathComponent, target: shown, words: LinkPeek.excerpt(text, part))
     }
     /// A tool's change: through the editor when there is one, so undo knows it.
     private func edit(_ next: String) { if mode != "reader", let keeper = writer.keeper { keeper.rewrite(next) } else { note.replaceText(next) } }
