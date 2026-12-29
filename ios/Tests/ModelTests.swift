@@ -41,7 +41,8 @@ final class ModelTests: XCTestCase {
     }
 
     func testAPortableNoteKeepsItsWordsAndPictures() throws {
-        let picture = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { $0.fill(CGRect(x: 0, y: 0, width: 2, height: 2)) }.pngData()).base64EncodedString()
+        let square = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { $0.fill(CGRect(x: 0, y: 0, width: 2, height: 2)) }
+        let picture = try XCTUnwrap(Core.json("assetData", ["name": "assets/a.png"], blob: square.pngData()) as? String)
         let packed = try Core.call("packNote", ["markdown": "# नमस्ते\n![](assets/a.png)", "assets": ["assets/a.png": picture], "compressed": true])
         let note = try XCTUnwrap(Core.json("openNote", ["extension": "reze"], blob: packed) as? [String: Any])
         XCTAssertEqual(note["markdown"] as? String, "# नमस्ते\n![](assets/a.png)")
