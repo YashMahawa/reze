@@ -39,6 +39,8 @@ final class ReadPage: UIView, UIScrollViewDelegate {
     private var card: [Node] = []
     private var views: [Int: (view: UIView, nodes: ObjectIdentifier?)] = [:]
     private var turn = 0
+    /// Counts the texts read, apart from the layouts of them.
+    private var reading = 0
     private var laidWidth: CGFloat = 0
     private var complete = false
     private var wantedPlace: Int?
@@ -54,6 +56,8 @@ final class ReadPage: UIView, UIScrollViewDelegate {
         scroll.maximumZoomScale = 4
         scroll.minimumZoomScale = 1
         scroll.keyboardDismissMode = .interactive
+        scroll.topEdgeEffect.style = .soft
+        scroll.bottomEdgeEffect.style = .soft
         addSubview(scroll)
         scroll.addSubview(content)
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
@@ -95,8 +99,8 @@ final class ReadPage: UIView, UIScrollViewDelegate {
         let from = place ?? (placed.isEmpty ? 0 : topPlace())
         self.markdown = markdown
         guard changed else { return lay(at: from) }
-        turn += 1
-        let now = turn
+        reading += 1
+        let now = reading
         Self.laying.async { [weak self] in
             let blocks = (try? ReadBlock.parse(markdown)) ?? []
             let repeats = repeatedBlocks(blocks), properties = NoteProperty.read(markdown)
@@ -106,7 +110,7 @@ final class ReadPage: UIView, UIScrollViewDelegate {
                 return "details/\(seen[block.plainText]!)/\(block.plainText)"
             }
             DispatchQueue.main.async {
-                guard let self, self.turn == now else { return }
+                guard let self, self.reading == now else { return }
                 (self.blocks, self.repeats, self.properties, self.sections) = (blocks, repeats, properties, sections)
                 self.lay(at: from)
             }
@@ -116,7 +120,7 @@ final class ReadPage: UIView, UIScrollViewDelegate {
     /// Lays the page out again, keeping `place` at the top. `changed` names the
     /// folds that turned, so rows without them are used as they are.
     private func lay(at place: Int?, changed: Set<String>? = nil) {
-        guard var style, bounds.width > 0 else { return }
+        guard var style, bounds.width > 0, !blocks.isEmpty || markdown.isEmpty else { return }
         turn += 1
         let now = turn
         laidWidth = bounds.width

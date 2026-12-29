@@ -31,7 +31,7 @@ struct FilesView<Top: View>: View {
                     if !library.expanded.isEmpty { Button("Collapse all folders", systemImage: "arrow.down.right.and.arrow.up.left") { withAnimation { library.expanded = [] } } }
                     if !library.isHome { Button("Close folder", systemImage: "xmark") { withAnimation { library.closeFolder() } } }
                     Button("Refresh", systemImage: "arrow.clockwise") { library.refresh() }
-                }
+                }.tint(.primary)
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
@@ -40,9 +40,11 @@ struct FilesView<Top: View>: View {
                     Divider()
                     Button("Open note", systemImage: "doc.text") { picking = .note }
                     Button("Open folder", systemImage: "folder") { picking = .folder }
-                } label: { Label("New", systemImage: "plus") }
-                .buttonStyle(.glassProminent)
-            }
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white).frame(width: 44, height: 44)
+                        .glassEffect(.regular.tint(AppSettings.shared.tint).interactive(), in: .circle).accessibilityLabel("New")
+                }
+            }.sharedBackgroundVisibility(.hidden)
         }
         .fileImporter(isPresented: Binding { picking != nil } set: { if !$0 { picking = nil } }, allowedContentTypes: picking == .folder ? [.folder] : [.markdown, .rezeNote, .plainText]) { [picking] result in
             guard case .success(let url) = result else { return }

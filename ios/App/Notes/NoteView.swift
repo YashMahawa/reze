@@ -40,6 +40,7 @@ struct NoteView: View {
         .overlay(alignment: .bottom) { if let toast { Text(toast).font(.subheadline.weight(.medium)).padding(.horizontal, 18).padding(.vertical, 11).glassEffect().padding(.bottom, 74).transition(.opacity.combined(with: .move(edge: .bottom))) } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { bar }
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .toolbar(bare ? .hidden : .visible, for: .navigationBar)
         .statusBarHidden(fullscreen)
         .animation(.snappy(duration: 0.28), value: bare)
@@ -72,7 +73,7 @@ struct NoteView: View {
                 HStack(spacing: 5) { Text(note.name).font(.headline).lineLimit(1); Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary) }
                     .padding(.horizontal, 16).frame(height: 44).contentShape(.capsule)
             }
-            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule)
+            .buttonStyle(.plain).tint(.primary).glassEffect(.regular.interactive(), in: .capsule)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Menu("More", systemImage: "ellipsis") {
@@ -81,7 +82,7 @@ struct NoteView: View {
                 Divider()
                 Button("Rename note", systemImage: "pencil") { name = note.name; renaming = true }
                 Button("Close note", systemImage: "xmark") { library.close(note); if Router.shared.wide { Router.shared.beside = library.open.first } else { Router.shared.paths[Router.shared.tab]?.removeLast() } }
-            }
+            }.tint(.primary)
         }
     }
 
@@ -94,7 +95,7 @@ struct NoteView: View {
         } else {
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) {
-                    round("Contents", "list.bullet.indent") { contents = true }
+                    round("Contents", "list.bullet") { contents = true }
                     HStack(spacing: 0) {
                         ForEach(["editor", "reader"], id: \.self) { mode in
                             Button { note.mode = mode } label: {
@@ -115,7 +116,7 @@ struct NoteView: View {
             .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).opacity(fullscreen ? 0 : 1)
     }
     private func round(_ name: LocalizedStringKey, _ icon: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { Image(systemName: icon).font(.system(size: 17, weight: .medium)).frame(width: 48, height: 48).contentShape(.circle) }
+        Button(action: act) { Image(systemName: icon).font(.system(size: 18, weight: .medium)).frame(width: 48, height: 48).contentShape(.circle) }
             .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(name)
     }
     private func modeName(_ mode: String) -> LocalizedStringKey { mode == "editor" ? "Source" : mode == "live" ? "Live" : "Read" }

@@ -23,6 +23,7 @@ struct SourceEditor: UIViewRepresentable {
         let view = UITextView(usingTextLayoutManager: false)
         view.contentInsetAdjustmentBehavior = .never
         view.alwaysBounceVertical = true
+        view.topEdgeEffect.style = .soft
         view.keyboardDismissMode = .interactive
         view.smartQuotesType = .no
         view.smartDashesType = .no

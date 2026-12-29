@@ -349,7 +349,7 @@ struct Layout {
             name.moved(nameX, (head - name.frame.height) / 2),
             lines.moved(nameX + name.frame.width + 10, (head - lines.frame.height) / 2),
         ]
-        header.append(ButtonNode(CGRect(x: width - 46, y: 0, width: 44, height: head), "doc.on.doc", palette.codeHeadText, 14, label: String(localized: "Copy code"), .copy(trimmed)))
+        header.append(ButtonNode(CGRect(x: width - 46, y: 0, width: 44, height: head), "square.on.square", palette.codeHeadText, 13, label: String(localized: "Copy code"), .copy(trimmed)))
         var children: [Node] = [BoxNode(CGRect(x: 0, y: 0, width: width, height: head), fill: palette.codeHead, header,
                                         action: .fold(key, open: folded), label: "\(language), \(count) lines")]
         var height = head

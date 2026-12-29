@@ -66,6 +66,7 @@ struct Home: View {
                     Tab(value: .search, role: .search) { stack(.search) { SearchView() } }
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
+                .tabViewSearchActivation(.searchTabSelection)
             }
         }
         .onChange(of: width, initial: true) { _, now in router.wide = now == .regular }
