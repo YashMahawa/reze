@@ -281,6 +281,9 @@
     <string name="reading">Leitura</string>
     <string name="continue_position">Continuar da última posição de leitura</string>
     <string name="import_font">Importar fonte…</string>
+    <string name="more_fonts">Mais para baixar</string>
+    <string name="more_fonts_note">Fontes gratuitas do Google Fonts, baixadas do GitHub só quando você toca em uma e guardadas neste dispositivo.</string>
+    <string name="could_not_download_font">Não foi possível baixar a fonte: %1$s</string>
     <string name="text_size">Tamanho do texto · %1$d px</string>
     <string name="reading_width">Largura de leitura · %1$d%%</string>
     <string name="vertical_spacing">Espaçamento vertical · %1$s</string>

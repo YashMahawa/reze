@@ -279,6 +279,9 @@
     <string name="reading">읽기</string>
     <string name="continue_position">마지막으로 읽은 위치부터 계속</string>
     <string name="import_font">글꼴 가져오기…</string>
+    <string name="more_fonts">더 다운로드하기</string>
+    <string name="more_fonts_note">Google Fonts의 무료 글꼴입니다. 탭할 때만 GitHub에서 받아 이 기기에 보관합니다.</string>
+    <string name="could_not_download_font">글꼴을 다운로드할 수 없습니다: %1$s</string>
     <string name="text_size">텍스트 크기 · %1$d px</string>
     <string name="reading_width">읽기 너비 · %1$d%%</string>
     <string name="vertical_spacing">세로 간격 · %1$s</string>

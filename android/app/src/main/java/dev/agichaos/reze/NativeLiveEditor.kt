@@ -2373,8 +2373,8 @@ internal class NativeLiveEditor(
             if (weights != null) {
                 // A variable face (Manrope): real 700 and 800 instances, as Read asks for.
                 BOLD = weights(700); EXTRA_BOLD = weights(800)
-                ITALIC = Typeface.create(face, Typeface.ITALIC)
-                BOLD_ITALIC = Typeface.create(BOLD, Typeface.ITALIC)
+                ITALIC = slanted[face]?.invoke(400) ?: Typeface.create(face, Typeface.ITALIC)
+                BOLD_ITALIC = slanted[face]?.invoke(700) ?: Typeface.create(BOLD, Typeface.ITALIC)
             } else {
                 BOLD = Typeface.create(face, Typeface.BOLD); EXTRA_BOLD = BOLD
                 ITALIC = Typeface.create(face, Typeface.ITALIC)
@@ -2383,9 +2383,11 @@ internal class NativeLiveEditor(
         }
         /** Variable reading faces, by their regular instance: a face at any weight. */
         private val weighted = java.util.IdentityHashMap<Typeface, (Int) -> Typeface>()
+        /** The drawn italics of those that have them. */
+        private val slanted = java.util.IdentityHashMap<Typeface, (Int) -> Typeface>()
         private val faces = HashMap<String, Typeface>()
         /** The Android face for the reading font setting (Manrope by default), as Read uses. */
-        fun readingTypeface(context: android.content.Context, font: String, imported: (String) -> java.io.File?): Typeface = faces.getOrPut(font) {
+        fun readingTypeface(context: android.content.Context, font: String, imported: (String) -> FontFiles?): Typeface = faces.getOrPut(font) {
             when (font) {
                 // Manrope is one variable file whose default instance is ExtraLight
                 // (wght 200); Read sets 400 and 700, so Live must too, or it looks thin.
@@ -2396,7 +2398,19 @@ internal class NativeLiveEditor(
                 "serif" -> Typeface.SERIF
                 "roboto", "noto" -> Typeface.SANS_SERIF
                 "system" -> Typeface.DEFAULT
-                else -> imported(font)?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() }
+                else -> imported(font)?.let { files ->
+                    fun variable(file: java.io.File): ((Int) -> Typeface)? = fontWeights(file)?.let { weights ->
+                        val make = Faces.variable(Typeface.createFromFile(file));
+                        { weight -> Faces.cached("${file.name}$weight") { make(weight.coerceIn(weights)) } }
+                    }
+                    runCatching {
+                        val make = variable(files.upright) ?: return@runCatching Typeface.createFromFile(files.upright)
+                        make(400).also { regular ->
+                            weighted[regular] = make
+                            files.italic?.let(::variable)?.let { slanted[regular] = it }
+                        }
+                    }.getOrNull()
+                }
             } ?: Typeface.DEFAULT
         }
     }
@@ -2428,12 +2442,11 @@ internal object Faces {
      * file's default weight (Manrope's ExtraLight) on Android 16.
      */
     fun variable(context: android.content.Context, res: Int): ((Int) -> Typeface)? = runCatching {
-        val file = context.resources.getFont(res)
-        val make = { weight: Int ->
-            Paint().run { typeface = file; fontVariationSettings = "'wght' $weight"; typeface }
-        }
-        make
+        variable(context.resources.getFont(res))
     }.getOrNull()
+    fun variable(file: Typeface): (Int) -> Typeface = { weight ->
+        Paint().run { typeface = file; fontVariationSettings = "'wght' $weight"; typeface }
+    }
 }
 
 /** Fenced code blocks (``` or ~~~), each from its opening line to the end of its closing line. */

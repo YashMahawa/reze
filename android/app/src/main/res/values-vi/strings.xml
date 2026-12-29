@@ -279,6 +279,9 @@
     <string name="reading">Đọc</string>
     <string name="continue_position">Tiếp tục từ vị trí đọc gần nhất</string>
     <string name="import_font">Nhập phông chữ…</string>
+    <string name="more_fonts">Tải thêm</string>
+    <string name="more_fonts_note">Phông chữ miễn phí từ Google Fonts, chỉ tải từ GitHub khi bạn chạm vào và được giữ trên thiết bị này.</string>
+    <string name="could_not_download_font">Không thể tải phông chữ: %1$s</string>
     <string name="text_size">Cỡ chữ · %1$d px</string>
     <string name="reading_width">Độ rộng đọc · %1$d%%</string>
     <string name="vertical_spacing">Khoảng cách dọc · %1$s</string>

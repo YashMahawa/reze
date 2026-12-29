@@ -282,6 +282,9 @@
     <string name="reading">Czytanie</string>
     <string name="continue_position">Kontynuuj od ostatniego miejsca czytania</string>
     <string name="import_font">Importuj czcionkę…</string>
+    <string name="more_fonts">Więcej do pobrania</string>
+    <string name="more_fonts_note">Darmowe czcionki z Google Fonts, pobierane z GitHuba dopiero po dotknięciu i przechowywane na tym urządzeniu.</string>
+    <string name="could_not_download_font">Nie udało się pobrać czcionki: %1$s</string>
     <string name="text_size">Rozmiar tekstu · %1$d px</string>
     <string name="reading_width">Szerokość tekstu · %1$d%%</string>
     <string name="vertical_spacing">Odstęp pionowy · %1$s</string>

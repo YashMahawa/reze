@@ -3131,9 +3131,9 @@ internal fun OpenNotesGlyph() {
             }
             if (section == "Reading & media") SettingsGroup(stringResource(R.string.reading)) {
                 SwitchRow(stringResource(R.string.continue_position), state.restorePosition, onChange = model::restorePosition)
-                FontChoice(stringResource(R.string.reading_font), if(state.font=="sans") "Manrope" else state.font, listOf("Manrope" to "Manrope", "roboto" to "Roboto", "noto" to "Noto Sans", "serif" to "Noto Serif", "mono" to "JetBrains Mono", "system" to stringResource(R.string.theme_system))+state.customFonts.map {it to it}) { model.appearance(font = it) }
-                FilledTonalButton(onClick=importFont){Text(stringResource(R.string.import_font))}
-                StudySlider(label={v->Text(stringResource(R.string.text_size, v.toInt()), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))},value = state.size, onCommit = { model.appearance(size = it) }, valueRange = 6f..32f)
+                ReadingFontChoice(state, model, importFont)
+                // Read and Live never draw smaller than 16, so the slider starts there.
+                StudySlider(label={v->Text(stringResource(R.string.text_size, v.toInt()), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))},value = maxOf(16f, state.size), onCommit = { model.appearance(size = it) }, valueRange = 16f..32f)
                 StudySlider(label={v->Text(stringResource(R.string.reading_width, v.toInt()),style=MaterialTheme.typography.titleSmall)},value=state.widthPercent,onCommit={model.reading(widthPercent=it)},valueRange=50f..150f)
                 StudySlider(label={v->Text(stringResource(R.string.vertical_spacing, "%.2f".format(v)),style=MaterialTheme.typography.titleSmall)},value=state.lineHeight,onCommit={model.reading(lineHeight=it)},valueRange=1.15f..2.2f)
                 Text(stringResource(R.string.reading_width_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -3357,7 +3357,7 @@ internal fun OpenNotesGlyph() {
                         invite = JSONObject().put("format", "reze-agent-pairing").put("version", 2)
                             .put("serverOrigin", config.serverOrigin).put("groupId", config.groupId).put("invite", it.getString("invite")).toString()
                     }
-                }) { Text("Add device") }
+                }) { Text("Add device") } else Text("Only the device that set up sharing can add another. Choose Add device on that one.", modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedButton(enabled = !busy, onClick = {
                     runRequest({ PersonalRelay.post(config.serverOrigin, "${config.groupId}/devices", JSONObject(), config) }) {
                         val rows = it.getJSONArray("devices")
@@ -3369,7 +3369,7 @@ internal fun OpenNotesGlyph() {
                     if (id == config.deviceId) return@forEach
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("${if (row.optString("platform") == "android") "Android" else "Computer"} · ${id.take(8)}")
+                            Text("${when (row.optString("platform")) { "android" -> "Android"; "ios" -> "iPhone or iPad"; else -> "Computer" }} · ${id.take(8)}")
                             Text(if (row.optBoolean("connected")) "Online" else "Offline", style = MaterialTheme.typography.bodySmall)
                         }
                         if (config.owner) TextButton(enabled = !busy, onClick = {
@@ -3412,9 +3412,13 @@ internal fun OpenNotesGlyph() {
                 val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(raw, com.google.zxing.BarcodeFormat.QR_CODE, 640, 640)
                 android.graphics.Bitmap.createBitmap(IntArray(640*640) { if (matrix[it%640,it/640]) -16777216 else -1 }, 640, 640, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
             }
-            Text("Use once within five minutes. Keep this code private.")
-            androidx.compose.foundation.Image(qr, "Pairing code", Modifier.size(256.dp))
-            OutlinedButton(onClick = { pairingExport("Reze-pairing.json", raw.toByteArray()) }) { Text(stringResource(R.string.export_pairing)) }
+            AlertDialog(onDismissRequest = { invite = null }, title = { Text("Add device") }, text = {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    androidx.compose.foundation.Image(qr, "Pairing code", Modifier.widthIn(max = 280.dp).fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large))
+                    Text("On the other device, choose Scan pairing code. Use once within five minutes. Keep this code private.", textAlign = TextAlign.Center)
+                }
+            }, dismissButton = { TextButton(onClick = { pairingExport("Reze-pairing.json", raw.toByteArray()) }) { Text(stringResource(R.string.export_pairing)) } },
+                confirmButton = { TextButton(onClick = { invite = null }) { Text(stringResource(R.string.close)) } })
         }
         if (config?.personal == true) Text("Only the main window shares notes. Anyone with the AI link can read and edit them.") else if (config != null)
         Text(stringResource(R.string.agent_explain), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -3560,6 +3564,63 @@ internal fun OpenNotesGlyph() {
 
 @Composable internal fun FontChoice(label: String, value: String, choices: List<Pair<String,String>>, change: (String) -> Unit) {
     SearchableChoice(label, value, choices.find { it.first == value }?.second ?: value, choices, stringResource(R.string.search_fonts), stringResource(R.string.no_matching_fonts), change = change)
+}
+
+/** The reading font: Reze's own, the user's, and free ones to download, each named in itself. */
+@Composable private fun ReadingFontChoice(state: StudioState, model: StudioViewModel, importFont: () -> Unit) {
+    val label = stringResource(R.string.reading_font)
+    val current = if (state.font == "sans") "Manrope" else state.font
+    val own = listOf("Manrope" to "Manrope", "roboto" to "Roboto", "noto" to "Noto Sans", "serif" to "Noto Serif", "mono" to "JetBrains Mono", "system" to stringResource(R.string.theme_system))
+    val summary = own.find { it.first == current }?.second ?: current
+    fun face(id: String) = readingFontFamily(id) { model.importedFontFile(it) }
+    var opened by remember { mutableStateOf(false) }
+    Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+    FilledTonalButton(onClick = { opened = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = summary }) {
+        Text(summary, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = remember(current, state.customFonts) { face(current) })
+        Icon(Icons.Rounded.ExpandMore, null)
+    }
+    if (!opened) return
+    var query by remember { mutableStateOf("") }
+    val coming by model.fontsComing
+    val offers = model.fontOffers.filter { it.name !in state.customFonts && it.name.contains(query.trim(), ignoreCase = true) }
+    val here = (own + state.customFonts.map { it to it }).filter { it.second.contains(query.trim(), ignoreCase = true) }
+    AlertDialog(onDismissRequest = { opened = false }, title = { Text(label) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, label = { Text(stringResource(R.string.search_fonts)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, modifier = Modifier.fillMaxWidth())
+            if (here.isEmpty() && offers.isEmpty()) Text(stringResource(R.string.no_matching_fonts), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyColumn(Modifier.weight(1f, fill = false)) {
+                items(here, key = { it.first }) { (id, name) ->
+                    val selected = id == current
+                    ListItem(
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (selected) Icon(Icons.Rounded.Check, stringResource(R.string.selected))
+                                if (id in state.customFonts) IconButton(onClick = { model.removeFont(id) }) { Icon(Icons.Rounded.Delete, stringResource(R.string.remove_item, name)) }
+                            }
+                        },
+                        colors = ListItemDefaults.colors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
+                        modifier = Modifier.clip(MaterialTheme.shapes.medium).semantics { this.selected = selected }.clickable { model.appearance(font = id); opened = false },
+                    ) { Text(name, fontFamily = remember(id, state.customFonts) { face(id) }) }
+                }
+                if (offers.isNotEmpty()) item(key = "more") {
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
+                        Text(stringResource(R.string.more_fonts), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(stringResource(R.string.more_fonts_note), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                items(offers, key = { "offer-" + it.name }) { offer ->
+                    val busy = offer.name in coming
+                    ListItem(
+                        supportingContent = { Text(formatStorageBytes(offer.size)) },
+                        trailingContent = { if (busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp) else Icon(Icons.Rounded.Download, null, tint = MaterialTheme.colorScheme.primary) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(enabled = !busy) { model.downloadFont(offer.name) },
+                    ) { Text(offer.name, fontFamily = if (offer.serif) FontFamily.Serif else FontFamily.SansSerif) }
+                }
+            }
+        }
+    }, dismissButton = { TextButton(onClick = { opened = false; importFont() }) { Text(stringResource(R.string.import_font)) } },
+        confirmButton = { TextButton(onClick = { opened = false }) { Text(stringResource(R.string.close)) } })
 }
 
 /** Over the page while a note is being prepared: a scrim that also takes the

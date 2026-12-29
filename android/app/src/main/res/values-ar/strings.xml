@@ -284,6 +284,9 @@
     <string name="reading">القراءة</string>
     <string name="continue_position">المتابعة من آخر موضع للقراءة</string>
     <string name="import_font">استيراد خط…</string>
+    <string name="more_fonts">المزيد للتنزيل</string>
+    <string name="more_fonts_note">خطوط مجانية من Google Fonts، تُجلب من GitHub فقط عند النقر عليها وتُحفظ على هذا الجهاز.</string>
+    <string name="could_not_download_font">تعذّر تنزيل الخط: %1$s</string>
     <string name="text_size">حجم النص · %1$d بكسل</string>
     <string name="reading_width">عرض القراءة · %1$d%%</string>
     <string name="vertical_spacing">التباعد الرأسي · %1$s</string>

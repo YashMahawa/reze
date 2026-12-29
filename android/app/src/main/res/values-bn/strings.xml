@@ -280,6 +280,9 @@
     <string name="reading">পড়া</string>
     <string name="continue_position">শেষ পড়ার অবস্থান থেকে চালিয়ে যান</string>
     <string name="import_font">ফন্ট ইমপোর্ট করুন…</string>
+    <string name="more_fonts">আরও ডাউনলোড করুন</string>
+    <string name="more_fonts_note">Google Fonts-এর বিনামূল্যের ফন্ট, ট্যাপ করলেই কেবল GitHub থেকে আনা হয় এবং এই ডিভাইসে থাকে।</string>
+    <string name="could_not_download_font">ফন্ট ডাউনলোড করা যায়নি: %1$s</string>
     <string name="text_size">লেখার আকার · %1$d px</string>
     <string name="reading_width">পড়ার প্রস্থ · %1$d%%</string>
     <string name="vertical_spacing">উল্লম্ব ব্যবধান · %1$s</string>

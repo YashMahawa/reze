@@ -12,6 +12,7 @@ cpSync(new URL("../public/themes/", import.meta.url), new URL("themes/", out), {
 cpSync(new URL("../public/palettes/", import.meta.url), new URL("palettes/", out), { recursive: true });
 cpSync(new URL("../public/welcome/", import.meta.url), new URL("welcome/", out), { recursive: true });
 cpSync(new URL("../public/licenses/", import.meta.url), new URL("licenses/", out), { recursive: true });
+copyFileSync(new URL("../reze-core/fonts/more.json", import.meta.url), new URL("fonts.json", out));
 copyFileSync(new URL("../LICENSE", import.meta.url), new URL("LICENSE.txt", out));
 copyFileSync(new URL("../docs/THEMING.md", import.meta.url), new URL("THEMING.md", out));
 copyFileSync(new URL("../dist/reze-skill.zip", import.meta.url), new URL("reze-skill.zip", out));

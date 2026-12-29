@@ -314,6 +314,9 @@
     <string name="reading">Reading</string>
     <string name="continue_position">Continue from last reading position</string>
     <string name="import_font">Import font…</string>
+    <string name="more_fonts">More to download</string>
+    <string name="more_fonts_note">Free fonts from Google Fonts, fetched from GitHub only when you tap one and kept on this device.</string>
+    <string name="could_not_download_font">Could not download font: %1$s</string>
     <string name="text_size">Text size · %1$d px</string>
     <string name="reading_width">Reading width · %1$d%%</string>
     <string name="vertical_spacing">Vertical spacing · %1$s</string>

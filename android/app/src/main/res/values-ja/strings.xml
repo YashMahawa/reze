@@ -279,6 +279,9 @@
     <string name="reading">閲覧</string>
     <string name="continue_position">前回の閲覧位置から続ける</string>
     <string name="import_font">フォントを読み込む…</string>
+    <string name="more_fonts">ダウンロードできるフォント</string>
+    <string name="more_fonts_note">Google Fonts の無料フォントです。タップしたときだけ GitHub から取得し、この端末に保存します。</string>
+    <string name="could_not_download_font">フォントをダウンロードできませんでした: %1$s</string>
     <string name="text_size">文字サイズ · %1$d px</string>
     <string name="reading_width">閲覧幅 · %1$d%%</string>
     <string name="vertical_spacing">縦の間隔 · %1$s</string>

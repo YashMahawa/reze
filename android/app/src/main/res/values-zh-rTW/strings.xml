@@ -279,6 +279,9 @@
     <string name="reading">閱讀</string>
     <string name="continue_position">從上次閱讀的位置繼續</string>
     <string name="import_font">匯入字型…</string>
+    <string name="more_fonts">更多可下載字型</string>
+    <string name="more_fonts_note">來自 Google Fonts 的免費字型，僅在您點選時從 GitHub 取得，並保存在此裝置上。</string>
+    <string name="could_not_download_font">無法下載字型：%1$s</string>
     <string name="text_size">文字大小 · %1$d px</string>
     <string name="reading_width">閱讀寬度 · %1$d%%</string>
     <string name="vertical_spacing">垂直間距 · %1$s</string>

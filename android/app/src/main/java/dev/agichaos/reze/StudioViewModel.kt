@@ -1697,7 +1697,28 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
         media.saveAgentMedia(args, noteLocation()).also { readerFolderIndex.clear() }
     }
     fun noteLocation(uri: Uri) = studioSettings.noteLocation(uri)
-    fun importedFontFile(family: String): java.io.File? = fonts.fileFor(family)
+    fun importedFontFile(family: String): FontFiles? = fonts.filesFor(family)
+    val fontOffers: List<FontLibrary.Offer> get() = fonts.offers
+    /** Offered fonts on their way. */
+    val fontsComing = androidx.compose.runtime.mutableStateOf(emptySet<String>())
+    fun downloadFont(name: String) {
+        if (name in fontsComing.value) return
+        fontsComing.value += name
+        viewModelScope.launch {
+            try { withContext(Dispatchers.IO) { fonts.download(name) }; appearance(font = name); fontsChanged() }
+            catch (error: Exception) { fail(t(R.string.could_not_download_font, error.message.orEmpty())) }
+            finally { fontsComing.value -= name }
+        }
+    }
+    fun removeFont(name: String) = viewModelScope.launch {
+        if (mutable.value.font == name) appearance(font = "Manrope")
+        withContext(Dispatchers.IO) { fonts.remove(name) }
+        fontsChanged()
+    }
+    private fun fontsChanged() {
+        prefs.edit().putLong("fonts", System.currentTimeMillis()).apply()
+        mutable.value = mutable.value.copy(customFonts = fonts.families)
+    }
     fun reading(widthPercent: Float? = null, lineHeight: Float? = null, autosave: Boolean? = null) =
         studioSettings.reading(widthPercent, lineHeight, autosave)
     fun writing(spellCheck: Boolean? = null, grammarCheck: Boolean? = null) = studioSettings.writing(spellCheck, grammarCheck)
@@ -4165,7 +4186,10 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
             // Web pictures come from their cache, downloaded first when Read has not yet.
             val sources = JSONArray(markdownImageSourcesJson(content)).let { list -> List(list.length()) { list.getString(it) } }
             val webImages = WebImages.forExport(getApplication(), sources)
-            val error = PdfEngine.export(content, options, assetDir.absolutePath, webImages, output.absolutePath)
+            // The engine knows a font by the name in its file.
+            val family = JSONObject(options).optString("fontFamily")
+            val named = JSONObject(options).put("fontFamily", fonts.pdfFamily(family)).toString()
+            val error = PdfEngine.export(content, named, assetDir.absolutePath, webImages, output.absolutePath)
             if (error.isNotEmpty()) error(error)
             verifyExportHeader(output, NativeExportFormat.PDF)
             if (job != null) {

@@ -280,6 +280,9 @@
     <string name="reading">पढ़ना</string>
     <string name="continue_position">पढ़ने की पिछली जगह से जारी रखें</string>
     <string name="import_font">फ़ॉन्ट इम्पोर्ट करें…</string>
+    <string name="more_fonts">डाउनलोड के लिए और</string>
+    <string name="more_fonts_note">Google Fonts के मुफ़्त फ़ॉन्ट, टैप करने पर ही GitHub से आते हैं और इसी डिवाइस पर रहते हैं।</string>
+    <string name="could_not_download_font">फ़ॉन्ट डाउनलोड नहीं हो सका: %1$s</string>
     <string name="text_size">टेक्स्ट आकार · %1$d px</string>
     <string name="reading_width">पढ़ने की चौड़ाई · %1$d%%</string>
     <string name="vertical_spacing">लंबवत अंतराल · %1$s</string>

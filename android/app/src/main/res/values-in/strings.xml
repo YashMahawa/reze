@@ -279,6 +279,9 @@
     <string name="reading">Membaca</string>
     <string name="continue_position">Lanjutkan dari posisi baca terakhir</string>
     <string name="import_font">Impor font…</string>
+    <string name="more_fonts">Lainnya untuk diunduh</string>
+    <string name="more_fonts_note">Font gratis dari Google Fonts, diambil dari GitHub hanya saat Anda mengetuknya dan disimpan di perangkat ini.</string>
+    <string name="could_not_download_font">Tidak dapat mengunduh font: %1$s</string>
     <string name="text_size">Ukuran teks · %1$d px</string>
     <string name="reading_width">Lebar bacaan · %1$d%%</string>
     <string name="vertical_spacing">Spasi vertikal · %1$s</string>

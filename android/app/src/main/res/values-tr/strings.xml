@@ -280,6 +280,9 @@
     <string name="reading">Okuma</string>
     <string name="continue_position">Son okuma konumundan devam et</string>
     <string name="import_font">Yazı tipi içe aktar…</string>
+    <string name="more_fonts">İndirilebilecek diğerleri</string>
+    <string name="more_fonts_note">Google Fonts’tan ücretsiz yazı tipleri. Yalnızca dokunduğunuzda GitHub’dan indirilir ve bu cihazda saklanır.</string>
+    <string name="could_not_download_font">Yazı tipi indirilemedi: %1$s</string>
     <string name="text_size">Metin boyutu · %1$d px</string>
     <string name="reading_width">Okuma genişliği · %%%1$d</string>
     <string name="vertical_spacing">Dikey aralık · %1$s</string>

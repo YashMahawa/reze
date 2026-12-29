@@ -281,6 +281,9 @@
     <string name="reading">Lecture</string>
     <string name="continue_position">Reprendre à la dernière position de lecture</string>
     <string name="import_font">Importer une police…</string>
+    <string name="more_fonts">Autres à télécharger</string>
+    <string name="more_fonts_note">Polices gratuites de Google Fonts, téléchargées depuis GitHub uniquement quand vous en touchez une, puis gardées sur cet appareil.</string>
+    <string name="could_not_download_font">Impossible de télécharger la police : %1$s</string>
     <string name="text_size">Taille du texte · %1$d px</string>
     <string name="reading_width">Largeur de lecture · %1$d%%</string>
     <string name="vertical_spacing">Espacement vertical · %1$s</string>

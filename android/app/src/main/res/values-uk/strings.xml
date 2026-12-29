@@ -282,6 +282,9 @@
     <string name="reading">Читання</string>
     <string name="continue_position">Продовжувати з останнього місця читання</string>
     <string name="import_font">Імпорт шрифту…</string>
+    <string name="more_fonts">Ще для завантаження</string>
+    <string name="more_fonts_note">Безкоштовні шрифти Google Fonts. Завантажуються з GitHub, лише коли ви їх торкаєтеся, і зберігаються на цьому пристрої.</string>
+    <string name="could_not_download_font">Не вдалося завантажити шрифт: %1$s</string>
     <string name="text_size">Розмір тексту · %1$d пікс.</string>
     <string name="reading_width">Ширина тексту · %1$d%%</string>
     <string name="vertical_spacing">Вертикальний інтервал · %1$s</string>
