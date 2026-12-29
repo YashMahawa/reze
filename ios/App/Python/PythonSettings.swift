@@ -32,7 +32,7 @@ struct PythonSettings: View {
                     ForEach(Python.popular, id: \.self) { name in
                         let here = python.packages.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
                         Button { if !here { Task { await python.work(.install, name) } } } label: {
-                            Label(name, systemImage: here ? "checkmark" : "plus").font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(height: 38)
+                            HStack(spacing: 6) { Image(systemName: here ? "checkmark" : "plus").imageScale(.small); Text(verbatim: name) }.fixedSize().font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(height: 38)
                                 .foregroundStyle(here ? AnyShapeStyle(AppSettings.shared.onTint) : AnyShapeStyle(.primary)).background(here ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary), in: .capsule)
                         }.buttonStyle(.plain).disabled(python.busy != nil)
                     }
@@ -40,19 +40,23 @@ struct PythonSettings: View {
             }
             Section {
                 if python.packages.isEmpty { Text("No packages yet. Plain Python works without any.").foregroundStyle(.secondary) }
-                ForEach(python.packages) { one in
+                ForEach(python.packages.filter(\.asked)) { one in
                     HStack {
-                        VStack(alignment: .leading, spacing: 1) { Text(one.name); Text(one.asked ? one.version : String(localized: "\(one.version) · needed by another package")).font(.footnote).foregroundStyle(.secondary) }
+                        VStack(alignment: .leading, spacing: 1) { Text(verbatim: one.name); Text(verbatim: one.version).font(.footnote).foregroundStyle(.secondary) }
                         Spacer()
-                        if one.asked {
-                            Menu("More", systemImage: "ellipsis") {
-                                Button("Update", systemImage: "arrow.clockwise") { Task { await python.work(.update, one.name) } }
-                                Button("Remove", systemImage: "trash", role: .destructive) { Task { await python.work(.remove, one.name) } }
-                            }.labelStyle(.iconOnly).frame(width: 44, height: 36).disabled(python.busy != nil)
-                        }
+                        Menu("More", systemImage: "ellipsis") {
+                            Button("Update", systemImage: "arrow.clockwise") { Task { await python.work(.update, one.name) } }
+                            Button("Remove", systemImage: "trash", role: .destructive) { Task { await python.work(.remove, one.name) } }
+                        }.labelStyle(.iconOnly).frame(width: 44, height: 36).disabled(python.busy != nil)
                     }
                 }
-            } header: { Text("Installed (\(python.packages.count))") }
+                let helpers = python.packages.filter { !$0.asked }
+                if !helpers.isEmpty {
+                    DisclosureGroup("Needed by these (\(helpers.count))") {
+                        ForEach(helpers) { one in LabeledContent { Text(verbatim: one.version) } label: { Text(verbatim: one.name) }.font(.subheadline) }
+                    }
+                }
+            } header: { Text("Installed (\(python.packages.filter(\.asked).count))") }
             if python.isHere {
                 Section { Button("Remove Python from this device", role: .destructive) { erasing = true }.disabled(python.busy != nil) } footer: { Text("Python and its packages use \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)). Your notes stay as they are.") }
             }
