@@ -2333,7 +2333,22 @@ internal class NativeLiveEditor(
             markers.sortBy { it.start }
             items("decorations") { if (it.kind == "rule" || it.kind == "callout" || it.kind == "quoteCard" || it.kind == "headingRule") styles += it }
             val list = layout.getJSONArray("elements")
-            val elements = List(list.length()) { val item = list.getJSONArray(it); Element(item.getInt(0), item.getInt(1), item.getString(2), item) }
+            val elements = ArrayList<Element>(list.length())
+            for (index in 0 until list.length()) {
+                val item = list.getJSONArray(index)
+                val whole = Element(item.getInt(0), item.getInt(1), item.getString(2), item)
+                val tex = if (whole.kind == "formula" && !item.optBoolean(4)) item.getString(3) else ""
+                val mark = (whole.end - whole.start - tex.length) / 2
+                val parts = if (tex.isNotEmpty() && (mark == 1 || mark == 2)) formulaPieces(tex) else emptyList()
+                if (parts.size < 2) { elements += whole; continue }
+                // A long one breaks onto lines where Read's does: each part stands over its own source.
+                var from = whole.start
+                parts.forEachIndexed { at, (piece, end) ->
+                    val to = if (at == parts.lastIndex) whole.end else whole.start + mark + end
+                    elements += Element(from, to, "formula", JSONArray(listOf(from, to, "formula", piece, false)))
+                    from = to
+                }
+            }
             return Parsed(styles, markers, elements)
         }
         /** Characters with pictures beyond each edge of the screen. */

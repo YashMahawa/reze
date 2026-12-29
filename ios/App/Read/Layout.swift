@@ -182,7 +182,6 @@ struct Layout {
         func slot(_ f: Formula, _ p: (width: CGFloat, height: CGFloat, baseline: CGFloat)) -> MathSlot {
             MathSlot(formula: f, size: CGSize(width: p.width / style.display, height: p.height / style.display), ascent: p.baseline / style.display)
         }
-        let body = Fonts.font(style.font, size)
         let whole = made(tex)
         Formulas.prepare([whole])
         let copy = "$$\(tex.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " "))$$"
@@ -194,21 +193,20 @@ struct Layout {
         let room = width - (tag == nil ? 0 : size * 2.5)
         var nodes: [Node] = []
         var height: CGFloat
-        let parts = Formulas.parts(tex, after: false)
-        if style.breakEquations, pixels.width / style.display > room, parts.count > 1, case let pieces = parts.map(made), case () = Formulas.prepare(pieces),
-           pieces.allSatisfy({ $0.pixels != nil }) {
-            // As few lines as hold the pieces, centred.
-            let text = NSMutableAttributedString()
-            var tallest: CGFloat = 0
-            for (index, piece) in pieces.enumerated() {
-                let s = slot(piece, piece.pixels!)
-                tallest = max(tallest, s.size.height)
-                if index > 0 { text.append(NSAttributedString(string: " ", attributes: [.font: body])) }
-                text.append(ReadStyle.standing(s, body, [.copied: index == 0 ? copy : "\u{200b}"]))
-            }
-            let node = TextNode(TextBlock(text, width: room, font: body, lineHeight: tallest + size * 0.3, color: style.ink, align: "center"), at: CGPoint(x: 0, y: 10))
+        // Wider than the page: the typesetter breaks it onto lines, as on every platform.
+        var broken: Formula?
+        if style.breakEquations, room > 40, pixels.width / style.display > room,
+           let marked = Core.json("wrappedTex", ["tex": tex, "width": Double(room * style.display / scale)]) as? String {
+            let made = made(marked)
+            Formulas.prepare([made])
+            if let size = made.pixels, size.width / style.display <= room + 2 { broken = made }
+        }
+        if let broken, let size = broken.pixels {
+            let s = slot(broken, size)
+            let text = ReadStyle.standing(s, Fonts.font(style.font, 1), [.copied: copy])
+            let node = TextNode(TextBlock(text, width: room, font: Fonts.font(style.font, 1), lineHeight: s.size.height, color: style.ink, align: "center"), at: CGPoint(x: 0, y: 10))
             height = node.frame.height + 20
-            nodes.append(node)
+            nodes.append(BoxNode(CGRect(x: 0, y: 0, width: room, height: height), [node], action: .formula(tex, style), label: tex))
         } else {
             let s = slot(whole, pixels)
             let text = ReadStyle.standing(s, Fonts.font(style.font, 1), [.copied: copy])

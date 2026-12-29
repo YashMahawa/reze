@@ -26,6 +26,7 @@ pub mod editing;
 pub mod html;
 pub mod links;
 pub use html::{Align, Details, ImageSize};
+pub mod math_break;
 pub mod table_layout;
 pub mod sidebar_icon;
 pub mod motion;

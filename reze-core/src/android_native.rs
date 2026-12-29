@@ -380,8 +380,24 @@ impl Raster {
 /// Typeset formulas in one engine run. `px_per_pt` is the device size of
 /// one typesetting point; `ink` is the `#rrggbb` text colour.
 pub fn formulas(snippets: &[MathSnippet], px_per_pt: f32, ink: &str) -> Vec<Option<Raster>> {
-    let Ok(images) = crate::reader_plan::formula_images_partial(snippets) else {
-        return snippets.iter().map(|_| None).collect();
+    use reze_document::math_break::wrap_of;
+    // Display formulas marked with a width are broken to it by the typesetter,
+    // as on the desktop; one that will not fit stays whole.
+    let wanted: Vec<(String, f64)> = snippets.iter().filter_map(|s| wrap_of(&s.tex).map(|(width, tex)| (tex.to_owned(), width))).collect();
+    let mut broken = wanted
+        .chunks(32)
+        .flat_map(|chunk| crate::reader_plan::wrapped_formula_images(chunk).unwrap_or_else(|_| chunk.iter().map(|_| None).collect()))
+        .zip(&wanted)
+        .map(|(image, (_, width))| image.filter(|image| image.width <= width + 2.0));
+    let ready: Vec<_> = snippets.iter().map(|s| wrap_of(&s.tex).and_then(|_| broken.next().flatten())).collect();
+    let plain: Vec<MathSnippet> = snippets.iter().map(|s| MathSnippet { tex: wrap_of(&s.tex).map_or(s.tex.as_str(), |(_, tex)| tex).to_owned(), display: s.display }).collect();
+    let images = if ready.iter().all(Option::is_some) {
+        ready
+    } else {
+        let Ok(whole) = crate::reader_plan::formula_images_partial(&plain) else {
+            return snippets.iter().map(|_| None).collect();
+        };
+        ready.into_iter().zip(whole).map(|(broken, whole)| broken.or(whole)).collect()
     };
     images
         .into_iter()

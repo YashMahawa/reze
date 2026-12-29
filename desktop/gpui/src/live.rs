@@ -526,12 +526,14 @@ pub(crate) fn build_part(text: &str, part: Range<usize>, flavor: Flavor, active:
                 continue;
             }
             if let Some(element) = inline.get(inline.partition_point(|e| e.range.start < from)).filter(|e| e.range.start == from) {
-                if let Some(mut piece) = inline_piece(&element.element, element.range.clone(), &base, cx) {
-                    // A picture or formula inside a link carries it too.
-                    if let Piece::Box { link, .. } = &mut piece {
-                        *link = link_for(&links, element.range.start, element.range.end);
+                if let Some(pieces) = inline_pieces(&element.element, element.range.clone(), text, &base, cx) {
+                    for mut piece in pieces {
+                        // A picture or formula inside a link carries it too.
+                        if let Piece::Box { link, .. } = &mut piece {
+                            *link = link_for(&links, element.range.start, element.range.end);
+                        }
+                        paragraph.pieces.push(piece);
                     }
-                    paragraph.pieces.push(piece);
                     while index < cuts.len() && cuts[index] < element.range.end {
                         index += 1;
                     }
@@ -1029,21 +1031,34 @@ fn source_color(hex: &str) -> Hsla {
     gpui::rgb(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)).into()
 }
 
-/// An inline widget (formula, small picture) as a box.
-fn inline_piece(element: &LiveElement, range: Range<usize>, base: &Look, cx: &mut Context) -> Option<Piece> {
+/// An inline widget (formula, small picture) as a box; a long formula as
+/// several, the line breaking between them as in Read.
+fn inline_pieces(element: &LiveElement, range: Range<usize>, text: &str, base: &Look, cx: &mut Context) -> Option<Vec<Piece>> {
     match element {
         LiveElement::Formula(formula) => {
+            // Where the TeX stands in its dollars.
+            let inside = text.get(range.clone()).and_then(|source| source.find(formula.tex.as_str()));
+            let parts = inside.map_or_else(Vec::new, |_| cx.formula_parts(&formula.tex));
+            if let (Some(inside), true) = (inside, parts.len() > 1) {
+                let (start, last) = (range.start + inside, parts.len() - 1);
+                return Some(parts.iter().enumerate().map(|(index, (tex, part))| {
+                    let (content, width, height, descent) = cx.formula(tex, false, base.color, base.size);
+                    let from = if index == 0 { range.start } else { start + part.start };
+                    let to = if index == last { range.end } else { start + part.end };
+                    Piece::Box { width, height, descent, source: from..to, content, link: None }
+                }).collect());
+            }
             let (content, w, h, d) = cx.formula(&formula.tex, false, base.color, base.size);
             if cx.formula_failed(&formula.tex, false) {
                 return None;
             }
-            Some(Piece::Box { width: w, height: h, descent: d, source: range, content, link: None })
+            Some(vec![Piece::Box { width: w, height: h, descent: d, source: range, content, link: None }])
         }
         LiveElement::Image { target, title, .. } => {
             let (content, natural) = cx.picture_titled(target, title)?;
             // GTK's inline cap, 260 by 150.
             let (w, h) = inline_picture_size(natural, cx.zoom);
-            Some(Piece::Box { width: w, height: h, descent: 0.0, source: range, content, link: None })
+            Some(vec![Piece::Box { width: w, height: h, descent: 0.0, source: range, content, link: None }])
         }
         _ => None,
     }

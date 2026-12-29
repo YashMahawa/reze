@@ -507,6 +507,16 @@ impl<'a> Context<'a> {
         self.formula(tex, true, ink, size)
     }
 
+    /// An inline formula's parts, a line may break between them; whole when
+    /// the engine cannot typeset one alone.
+    pub fn formula_parts(&self, tex: &str) -> Vec<(String, std::ops::Range<usize>)> {
+        let parts = reze_document::math_break::parts(tex);
+        if parts.len() > 1 && parts.iter().any(|(tex, _)| self.formula_failed(tex, false)) {
+            return vec![(tex.to_owned(), 0..tex.len())];
+        }
+        parts
+    }
+
     /// Whether the engine could not typeset `tex`.
     pub fn formula_failed(&self, tex: &str, display: bool) -> bool {
         matches!(render_cache::lookup_engine(tex, display), Got::Failed)
@@ -1528,9 +1538,21 @@ fn paragraph_runs(builder: &mut Builder, block: &Block, runs: &[reze_document::R
             }
             RunKind::Math => {
                 let (look, link) = run_look(builder.cx, &base, run);
-                let (content, w, h, d) = builder.cx.formula(&run.text, false, look.color, base.size);
+                // A long formula breaks after its relations and operators, by the
+                // rule every Reze app shares. A part the engine cannot typeset
+                // alone keeps it whole.
+                let parts = builder.cx.formula_parts(&run.text);
                 let source = builder.push_text(&run.text);
                 builder.cx.math.push((source.clone(), written_math(run)));
+                if parts.len() > 1 {
+                    for (tex, range) in &parts {
+                        let (content, width, height, descent) = builder.cx.formula(tex, false, look.color, base.size);
+                        let source = source.start + range.start..source.start + range.end;
+                        lines.last_mut().unwrap().pieces.push(Piece::Box { width, height, descent, source, content, link: link.clone() });
+                    }
+                    continue;
+                }
+                let (content, w, h, d) = builder.cx.formula(&run.text, false, look.color, base.size);
                 if builder.cx.formula_failed(&run.text, false) {
                     let mut code = builder.cx.mono(0.9);
                     code.size = base.size * 0.9;
@@ -2416,21 +2438,11 @@ fn table(builder: &mut Builder, rows: &[Block]) {
                 }
                 match run.kind {
                     RunKind::Math | RunKind::DisplayMath => {
-                        // Long formulas break after top-level relations and
-                        // operators, so a narrow cell wraps between the parts
-                        // (GTK's `table::populate_cell`).
-                        let mut parts = if run.text.len() <= 8192 { crate::math_break::pieces(&run.text) } else { vec![run.text.clone()] };
-                        // A part the engine cannot typeset alone: keep it whole.
-                        if parts.len() > 1 && parts.iter().any(|tex| builder.cx.formula_failed(tex, false)) {
-                            parts = vec![run.text.clone()];
-                        }
+                        // Whole, as in every Reze app: a formula in a cell never breaks.
                         let source = builder.push_text(&run.text);
                         builder.cx.math.push((source.clone(), written_math(run)));
-                        for (tex, range) in parts.iter().zip(piece_ranges(&run.text, &parts)) {
-                            let (content, w, h, d) = builder.cx.formula(tex, false, look.color, base.size);
-                            let source = source.start + range.start..source.start + range.end;
-                            pieces.push(Piece::Box { width: w, height: h, descent: d, source, content, link: link.clone() });
-                        }
+                        let (content, w, h, d) = builder.cx.formula(&run.text, false, look.color, base.size);
+                        pieces.push(Piece::Box { width: w, height: h, descent: d, source, content, link: link.clone() });
                     }
                     _ => {
                         let text = run.text.replace('\n', " ");
@@ -2499,38 +2511,6 @@ fn copying_from_read_keeps_formula_delimiters() {
     let mut cx = Context::new(&palette, 18.0, 1.0, None);
     let page = build("Let $y^2$ be.\n", &mut cx);
     assert_eq!(copied_text(&page.text, 0..page.text.len(), &cx.math).trim_end(), "Let $y^2$ be.");
-}
-
-/// The bytes of `tex` each of its `math_break` parts stands for, together
-/// covering it all, so a selection maps onto the right box.
-fn piece_ranges(tex: &str, parts: &[String]) -> Vec<std::ops::Range<usize>> {
-    let mut cursor = 0;
-    let starts: Vec<usize> = parts
-        .iter()
-        .map(|part| {
-            let body = ["\\displaystyle ", "\\textstyle "].iter().find_map(|style| part.strip_prefix(style)).unwrap_or(part);
-            let body = body.strip_suffix("{}").unwrap_or(body);
-            let at = tex[cursor..].find(body).map_or(cursor, |found| cursor + found);
-            cursor = (at + body.len()).min(tex.len());
-            at
-        })
-        .collect();
-    (0..parts.len())
-        .map(|index| {
-            let from = if index == 0 { 0 } else { starts[index] };
-            from..starts.get(index + 1).copied().unwrap_or(tex.len())
-        })
-        .collect()
-}
-
-#[test]
-fn a_broken_table_formula_covers_its_source() {
-    let tex = r"\displaystyle I_D = k_n'\dfrac{W}{L} V_{OV} V_{DS} + \lambda V_{DS}";
-    let parts = crate::math_break::pieces(tex);
-    assert!(parts.len() > 1);
-    let ranges = piece_ranges(tex, &parts);
-    assert_eq!(ranges.iter().map(|range| &tex[range.clone()]).collect::<String>(), tex);
-    assert_eq!(piece_ranges("x", &["x".to_owned()]), [0..1]);
 }
 
 /// A table as Markdown, as GTK copies it: a header row, its rule, then the

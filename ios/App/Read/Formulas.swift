@@ -104,42 +104,31 @@ enum Formulas {
         return pictures.object(forKey: formula.key as NSString)?.drawn
     }
 
-    private static let relations = ["\\Longleftrightarrow", "\\Longrightarrow", "\\Leftrightarrow", "\\Rightarrow", "\\implies", "\\iff",
-                                    "\\approx", "\\equiv", "\\simeq", "\\cong", "\\propto", "\\neq", "\\leq", "\\geq", "\\le", "\\ge", "\\ne", "=", "<", ">"]
-        .map { Array($0.utf16) }
-
-    /// A formula cut at its top-level relations. `after`: inline pieces end with
-    /// theirs; display lines start with it, as equations are set. Braces,
-    /// `\left…\right` and environments keep their insides whole.
-    static func parts(_ tex: String, after: Bool) -> [String] {
-        if tex.contains("\\begin") || tex.contains("&") { return [tex] }
-        let units = Array(tex.utf16), slash = UInt16(92), open = UInt16(123), close = UInt16(125)
-        func has(_ word: [UInt16], _ at: Int) -> Bool { at + word.count <= units.count && Array(units[at..<at + word.count]) == word }
-        func letter(_ at: Int) -> Bool { at < units.count && (65...90 ~= units[at] || 97...122 ~= units[at]) }
-        let left = Array("\\left".utf16), right = Array("\\right".utf16), arrow = Array("arrow".utf16)
-        var cuts: [Int] = [], depth = 0, seen = 0, i = 0
-        while i < units.count {
-            let c = units[i]
-            if c == slash {
-                if has(left, i), !has(arrow, i + 5) { depth += 1; i += 5; continue }
-                if has(right, i), !has(arrow, i + 6) { depth -= 1; i += 6; continue }
-                if i + 1 < units.count, units[i + 1] == open || units[i + 1] == close { i += 2; continue }
-            }
-            if c == open { depth += 1 } else if c == close { depth -= 1 } else if depth == 0,
-                let relation = relations.first(where: { has($0, i) && ($0.count == 1 || !letter(i + $0.count)) }) {
-                if after { if i + relation.count < units.count { cuts.append(i + relation.count) } } else if seen > 0 { cuts.append(i) }
-                seen += 1
-                i += relation.count
-                continue
-            }
-            i += 1
+    /// A part of a formula and where it ends in the source.
+    typealias Part = (tex: String, end: Int)
+    private static var cut: [String: [Part]] = [:]
+    /// Where a long formula in running text may break: the rule every Reze app shares.
+    /// Whole when a piece cannot be typeset alone.
+    static func pieces(_ tex: String, scale: CGFloat, ink: String) -> [Part] {
+        let whole: [Part] = [(tex, tex.utf16.count)]
+        guard whole[0].end >= 24 else { return whole }
+        lock.lock()
+        let known = cut[tex]
+        lock.unlock()
+        if let known { return known }
+        var parts = (Core.json("mathPieces", ["tex": tex]) as? [[Any]] ?? []).compactMap { part in
+            (part.first as? String).flatMap { tex in (part.last as? Int).map { Part(tex, $0) } }
         }
-        var out: [String] = [], from = 0
-        for cut in cuts + [units.count] {
-            let part = String(decoding: units[from..<cut], as: UTF16.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !part.isEmpty { out.append(part) }
-            from = cut
+        if parts.isEmpty { parts = whole }
+        if parts.count > 1 {
+            let made = parts.map { formula($0.tex, display: false, scale: scale, ink: ink) }
+            prepare(made)
+            if made.contains(where: { $0.pixels == nil }) { parts = whole }
         }
-        return out
+        lock.lock()
+        if cut.count > 5000 { cut.removeAll() }
+        cut[tex] = parts
+        lock.unlock()
+        return parts
     }
 }

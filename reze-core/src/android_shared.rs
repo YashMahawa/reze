@@ -68,6 +68,25 @@ pub extern "system" fn Java_dev_agichaos_reze_SharedCore_headingNamed(env: JNIEn
     })
 }
 
+/// Where a long formula in running text may break: `[[piece, end in the source], …]`.
+#[no_mangle]
+pub extern "system" fn Java_dev_agichaos_reze_SharedCore_mathPieces(env: JNIEnv, _class: JClass, tex: JString) -> jstring {
+    let pieces = jni_guard("[]".into(), || {
+        let tex = text(&env, &tex)?;
+        let mut units = Units::new(&tex);
+        let parts: Vec<_> = reze_document::math_break::parts(&tex).into_iter().map(|(piece, range)| (piece, units.at(range.end))).collect();
+        Ok(serde_json::to_string(&parts)?)
+    });
+    jni_string(env, &pieces)
+}
+
+/// A display formula marked to be broken to `width` typesetting points.
+#[no_mangle]
+pub extern "system" fn Java_dev_agichaos_reze_SharedCore_wrappedTex(env: JNIEnv, _class: JClass, tex: JString, width: jni::sys::jdouble) -> jstring {
+    let marked = jni_guard(String::new(), || Ok(reze_document::math_break::wrapped_tex(&text(&env, &tex)?, width)));
+    jni_string(env, &marked)
+}
+
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_SharedCore_pastedPattern(env: JNIEnv, _class: JClass, term: JString) -> jstring {
     match jni_guard(None, || Ok(find::pasted(&text(&env, &term)?))) {

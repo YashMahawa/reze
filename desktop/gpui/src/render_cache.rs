@@ -577,20 +577,7 @@ fn work() {
     }
 }
 
-/// Marks a display formula to be broken onto lines `wrap` engine points
-/// wide (GTK's "Break long equations onto lines"); kept in its TeX so the
-/// caches key it apart from the unbroken one.
-const WRAP_MARK: char = '\u{1}';
-
-pub fn wrapped_tex(tex: &str, wrap: f64) -> String {
-    format!("{WRAP_MARK}{}{WRAP_MARK}{tex}", wrap.round() as i64)
-}
-
-fn wrap_of(tex: &str) -> Option<(f64, &str)> {
-    let rest = tex.strip_prefix(WRAP_MARK)?;
-    let (width, tex) = rest.split_once(WRAP_MARK)?;
-    Some((width.parse().ok()?, tex))
-}
+pub use reze_document::math_break::{wrap_of, wrapped_tex};
 
 /// Break the marked formulas; one that will not fit stays whole.
 fn draw_wrapped(wanted: &[(String, f64, String)]) {

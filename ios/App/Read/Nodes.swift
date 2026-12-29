@@ -367,6 +367,7 @@ final class TextView: UIView, Magnified {
         isOpaque = false
         contentMode = .redraw
         (layer as? TileLayer)?.tile = { [unowned self] in tile }
+        (layer as? TileLayer)?.later = { [unowned self] in later() }
         magnify(page)
         isAccessibilityElement = true
         accessibilityLabel = node.block.text.string
@@ -379,8 +380,29 @@ final class TextView: UIView, Magnified {
     /// The words as they stand, when nothing is marked in them.
     private var tile: Tiles.Tile? {
         guard marks.isEmpty else { return nil }
-        let ready = large ?? Tiles.ready(node)
+        let ready = large ?? Tiles.ready(node) ?? own
         return ready?.scale == contentScaleFactor ? ready : nil
+    }
+    private var own: Tiles.Tile?, drawing = false, plain = false
+    /// Out of sight, the words can wait for a tile rather than hold up the scroll.
+    private func later() -> Bool {
+        guard marks.isEmpty, made == 1, !plain, let window, !convert(bounds, to: nil).insetBy(dx: 0, dy: -40).intersects(window.bounds) else { return false }
+        guard !drawing else { return true }
+        drawing = true
+        let node = node, scale = contentScaleFactor
+        ReadPage.drawing.async { [weak self] in
+            var tile = Tiles.ready(node)
+            if tile?.scale != scale { tile = Tiles.draw(node.block, scale, sharp: [:]) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.drawing = false
+                self.own = tile
+                // Without a tile it draws itself the usual way.
+                self.plain = tile == nil
+                self.setNeedsDisplay()
+            }
+        }
+        return true
     }
     func magnify(_ page: ReadPage) {
         guard let display = page.style?.display else { return }

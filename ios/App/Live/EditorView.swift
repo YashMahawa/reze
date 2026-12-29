@@ -398,7 +398,8 @@ final class LiveKeeper: NSObject, UITextViewDelegate, UITextDropDelegate, UIEdit
 
     func placeCards() {
         guard let last, !last.blocks.isEmpty, view.textStorage.length == last.text.length else { if last?.blocks.isEmpty ?? true { for (_, old) in views { old.removeFromSuperview() }; views = [:] }; return }
-        let spare = view.bounds.height * 0.6
+        let spare = view.bounds.height * 0.9, sight = view.bounds
+        var ahead = 0
         let visible = view.bounds.insetBy(dx: 0, dy: -spare).offsetBy(dx: 0, dy: -view.textContainerInset.top)
         guard let container = view.manager.textContainers.first else { return }
         let glyphs = view.manager.glyphRange(forBoundingRect: visible, in: container), near = view.manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
@@ -409,6 +410,8 @@ final class LiveKeeper: NSObject, UITextViewDelegate, UITextDropDelegate, UIEdit
             let line = view.manager.lineFragmentRect(forGlyphAt: view.manager.glyphIndexForCharacter(at: block.range.location), effectiveRange: nil)
             let frame = CGRect(x: view.textContainerInset.left + block.x, y: line.minY + view.textContainerInset.top + block.top, width: block.width, height: block.height)
             if let known = views[block.key] { if known.frame != frame { UIView.performWithoutAnimation { known.frame = frame } }; continue }
+            // Those still out of sight are made one to a frame, so none is late for several at once.
+            if !frame.intersects(sight) { ahead += 1; if ahead > 1 { continue } }
             UIView.performWithoutAnimation {
                 let holder = UIView(frame: frame)
                 for node in block.nodes { holder.addSubview(node.makeView(page)) }
@@ -417,7 +420,10 @@ final class LiveKeeper: NSObject, UITextViewDelegate, UITextDropDelegate, UIEdit
             }
         }
         for (key, old) in views where !wanted.contains(key) { old.removeFromSuperview(); views[key] = nil }
+        if ahead > 1, !more { more = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.009) { [weak self] in self?.more = false; self?.placeCards() } }
     }
+    /// Cards out of sight are still to be made.
+    private var more = false
     private let tiles = Tiles()
     private var warmed = NSRange(location: 0, length: 0)
     /// The formulas of the next few screens are drawn before a scroll brings them.

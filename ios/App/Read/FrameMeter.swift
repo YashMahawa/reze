@@ -61,6 +61,8 @@ final class FrameMeter: NSObject {
         let line = String(format: "FRAMES %@ %@: %d frames, mean %.2f ms, p95 %.2f, p99 %.2f, max %.2f, over 8.3: %d, over 16.7: %d", name, part, n, busy.reduce(0, +) / Double(n),
                           sorted[n * 95 / 100], sorted[n * 99 / 100], sorted[n - 1], sorted.filter { $0 > 8.3 }.count, sorted.filter { $0 > 16.7 }.count)
         NSLog("%@ | worst %@", line, worst.sorted { $0.0 > $1.0 }.prefix(6).map { String(format: "%.0fms@%d", $0.0, $0.1) }.joined(separator: " "))
+        NSLog("FRAMES %@ %@ tiles: %d ready, %d put off, %d drawn at once", name, part, TileLayer.counts[0], TileLayer.counts[1], TileLayer.counts[2])
+        TileLayer.counts = [0, 0, 0]
         busy = []; worst = []
     }
     private func zoom() {

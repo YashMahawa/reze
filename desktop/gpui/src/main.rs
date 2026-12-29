@@ -139,7 +139,6 @@ mod properties;
 #[allow(dead_code)]
 mod closed_tabs;
 // Wide-equation breaking, SVG theming and the folder walker.
-mod math_break;
 use reze_document::svg_theme;
 #[allow(dead_code)]
 mod workspace_tree;

@@ -57,11 +57,26 @@ final class Tiles {
 /// Shows a ready tile, or draws as any layer does.
 final class TileLayer: CALayer {
     var tile: () -> Tiles.Tile? = { nil }
+    /// Takes the drawing on for later, off the main thread, when nobody can see it yet.
+    var later: () -> Bool = { false }
+    #if DEBUG
+    static var counts = [0, 0, 0]
+    #endif
     override func display() {
         if let ready = tile() {
             contentsRect = ready.part
             contents = ready.image
+            #if DEBUG
+            Self.counts[0] += 1
+            #endif
+        } else if later() {
+            #if DEBUG
+            Self.counts[1] += 1
+            #endif
         } else {
+            #if DEBUG
+            Self.counts[2] += 1
+            #endif
             contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)
             super.display()
         }

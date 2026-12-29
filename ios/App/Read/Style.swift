@@ -51,8 +51,8 @@ extension ReadStyle {
     /// A table's cell keeps formulas whole and its code unpainted.
     func text(_ source: [ReadRun], size: CGFloat, weight: Int = 400, inCell: Bool = false, room: CGFloat = .infinity) -> (NSAttributedString, slot: CGFloat) {
         let out = NSMutableAttributedString()
-        let runs = inCell ? source : Self.breakable(source)
         let scale = Formulas.scale(size, display), inkHex = ink.hex
+        let runs = inCell ? source : Self.breakable(source, scale, inkHex)
         let base = Fonts.font(font, size, weight: weight)
         var tallest: CGFloat = 0
         for (index, run) in runs.enumerated() {
@@ -124,16 +124,17 @@ extension ReadStyle {
 
     /// Long inline formulas become pieces the line may break between; the first
     /// piece copies as the whole formula's source.
-    private static func breakable(_ runs: [ReadRun]) -> [ReadRun] {
-        guard runs.contains(where: { $0.kind == "math" && $0.text.utf16.count > 24 }) else { return runs }
+    private static func breakable(_ runs: [ReadRun], _ scale: CGFloat, _ ink: String) -> [ReadRun] {
+        guard runs.contains(where: { $0.kind == "math" && $0.text.utf16.count >= 24 }) else { return runs }
         return runs.flatMap { run -> [ReadRun] in
-            let parts = run.kind == "math" && run.text.utf16.count > 24 ? Formulas.parts(run.text, after: true) : []
+            let parts = run.kind == "math" ? Formulas.pieces(run.text, scale: scale, ink: ink).map(\.tex) : []
             guard parts.count > 1 else { return [run] }
             return parts.enumerated().flatMap { index, part -> [ReadRun] in
                 var piece = run
                 piece.text = part
                 piece.link = index == 0 ? "$\(run.text)$" : "\u{200b}"
-                return index == 0 ? [piece] : [ReadRun(text: " ", kind: "text", marks: run.marks), piece]
+                // Only a chance to break: the operator carries its own space.
+                return index == 0 ? [piece] : [ReadRun(text: "\u{200b}", kind: "text", marks: run.marks), piece]
             }
         }
     }
@@ -148,7 +149,7 @@ extension ReadStyle {
             for block in item.blocks {
                 let own = block.kind == "heading" ? Spacing.headingSize(block.level, size) : inTable ? size * 0.94 : size
                 let ink = block.kind == "heading" ? (palette.heading ?? self.ink).hex : hex
-                for run in inTable ? block.runs : Self.breakable(block.runs) {
+                for run in inTable ? block.runs : Self.breakable(block.runs, Formulas.scale(own, display), ink) {
                     if run.kind == "math" { out.append(Formulas.formula(run.text, display: false, scale: Formulas.scale(own, display), ink: ink)) }
                     if run.kind == "displayMath" { out.append(Formulas.formula(run.text, display: true, scale: Formulas.scale(size, display), ink: hex)) }
                 }

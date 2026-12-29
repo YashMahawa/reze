@@ -117,7 +117,8 @@ enum ReadItem: Equatable {
             let block = blocks[index]
             var end = index + 1
             if block.kind == "tableRow" {
-                while end < blocks.count, blocks[end].kind == "tableRow" { end += 1 }
+                // A heading row starts the next table, straight after this one or not.
+                while end < blocks.count, blocks[end].kind == "tableRow", !blocks[end].tableHeader { end += 1 }
                 items.append(.table(Array(blocks[index..<end])))
             } else if block.quoteDepth > 0 {
                 // One box per callout: it ends at its last block, and a new

@@ -136,6 +136,12 @@ fn run(request: &[u8], blob: Option<&[u8]>) -> Result<Vec<u8>> {
                 .map(|note| relinker.relink(note[1].as_str().unwrap_or_default(), note[0].as_str().unwrap_or_default()))
                 .collect::<Vec<_>>())
         }
+        // `[[piece, its end in the source], …]`.
+        "mathPieces" => {
+            let tex = r.text("tex")?;
+            json!(reze_document::math_break::parts(tex).into_iter().map(|(piece, range)| json!([piece, tex[..range.end].encode_utf16().count()])).collect::<Vec<_>>())
+        }
+        "wrappedTex" => json!(reze_document::math_break::wrapped_tex(r.text("tex")?, r.number("width") as f64)),
         // `columns` are `[longest word, widest formula, whole line]`.
         "tableWidths" => {
             let part = |column: &Value, at: usize| column[at].as_f64().unwrap_or(0.0) as f32;

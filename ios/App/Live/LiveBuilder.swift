@@ -615,7 +615,22 @@ final class LiveBuilder {
             if element[2] as? String == "formula", let tex = element[3] as? String {
                 let own = headings[at] ?? size
                 let ink = (headings[at] != nil ? palette.heading : inks[at]) ?? palette.text
-                let formula = Formulas.formula(tex, display: element[4] as? Bool ?? false, scale: Formulas.scale(own, style.display), ink: ink.hex)
+                let display = element[4] as? Bool ?? false, scale = Formulas.scale(own, style.display)
+                // A long one breaks onto lines where Read's does: each part stands over its own source.
+                let inside = display ? NSRange(location: NSNotFound, length: 0) : (s.substring(with: range) as NSString).range(of: tex)
+                let parts = inside.location == NSNotFound ? [] : Formulas.pieces(tex, scale: scale, ink: ink.hex)
+                if parts.count > 1 {
+                    var from = range.location
+                    for (index, part) in parts.enumerated() {
+                        let to = index == parts.count - 1 ? NSMaxRange(range) : range.location + inside.location + part.end
+                        let formula = Formulas.formula(part.tex, display: false, scale: scale, ink: ink.hex)
+                        formulas.append(formula)
+                        waiting.append((NSRange(location: from, length: to - from), formula, own, at))
+                        from = to
+                    }
+                    continue
+                }
+                let formula = Formulas.formula(tex, display: display, scale: scale, ink: ink.hex)
                 formulas.append(formula)
                 waiting.append((range, formula, own, at))
             } else if let target = element[3] as? String {
@@ -639,7 +654,11 @@ final class LiveBuilder {
             let above = up - 0.34 * own, below = box.height - up + 0.34 * own
             rooms[at].line = max(rooms[at].line, 2 * (max(above, below) + 0.08 * own) + 0.12 * own)
             slot(LiveSlot("math|\(formula.tex)|\(own)|\(formula.ink)|\(style.display)", width: box.width, ascent: up, descent: box.height - up, formula: formula) { _, place in
-                if let picture = formula.drawn { UIImage(cgImage: picture.image).draw(in: CGRect(x: place.x, y: place.y - up, width: box.width, height: box.height)) }
+                if let picture = formula.drawn {
+                    // On whole pixels: sharp, and copied rather than resampled.
+                    let snap = { (at: CGFloat) in (at * style.display).rounded() / style.display }
+                    UIImage(cgImage: picture.image).draw(in: CGRect(x: snap(place.x), y: snap(place.y - up), width: box.width, height: box.height))
+                }
             }, range)
         }
 

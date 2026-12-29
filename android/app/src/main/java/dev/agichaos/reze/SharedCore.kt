@@ -15,6 +15,10 @@ internal object SharedCore {
     @JvmStatic external fun headings(markdown: String, limit: Int): String
     /** Where a link's `#fragment` points, or -1. */
     @JvmStatic external fun anchorOffset(markdown: String, fragment: String): Int
+    /** Where a long formula in running text may break: `[[piece, end in tex], …]`. */
+    @JvmStatic external fun mathPieces(tex: String): String
+    /** A display formula to be broken onto lines [width] typesetting points wide. */
+    @JvmStatic external fun wrappedTex(tex: String, width: Double): String
     /** The title a `#fragment` names, or -1. */
     @JvmStatic external fun headingNamed(titles: String, fragment: String): Int
     /** The regular expression that finds [term] as copied text pasted back. */

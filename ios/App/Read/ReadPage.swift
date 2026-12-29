@@ -289,10 +289,13 @@ class ReadPage: UIView, UIScrollViewDelegate {
             views[index] = nil
         }
         warm(from: low)
+        var ahead = 0
         for index in wanted {
             let nodes = index < 0 ? card : placed[index].row.nodes
             let frame = CGRect(x: side, y: 18 + (index < 0 ? 0 : placed[index].top), width: bounds.width - side * 2, height: index < 0 ? cardHeight : placed[index].row.height)
             if let known = views[index]?.view { if known.frame != frame { known.frame = frame }; continue }
+            // Rows still out of sight are made two to a frame, so none is late for several at once.
+            if frame.minY > bottom + 18 || frame.maxY < top { ahead += 1; if ahead > 2 { continue } }
             UIView.performWithoutAnimation {
                 let view = UIView(frame: frame)
                 for node in nodes { view.addSubview(node.makeView(self)) }
@@ -301,7 +304,10 @@ class ReadPage: UIView, UIScrollViewDelegate {
                 views[index] = (view, identity(index))
             }
         }
+        if ahead > 2, !more { more = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.009) { [weak self] in self?.more = false; self?.showRows() } }
     }
+    /// Rows out of sight are still to be made.
+    private var more = false
     private let tiles = Tiles()
     /// Where `warm` last looked from, and at which rows.
     private var warmed = (at: CGFloat.infinity, turn: -1)

@@ -263,7 +263,8 @@ internal fun readItems(blocks: List<NativeReadBlock>): List<ReadItem> {
         var end = index + 1
         items += when {
             block.kind == "tableRow" -> {
-                while (end < blocks.size && blocks[end].kind == "tableRow") end++
+                // A heading row starts the next table, straight after this one or not.
+                while (end < blocks.size && blocks[end].kind == "tableRow" && !blocks[end].tableHeader) end++
                 ReadItem.Table(blocks.subList(index, end))
             }
             block.quoteDepth > 0 -> {
@@ -1030,30 +1031,12 @@ private fun DisplayMath(tex: String, context: ReadContext, tag: String? = null) 
     val marks = rememberFindUnit(if (matched) 1 else 0, tex) { _, size -> wholeArea(size) }
     val formulas = remember(tex) { listOf(tex to true) }
     val result = readFormulas(formulas, pxPerPt, context.ink.toArgb())
-    // Wider than the page: break it after its relations, each piece on as
-    // few lines as fit, centred (scrolling sideways stays for the rare
-    // formula with nothing to break at).
-    val parts = remember(tex) { relationParts(tex) }
+    // Wider than the page: the typesetter breaks it onto lines, as on every
+    // platform; one that will not fit stays whole and scrolls sideways.
     val columnPx = with(density) { (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 56.dp).toPx() }
-    val wide = (result?.firstOrNull()?.width ?: 0f) > columnPx
-    if (context.breakEquations && wide && parts.size > 1) {
-        val pieces = readFormulas(remember(parts) { parts.map { it to true } }, pxPerPt, context.ink.toArgb())
-        if (pieces != null && pieces.none { it == null }) {
-            val emPx = with(density) { context.size.sp.toPx() }
-            val inline = HashMap<String, InlineTextContent>()
-            val text = buildAnnotatedString {
-                pieces.forEachIndexed { index, piece ->
-                    inline["p$index"] = mathContent(piece!!, density, emPx, columnPx)
-                    if (index > 0) append(" ")
-                    appendInlineContent("p$index", if (index == 0) "$$" + tex.trim().replace('\n', ' ') + "$$" else "\u200B")
-                }
-                if (tag != null) append("\u2003$tag")
-            }
-            Text(text, Modifier.fillMaxWidth().padding(vertical = 10.dp).findMarks(marks, context), inlineContent = inline, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                lineHeight = (context.size * 1.2f).sp, style = LocalTextStyle.current.copy(lineHeightStyle = GROWING_LINES))
-            return
-        }
-    }
+    val broken = if (context.breakEquations && columnPx > 40f && (result?.firstOrNull()?.width ?: 0f) > columnPx)
+        readFormulas(remember(tex, columnPx, pxPerPt) { listOf(SharedCore.wrappedTex(tex, (columnPx / pxPerPt).toDouble()) to true) }, pxPerPt, context.ink.toArgb())
+            ?.firstOrNull()?.takeIf { it.width <= columnPx + 2 * pxPerPt } else null
     val sideways = rememberScrollState()
     val title = stringResource(R.string.formula)
     val ink = context.ink.toArgb(); val paper = context.paper.toArgb()
@@ -1067,7 +1050,7 @@ private fun DisplayMath(tex: String, context: ReadContext, tag: String? = null) 
     // `\tag{…}`: the number at the right margin, as MathJax sets it.
     if (tag != null) Text(tag, Modifier.align(Alignment.CenterEnd), color = context.ink)
     Box(Modifier.fillMaxWidth().padding(end = if (tag != null) (context.size * 2.5f).dp else 0.dp).sidewaysFade(sideways).horizontalScroll(sideways).padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-        val picture = result?.firstOrNull()
+        val picture = broken ?: result?.firstOrNull()
         when {
             picture != null -> with(density) {
                 // A text holding the picture, so a selection takes the whole
@@ -2316,65 +2299,31 @@ internal fun adaptPicture(source: android.graphics.Bitmap, mode: String, dark: B
     return android.graphics.Bitmap.createBitmap(pixels, w, h, android.graphics.Bitmap.Config.ARGB_8888)
 }
 
-private val RELATIONS = listOf("\\Longleftrightarrow", "\\Longrightarrow", "\\Leftrightarrow", "\\Rightarrow", "\\implies", "\\iff",
-    "\\approx", "\\equiv", "\\simeq", "\\cong", "\\propto", "\\neq", "\\leq", "\\geq", "\\le", "\\ge", "\\ne", "=", "<", ">")
+private val mathPieces = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, Int>>>()
 
-/**
- * A formula cut before each top-level relation after the first, as a
- * multi-line equation breaks: `a = b = c` gives `a = b` and `= c`. Braces,
- * \left…\right and environments keep their insides whole.
- */
-internal fun relationParts(tex: String, after: Boolean = false): List<String> {
-    if (tex.contains("\\begin") || tex.contains("&")) return listOf(tex)
-    val cuts = ArrayList<Int>()
-    var depth = 0
-    var relations = 0
-    var i = 0
-    while (i < tex.length) {
-        val c = tex[i]
-        when {
-            c == '\\' && tex.startsWith("\\left", i) && !tex.startsWith("\\leftarrow", i) -> { depth++; i += 5; continue }
-            c == '\\' && tex.startsWith("\\right", i) && !tex.startsWith("\\rightarrow", i) -> { depth--; i += 6; continue }
-            c == '\\' && i + 1 < tex.length && tex[i + 1] in "{}" -> { i += 2; continue }
-            c == '{' -> depth++
-            c == '}' -> depth--
-            depth == 0 -> {
-                val relation = RELATIONS.firstOrNull { name ->
-                    tex.startsWith(name, i) && (name.length == 1 || i + name.length >= tex.length || !tex[i + name.length].isLetter())
-                }
-                if (relation != null) {
-                    // Inline breaks after each relation, as KaTeX and GTK do;
-                    // display lines start with the relation, as equations are set.
-                    if (after) { if (i + relation.length < tex.length) cuts += i + relation.length }
-                    else if (relations > 0) cuts += i
-                    relations++
-                    i += relation.length
-                    continue
-                }
-            }
-        }
-        i++
+/** Where a long formula in running text may break, by the rule every Reze app shares: each piece and its end in [tex]. */
+internal fun formulaPieces(tex: String): List<Pair<String, Int>> {
+    if (tex.length < 24) return listOf(tex to tex.length)
+    if (mathPieces.size > 5000) mathPieces.clear()
+    return mathPieces.getOrPut(tex) {
+        val parts = org.json.JSONArray(SharedCore.mathPieces(tex))
+        List(parts.length()) { parts.getJSONArray(it).run { getString(0) to getInt(1) } }.ifEmpty { listOf(tex to tex.length) }
     }
-    if (cuts.isEmpty()) return listOf(tex)
-    val parts = ArrayList<String>()
-    var from = 0
-    cuts.forEach { parts += tex.substring(from, it).trim(); from = it }
-    parts += tex.substring(from).trim()
-    return parts.filter { it.isNotEmpty() }
 }
 
 /**
- * Inline formulas with several relations become pieces the line may wrap
+ * Long inline formulas become pieces the line may wrap
  * between; the first piece copies as the whole formula's source.
  */
 private fun breakableFormulas(runs: List<NativeReadRun>): List<NativeReadRun> {
-    if (runs.none { it.kind == "math" && it.text.length > 24 }) return runs
+    if (runs.none { it.kind == "math" && it.text.length >= 24 }) return runs
     val out = ArrayList<NativeReadRun>()
     runs.forEach { run ->
-        val parts = if (run.kind == "math" && run.text.length > 24) relationParts(run.text, after = true) else listOf(run.text)
+        val parts = if (run.kind == "math") formulaPieces(run.text).map { it.first } else listOf(run.text)
         if (parts.size < 2) out += run
         else parts.forEachIndexed { index, part ->
-            if (index > 0) out += NativeReadRun(" ", "text", run.marks, null)
+            // Only a chance to break: the operator carries its own space.
+            if (index > 0) out += NativeReadRun("\u200B", "text", run.marks, null)
             out += run.copy(text = part, link = if (index == 0) "$" + run.text + "$" else "\u200B")
         }
     }
