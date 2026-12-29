@@ -58,7 +58,8 @@
       });
     });
     const ua = navigator.userAgent, system = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
-    const mine = /Android/i.test(ua) ? 'android' : /Mac|iPhone|iPad/i.test(system) ? 'macos' : /Win/i.test(system) ? 'windows' : 'linux';
+    const apple = /iPhone|iPad/i.test(system) || (/Mac/i.test(system) && navigator.maxTouchPoints > 1);
+    const mine = /Android/i.test(ua) ? 'android' : apple && known('ios') ? 'ios' : /Mac|iPhone|iPad/i.test(system) ? 'macos' : /Win/i.test(system) ? 'windows' : 'linux';
     const pending = known(mine) && 'pending' in document.getElementById(mine).dataset;
     const asked = location.hash.slice(1);
     select(known(asked) ? asked : pending ? 'linux' : mine);

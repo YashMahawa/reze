@@ -27,7 +27,7 @@
 <meta name="twitter:image" content="https://reze.vexlor.dev/assets/og.png?v=16b9844a">
 <link rel="preload" href="/assets/fonts/manrope.woff2?v=bb530151" as="font" type="font/woff2" crossorigin>
 <link rel="preload" as="image" href="/assets/media/read-light-1440.webp?v=a5db1adb" imagesrcset="/assets/media/read-light-960.webp?v=40c07a9e 960w, /assets/media/read-light-1440.webp?v=a5db1adb 1440w, /assets/media/read-light-2160.webp?v=e21c92f4 2160w, /assets/media/read-light-2880.webp?v=731eb87e 2880w" imagesizes="(min-width: 1460px) 1400px, (max-width: 700px) 175vw, 96vw" fetchpriority="high">
-<link rel="stylesheet" href="/styles.css?v=3d032e8a">
+<link rel="stylesheet" href="/styles.css?v=33817d23">
 <script>
   (function () {
     document.documentElement.classList.add('js');
@@ -464,6 +464,7 @@ $$x_1(t) = \frac{4}{\pi}\sin t$$
       <button role="tab" type="button" id="tab-android" aria-controls="panel-android" aria-selected="false" tabindex="-1">Android<small>Compose</small></button>
       <button role="tab" type="button" id="tab-mac" aria-controls="panel-mac" aria-selected="false" tabindex="-1">macOS<small>GPUI</small></button>
       <button role="tab" type="button" id="tab-win" aria-controls="panel-win" aria-selected="false" tabindex="-1">Windows<small>GPUI</small></button>
+      <button role="tab" type="button" id="tab-ios" aria-controls="panel-ios" aria-selected="false" tabindex="-1">iOS &amp; iPadOS<small>Soon</small></button>
     </div>
     <div class="tab-panel" role="tabpanel" id="panel-linux" aria-labelledby="tab-linux">
       <div class="row"><b>Interface</b><span>One desktop app in Rust, drawn on the GPU with GPUI. Material 3 Expressive, no web engine.</span></div>
@@ -486,6 +487,17 @@ $$x_1(t) = \frac{4}{\pi}\sin t$$
     <div class="tab-panel" role="tabpanel" id="panel-win" aria-labelledby="tab-win" hidden>
       <div class="row"><b>Interface</b><span>The same Rust and GPUI app as Linux and macOS, in the same Material 3 Expressive design.</span></div>
       <div class="row"><b>Version</b><span>1.0.2, 64-bit Windows 10 and 11. Installer or portable ZIP.</span></div>
+    </div>
+    <div class="tab-panel" role="tabpanel" id="panel-ios" aria-labelledby="tab-ios" hidden>
+      <div class="row"><b>Interface</b><span>SwiftUI and UIKit on the same Rust core, for iPhone and iPad.</span></div>
+      <div class="row"><b>Version</b><span>Coming soon. iOS and iPadOS 26 or newer.</span></div>
+      <div class="android-shots">
+        <img class="t-light" src="/assets/media/ios-reading-540.webp?v=9ca15ed3" srcset="/assets/media/ios-reading-360.webp?v=073db747 360w, /assets/media/ios-reading-540.webp?v=9ca15ed3 540w" sizes="(min-width: 800px) 180px, 44vw" width="540" height="1174" loading="lazy" decoding="async" alt="Reze on iPhone in Read mode, Reze red: a callout, a display equation and a chart"><img class="t-dark" src="/assets/media/ios-reading-dark-540.webp?v=0b692ac1" srcset="/assets/media/ios-reading-dark-360.webp?v=03845753 360w, /assets/media/ios-reading-dark-540.webp?v=0b692ac1 540w" sizes="(min-width: 800px) 180px, 44vw" width="540" height="1174" loading="lazy" decoding="async" alt="Reze on iPhone in Read mode, Reze red: a callout, a display equation and a chart">
+        <img src="/assets/media/ios-live-540.webp?v=07c841a6" srcset="/assets/media/ios-live-360.webp?v=fd3672bb 360w, /assets/media/ios-live-540.webp?v=07c841a6 540w" sizes="(min-width: 800px) 180px, 44vw" width="540" height="1174" loading="lazy" decoding="async" alt="Live mode on iPhone with the formatting bar above the keyboard">
+        <img src="/assets/media/ios-steps-540.webp?v=31b6c535" srcset="/assets/media/ios-steps-360.webp?v=07ebd0dd 360w, /assets/media/ios-steps-540.webp?v=31b6c535 540w" sizes="(min-width: 800px) 180px, 44vw" width="540" height="1174" loading="lazy" decoding="async" alt="A step card and a diagram in a note on iPhone">
+        <img src="/assets/media/ios-settings-540.webp?v=580857b6" srcset="/assets/media/ios-settings-360.webp?v=8f3abbf7 360w, /assets/media/ios-settings-540.webp?v=580857b6 540w" sizes="(min-width: 800px) 180px, 44vw" width="540" height="1174" loading="lazy" decoding="async" alt="Settings on iPhone, shown as a grid of tiles">
+      </div>
+      <img class="ipad-shot" src="/assets/media/ipad-split.webp?v=37ee11bb" width="1600" height="1112" loading="lazy" decoding="async" alt="Reze on iPad in Split view: Markdown source on the left, the typeset note on the right">
     </div>
   </div>
 </section>
@@ -557,6 +569,6 @@ $$x_1(t) = \frac{4}{\pi}\sin t$$
   <a class="tile t-cta" href="/download"><span>Install it</span><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><path d="M12 44 44 12M20 12h24v24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
 </footer>
 
-<script src="/app.js?v=a4a449b7" defer></script>
+<script src="/app.js?v=aaca6c7b" defer></script>
 </body>
 </html>
