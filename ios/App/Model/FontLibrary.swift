@@ -86,6 +86,8 @@ enum FontLibrary {
         write()
         if AppSettings.shared.font == family { AppSettings.shared.font = "Manrope" }
     }
+    /// The name in the font's own file, by which the PDF engine finds it.
+    static func pdfName(_ family: String) -> String { kept.first { $0.holds(family) && $0.italic != true }?.families.first ?? family }
     /// Gives an export the files of `family`, under the names the PDF engine looks for.
     static func stage(_ family: String, in assets: URL) {
         for font in kept where font.holds(family) { try? FileManager.default.copyItem(at: folder.appending(path: font.file), to: assets.appending(path: "__font_\(font.file)")) }

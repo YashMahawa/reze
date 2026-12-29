@@ -34,7 +34,7 @@ struct Welcome: View {
                 }
                 content()
             }.padding(.horizontal, 28).padding(.top, 48).padding(.bottom, 20)
-        }.scrollBounceBehavior(.basedOnSize)
+        }.scrollBounceBehavior(.basedOnSize).stretchy()
     }
     private var hello: some View {
         page("Welcome to Reze", "A calm place for notes, equations and ideas.") {

@@ -51,7 +51,7 @@ struct CommandPalette: View {
                     }
                     .listRowBackground(RoundedRectangle(cornerRadius: 14).fill(.tint.opacity(index == picked ? 0.14 : 0)).padding(.horizontal, 10)).listRowSeparator(.hidden)
                 }
-                .listStyle(.plain).scrollContentBackground(.hidden)
+                .listStyle(.plain).stretchy().scrollContentBackground(.hidden)
                 .onChange(of: picked) { if found.indices.contains(picked) { reader.scrollTo(found[picked].id) } }
             }
             .overlay { if found.isEmpty { ContentUnavailableView.search(text: query) } }

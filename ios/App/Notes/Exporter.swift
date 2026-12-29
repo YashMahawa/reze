@@ -11,6 +11,7 @@ enum Exporter {
             let settings = AppSettings.shared
             (self.note, self.markdown, self.format, self.allowed, name) = (note, markdown, format, allowed, note.name)
             options = settings.pdf
+            if let family = options["fontFamily"] as? String { options["fontFamily"] = FontLibrary.pdfName(family) }
             options["themeAccent"] = settings.palette(.light).primary.hex
             web = settings.webImages ? WebPictures.folder : ""
         }

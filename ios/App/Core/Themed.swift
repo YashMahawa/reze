@@ -31,7 +31,7 @@ struct ThemedForm<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         Form { Group(content: content).listRowBackground(AppSettings.shared.card) }
-            .scrollContentBackground(.hidden).background(AppSettings.shared.ground.ignoresSafeArea())
+            .stretchy().scrollContentBackground(.hidden).background(AppSettings.shared.ground.ignoresSafeArea())
     }
 }
 
@@ -40,7 +40,7 @@ struct ThemedList<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         List { Group(content: content).listRowBackground(AppSettings.shared.card) }
-            .scrollContentBackground(.hidden).background(AppSettings.shared.ground.ignoresSafeArea())
+            .stretchy().scrollContentBackground(.hidden).background(AppSettings.shared.ground.ignoresSafeArea())
     }
 }
 
@@ -48,6 +48,6 @@ extension View {
     /// A plain list on the note's own page colour. The iPad's sidebar keeps its glass.
     /// A sidebar takes the shade behind cards, so it parts from the page beside it.
     func themedList(sidebar: Bool = false) -> some View {
-        scrollContentBackground(.hidden).background((sidebar ? AppSettings.shared.side : AppSettings.shared.surface).ignoresSafeArea())
+        stretchy().scrollContentBackground(.hidden).background((sidebar ? AppSettings.shared.side : AppSettings.shared.surface).ignoresSafeArea())
     }
 }

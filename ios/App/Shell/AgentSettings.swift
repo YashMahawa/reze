@@ -81,7 +81,7 @@ struct AgentSettings: View {
             }
             if pairing.owner { Button { add(pairing) } label: { Glyph("Add device…", "plus") } }
             Button { run { try await load(pairing) } } label: { Glyph("Refresh devices", "arrow.clockwise") }
-        } header: { Text("Devices") }
+        } header: { Text("Devices") } footer: { if !pairing.owner { Text("Only the device that set up sharing can add another. Choose Add device on that one.") } }
         .confirmationDialog("Remove this device?", isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } }, titleVisibility: .visible, presenting: removing) { device in
             Button("Remove", role: .destructive) { run { _ = try await agent.relay.post(pairing.origin, "\(pairing.group)/remove", ["deviceId": device.id], bearer: pairing.key); try await load(pairing) } }
         }

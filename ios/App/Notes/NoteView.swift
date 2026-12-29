@@ -376,7 +376,7 @@ struct ContentsSheet: View {
                             .padding(.leading, CGFloat(heading.1 - least) * 20).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                     }.listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
-                .listStyle(.plain).scrollContentBackground(.hidden)
+                .listStyle(.plain).stretchy().scrollContentBackground(.hidden)
                 .onAppear { reader.scrollTo(now, anchor: .center) }
             }
             .overlay { if headings.isEmpty { ContentUnavailableView("No headings", systemImage: "list.bullet.indent") } }

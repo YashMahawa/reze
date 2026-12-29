@@ -83,15 +83,38 @@ final class SidewaysNode: Node {
             plain.addSubview(content.makeView(page))
             return plain
         }
-        return SidewaysView(frame: frame, content: content.makeView(page), size: CGSize(width: content.frame.maxX, height: frame.height))
+        return SidewaysView(frame: frame, content: content.makeView(page), size: CGSize(width: content.frame.maxX, height: frame.height), ground: page.content)
     }
     override func texts(_ origin: CGPoint) -> [(TextNode, CGPoint)] { content.texts(CGPoint(x: origin.x + frame.minX, y: origin.y + frame.minY)) }
 }
 
-final class SidewaysView: UIScrollView, UIScrollViewDelegate {
+/// A scroller inside the page that keeps its sideways swipes: over words, where the
+/// selection would take the touch, and from the gestures that go back or open the sidebar.
+class HeldScroll: UIScrollView, UIGestureRecognizerDelegate {
+    weak var ground: UIView?
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        // In Read the whole page listens for it, as the selection lies over the words; only touches
+        // in its own box count. Live has no such cover, and its cards stand in the text itself.
+        let holder = window != nil ? ground.flatMap { isDescendant(of: $0) ? $0 : nil } ?? self : self
+        if panGestureRecognizer.view !== holder { holder.addGestureRecognizer(panGestureRecognizer) }
+    }
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        gesture !== panGestureRecognizer || window != nil && bounds.contains(touch.location(in: self))
+    }
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        gesture === panGestureRecognizer && contentSize.width > bounds.width + 1 && other is UIPanGestureRecognizer && !(other.view is UIScrollView)
+            && !(other is UIScreenEdgePanGestureRecognizer) && !(ground.map { other.view?.isDescendant(of: $0) ?? false } ?? false)
+    }
+}
+
+final class SidewaysView: HeldScroll, UIScrollViewDelegate {
     private let shade = CAGradientLayer()
-    init(frame: CGRect, content: UIView, size: CGSize) {
+    private var stretch: Stretch?
+    init(frame: CGRect, content: UIView, size: CGSize, ground: UIView) {
         super.init(frame: frame)
+        self.ground = ground
+        stretch = Stretch(self, sideways: true)
         addSubview(content)
         contentSize = size
         showsHorizontalScrollIndicator = false
@@ -110,7 +133,9 @@ final class SidewaysView: UIScrollView, UIScrollViewDelegate {
         let back = contentOffset.x > 1, forward = contentOffset.x < contentSize.width - bounds.width - 1
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        shade.frame = bounds
+        // Not `frame`: the stretch may have it transformed.
+        shade.bounds.size = bounds.size
+        shade.position = CGPoint(x: bounds.midX, y: bounds.midY)
         shade.colors = [UIColor.black.withAlphaComponent(back ? 0 : 1), .black, .black, UIColor.black.withAlphaComponent(forward ? 0 : 1)].map(\.cgColor)
         shade.locations = [0, NSNumber(value: edge), NSNumber(value: 1 - edge), 1]
         CATransaction.commit()

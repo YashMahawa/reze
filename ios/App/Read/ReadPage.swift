@@ -63,6 +63,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
     lazy var selection = ReadSelection(self)
     private(set) var sharpness: CGFloat = 3
     private var lastOffset: CGFloat = 0
+    private var stretch: Stretch?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -75,6 +76,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
         scroll.topEdgeEffect.style = .soft
         scroll.bottomEdgeEffect.style = .soft
         addSubview(scroll)
+        stretch = Stretch(scroll)
         scroll.addSubview(content)
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         tap.delegate = self

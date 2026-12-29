@@ -107,10 +107,11 @@ final class StepsNode: Node {
 final class StepsView: UIView, UIScrollViewDelegate {
     let node: StepsNode
     private weak var page: ReadPage?
-    private let pager = UIScrollView()
+    private let pager = HeldScroll()
     private let count = UILabel(), dots = UIPageControl()
     private let back = UIButton(type: .system), forward = UIButton(type: .system)
     private var made: [Int: UIView] = [:]
+    private lazy var stretches = [Stretch(pager, sideways: true)]
     private(set) var current = 0
 
     init(_ node: StepsNode, _ page: ReadPage) {
@@ -145,7 +146,9 @@ final class StepsView: UIView, UIScrollViewDelegate {
 
         pager.frame = CGRect(x: 0, y: node.headHeight, width: bounds.width, height: node.pageHeight)
         pager.contentSize = CGSize(width: bounds.width * CGFloat(node.pages.count), height: node.pageHeight)
+        pager.ground = page.content
         pager.isPagingEnabled = true
+        _ = stretches
         pager.showsHorizontalScrollIndicator = false
         pager.contentInsetAdjustmentBehavior = .never
         pager.delegate = self
@@ -198,6 +201,7 @@ final class StepsView: UIView, UIScrollViewDelegate {
             sheet.contentSize = CGSize(width: bounds.width, height: content.height)
             sheet.alwaysBounceVertical = false
             sheet.isScrollEnabled = content.height > node.pageHeight + 1
+            stretches.append(Stretch(sheet))
             let holder = UIView(frame: CGRect(x: StepsNode.edge, y: 0, width: bounds.width - StepsNode.edge * 2, height: content.height))
             for part in content.nodes { holder.addSubview(part.makeView(page)) }
             sheet.addSubview(holder)

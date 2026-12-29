@@ -32,7 +32,7 @@ struct SettingsView: View {
                 }.padding(.horizontal, 18).padding(.vertical, 16).background(settings.card, in: .rect(cornerRadius: 28)).contentShape(.rect(cornerRadius: 28)).accessibilityElement(children: .combine)
             }.buttonStyle(TileStyle()).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 24)
         }
-        .background(settings.ground.ignoresSafeArea())
+        .stretchy().background(settings.ground.ignoresSafeArea())
         .navigationTitle("Settings")
         #if DEBUG
         .navigationDestination(isPresented: .constant(UserDefaults.standard.string(forKey: "page") != nil)) {

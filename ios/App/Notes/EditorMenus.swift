@@ -138,7 +138,7 @@ struct SuggestionList: View {
             }
             .padding(.vertical, 6).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high = $0 }
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .scrollBounceBehavior(.basedOnSize).stretchy()
         .frame(maxWidth: 520).frame(height: min(high, writer.listRoom))
         .glassEffect(.regular.tint(AppSettings.shared.surface.opacity(0.72)), in: .rect(cornerRadius: 24)).clipShape(.rect(cornerRadius: 24))
         .accessibilityLabel("Suggestions")

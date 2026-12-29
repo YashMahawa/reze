@@ -44,6 +44,7 @@ final class LiveTextView: UITextView {
     /// Where Read's cards stand, over the text.
     let cards = UIView()
     private var laid = CGSize.zero
+    private var stretch: Stretch?
 
     init() {
         let storage = NSTextStorage(), container = NSTextContainer(size: CGSize(width: 300, height: CGFloat.greatestFiniteMagnitude))
@@ -54,6 +55,7 @@ final class LiveTextView: UITextView {
         super.init(frame: .zero, textContainer: container)
         contentInsetAdjustmentBehavior = .never
         alwaysBounceVertical = true
+        stretch = Stretch(self)
         topEdgeEffect.style = .soft
         bottomEdgeEffect.style = .soft
         keyboardDismissMode = .interactive

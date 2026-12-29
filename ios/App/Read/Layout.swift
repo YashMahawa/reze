@@ -296,8 +296,11 @@ struct Layout {
             return ([box], height + 8)
         }
         let words = alt.isEmpty ? (target.hasPrefix("data:") ? "" : target) : alt
-        let text = with(width) { $0.ink = style.ink.mixed(style.paper, 0.4) }.paragraph([ReadRun(text: words, kind: "text", marks: 0)], size: size * 0.9)
-        return ([text.moved(0, 4)], text.frame.height + 8)
+        // Its description on the card the picture would have had, as on Android.
+        let boxed = link == nil && style.sizeByLabels, edge: CGFloat = boxed ? 16 : 0
+        let text = with(width - edge * 2) { $0.ink = style.ink.mixed(style.paper, 0.4) }.paragraph([ReadRun(text: words, kind: "text", marks: 0)], size: size * 0.9)
+        guard boxed else { return ([text.moved(0, 4)], text.frame.height + 8) }
+        return ([BoxNode(CGRect(x: 0, y: 4, width: width, height: text.frame.height + 32), fill: style.onCard ? palette.surface : palette.low, stroke: palette.outlineVariant, radius: 16, [text.moved(16, 16)])], text.frame.height + 40)
     }
 
     /// A YouTube link as a thumbnail card with a play badge.

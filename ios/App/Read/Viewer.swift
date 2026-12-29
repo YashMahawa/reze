@@ -200,6 +200,7 @@ extension Viewer {
 /// when the screen is wide, above it when tall.
 final class Presenter: UIViewController, UIScrollViewDelegate {
     private let deck: StepDeck, style: ReadStyle, page: ReadPage
+    private var stretches: [Stretch] = []
     private let pager = UIScrollView(), count = UILabel(), dots = UIPageControl()
     private var step: Int, pages: [Int: StepPage] = [:], shown: [Int: UIView] = [:], room = CGSize.zero
     private lazy var back = glassButton("chevron.left", String(localized: "Previous step")) { [weak self] _ in self?.turn(-1) }
@@ -230,6 +231,7 @@ final class Presenter: UIViewController, UIScrollViewDelegate {
         view.backgroundColor = palette.surface.ui
         overrideUserInterfaceStyle = palette.dark ? .dark : .light
         pager.isPagingEnabled = true
+        stretches.append(Stretch(pager, sideways: true))
         pager.showsHorizontalScrollIndicator = false
         pager.contentInsetAdjustmentBehavior = .never
         pager.delegate = self
@@ -274,6 +276,7 @@ final class Presenter: UIViewController, UIScrollViewDelegate {
         for index in max(step - 1, 0)...min(step + 1, deck.steps.count - 1) where shown[index] == nil {
             let holder = UIScrollView(frame: CGRect(x: room.width * CGFloat(index), y: 0, width: room.width, height: room.height))
             pager.addSubview(holder)
+            stretches.append(Stretch(holder))
             shown[index] = holder
             let deck = deck, inner = CGSize(width: min(room.width - 48, 980), height: room.height - 16), room = room
             var style = style
