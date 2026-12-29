@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="code_copied">تم النسخ</string>
-    <string name="table_copied">تم نسخ الجدول بصيغة Markdown</string>
+    <string name="image_copy_failed">تعذّر نسخ الصورة</string>
     <string name="expand_code">توسيع الكود</string>
     <string name="collapse_code">طي الكود</string>
     <plurals name="code_lines">

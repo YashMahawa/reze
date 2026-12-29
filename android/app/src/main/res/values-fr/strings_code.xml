@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="code_copied">Copié</string>
-    <string name="table_copied">Tableau copié en Markdown</string>
+    <string name="image_copy_failed">Impossible de copier l\'image</string>
     <string name="expand_code">Déplier le code</string>
     <string name="collapse_code">Replier le code</string>
     <plurals name="code_lines">

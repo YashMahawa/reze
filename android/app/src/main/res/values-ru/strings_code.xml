@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="code_copied">Скопировано</string>
-    <string name="table_copied">Таблица скопирована как Markdown</string>
+    <string name="image_copy_failed">Не удалось скопировать изображение</string>
     <string name="expand_code">Развернуть код</string>
     <string name="collapse_code">Свернуть код</string>
     <plurals name="code_lines">

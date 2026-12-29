@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="code_copied">Gekopieerd</string>
-    <string name="table_copied">Tabel gekopieerd als Markdown</string>
+    <string name="image_copy_failed">Kan afbeelding niet kopiëren</string>
     <string name="expand_code">Code uitklappen</string>
     <string name="collapse_code">Code inklappen</string>
     <plurals name="code_lines">

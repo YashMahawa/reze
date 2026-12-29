@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="code_copied">已複製</string>
-    <string name="table_copied">已將表格複製為 Markdown</string>
+    <string name="image_copy_failed">無法複製圖片</string>
     <string name="expand_code">展開程式碼</string>
     <string name="collapse_code">收合程式碼</string>
     <plurals name="code_lines">

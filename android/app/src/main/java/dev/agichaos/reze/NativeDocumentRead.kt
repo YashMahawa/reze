@@ -157,17 +157,6 @@ internal data class NativeReadRun(val text: String, val kind: String, val marks:
     /** A display equation's `\\tag` number, "(1)", and its `\\label`s as `eq-` anchors. */
     val tag: String? = null, val anchors: List<String> = emptyList())
 
-/** A run as Markdown again, so copying a table gives its source: $maths$, `code`, emphasis and links. */
-internal fun runMarkdown(run: NativeReadRun): String {
-    if (run.kind == "math") return run.link ?: "$" + run.text + "$"
-    var out = if (run.kind == "code") "`" + run.text + "`" else run.text
-    if (run.marks and 4 != 0) out = "~~$out~~"
-    if (run.marks and 64 != 0) out = "==$out=="
-    if (run.marks and 2 != 0) out = "*$out*"
-    if (run.marks and 1 != 0) out = "**$out**"
-    if (run.target != null) out = "[$out](${run.target})"
-    return out
-}
 internal data class NativeReadBlock(
     val kind: String,
     val level: Int,
@@ -1890,23 +1879,21 @@ private fun ReadTable(rows: List<NativeReadBlock>, context: ReadContext) {
     val edges = remember(rows) { mutableListOf<Int>() }
     val finds = LocalFindPlace.current?.page
     val table = remember(rows) { Any() }
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val toast = androidx.compose.ui.platform.LocalContext.current
-    // Double-tap copies the table as Markdown (long-press stays text selection).
-    val markdown = remember(cells) {
-        cells.mapIndexed { index, line ->
-            val row = "| " + List(columns) { c -> line.getOrElse(c) { emptyList() }.joinToString("") { runMarkdown(it) }.replace("|", "\\|").trim() }.joinToString(" | ") + " |"
-            if (index == 0 && rows[0].tableHeader) row + "\n|" + " --- |".repeat(columns) else row
-        }.joinToString("\n")
-    }
+    // Double-tap copies the table as a picture, the desktop's "Copy as image"
+    // (long-press still selects text).
+    val app = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picture = remember(rows) { TablePicture() }
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.surfaceContainer)
         .then(if (palette.surface == Color.Black) Modifier.border(1.dp, palette.outlineVariant, RoundedCornerShape(16.dp)) else Modifier)
-        .pointerInput(markdown) { detectTapGestures(onDoubleTap = {
-            clipboard.setText(androidx.compose.ui.text.AnnotatedString(markdown))
-            android.widget.Toast.makeText(toast, R.string.table_copied, android.widget.Toast.LENGTH_SHORT).show()
-        }) }
+        .onDoubleTapFirst(picture) {
+            if (picture.wanted == null) scope.launch {
+                val copied = picture.take()?.let { copyPicture(app, it, "table") } == true
+                android.widget.Toast.makeText(app, if (copied) R.string.image_copied else R.string.image_copy_failed, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
         .let { box -> val sideways = rememberScrollState(); box.sidewaysFade(sideways).horizontalScroll(sideways) }) {
-        Layout(modifier = Modifier.drawBehind {
+        Layout(modifier = Modifier.tablePicture(picture, palette.surface, palette.surfaceContainer, palette.outlineVariant).drawBehind {
             if (headerRows > 0 && bands.size >= headerRows) drawRect(band, size = androidx.compose.ui.geometry.Size(size.width, bands[headerRows - 1].toFloat()))
             val stroke = 1.dp.toPx()
             for (index in 0 until bands.size - 1) {
@@ -1914,7 +1901,7 @@ private fun ReadTable(rows: List<NativeReadBlock>, context: ReadContext) {
                 drawLine(rule, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), stroke)
             }
             // The cell of the match stood on, ringed as on the desktop.
-            finds?.current?.first?.cell?.takeIf { it.table === table }?.let { cell ->
+            if (!picture.drawing) finds?.current?.first?.cell?.takeIf { it.table === table }?.let { cell ->
                 val row = cell.index / columns; val column = cell.index % columns
                 if (row >= bands.size || column >= edges.size) return@let
                 val top = if (row == 0) 0f else bands[row - 1].toFloat()

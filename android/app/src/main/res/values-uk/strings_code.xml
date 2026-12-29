@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="code_copied">Скопійовано</string>
-    <string name="table_copied">Таблицю скопійовано як Markdown</string>
+    <string name="image_copy_failed">Не вдалося скопіювати зображення</string>
     <string name="expand_code">Розгорнути код</string>
     <string name="collapse_code">Згорнути код</string>
     <plurals name="code_lines">

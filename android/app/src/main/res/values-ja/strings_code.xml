@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="code_copied">コピーしました</string>
-    <string name="table_copied">表を Markdown としてコピーしました</string>
+    <string name="image_copy_failed">画像をコピーできませんでした</string>
     <string name="expand_code">コードを展開</string>
     <string name="collapse_code">コードを折りたたむ</string>
     <plurals name="code_lines">

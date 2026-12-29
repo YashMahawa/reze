@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="code_copied">Disalin</string>
-    <string name="table_copied">Tabel disalin sebagai Markdown</string>
+    <string name="image_copy_failed">Tidak dapat menyalin gambar</string>
     <string name="expand_code">Bentangkan kode</string>
     <string name="collapse_code">Ciutkan kode</string>
     <plurals name="code_lines">

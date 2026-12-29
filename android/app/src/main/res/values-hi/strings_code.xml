@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="code_copied">कॉपी हो गया</string>
-    <string name="table_copied">टेबल Markdown के रूप में कॉपी हुई</string>
+    <string name="image_copy_failed">इमेज कॉपी नहीं हो सकी</string>
     <string name="expand_code">कोड खोलें</string>
     <string name="collapse_code">कोड समेटें</string>
     <plurals name="code_lines">

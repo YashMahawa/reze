@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="code_copied">Đã sao chép</string>
-    <string name="table_copied">Đã sao chép bảng dưới dạng Markdown</string>
+    <string name="image_copy_failed">Không thể sao chép hình ảnh</string>
     <string name="expand_code">Mở rộng mã</string>
     <string name="collapse_code">Thu gọn mã</string>
     <plurals name="code_lines">

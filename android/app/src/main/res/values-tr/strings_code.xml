@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="code_copied">Kopyalandı</string>
-    <string name="table_copied">Tablo Markdown olarak kopyalandı</string>
+    <string name="image_copy_failed">Görsel kopyalanamadı</string>
     <string name="expand_code">Kodu genişlet</string>
     <string name="collapse_code">Kodu daralt</string>
     <plurals name="code_lines">

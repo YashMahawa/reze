@@ -404,9 +404,7 @@ internal fun ImmersiveViewer(request: ViewerRequest, motion: Boolean, onDismiss:
                         val scope = androidx.compose.runtime.rememberCoroutineScope()
                         val copied = stringResource(R.string.image_copied)
                         IconButton(onClick = { scope.launch {
-                            val uri = viewerPng(context, shown.frame() ?: return@launch, request.title) ?: return@launch
-                            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-                            clipboard.setPrimaryClip(android.content.ClipData.newUri(context.contentResolver, request.title.ifBlank { "image" }, uri))
+                            if (!copyPicture(context, shown.frame() ?: return@launch, request.title)) return@launch
                             android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_SHORT).show()
                         } }, Modifier.size(48.dp)) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.copy_image)) }
                         IconButton(onClick = { scope.launch {
@@ -583,6 +581,15 @@ internal fun incomingPictureOf(intent: android.content.Intent?, resolver: androi
         }
         else -> null
     }
+}
+
+/** Puts [bitmap] on the clipboard as a PNG; false when it could not. */
+internal suspend fun copyPicture(context: android.content.Context, bitmap: Bitmap, title: String): Boolean {
+    val uri = viewerPng(context, bitmap, title) ?: return false
+    return runCatching {
+        context.getSystemService(android.content.ClipboardManager::class.java)
+            .setPrimaryClip(android.content.ClipData.newUri(context.contentResolver, title.ifBlank { "image" }, uri))
+    }.isSuccess
 }
 
 /** Writes the viewed picture as a PNG the clipboard and share sheet can read. */
