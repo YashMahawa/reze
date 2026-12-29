@@ -152,12 +152,14 @@ struct NoteView: View {
     @ToolbarContentBuilder private var bar: some ToolbarContent {
         if barOnTop {
             ToolbarItem(placement: .topBarLeading) { title }.sharedBackgroundVisibility(.hidden)
-            ToolbarItem(placement: .principal) { switcher.frame(width: 300).glassEffect(.regular.interactive(), in: .capsule) }.sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .principal) { switcher.frame(width: 300).glassEffect(.regular, in: .capsule) }.sharedBackgroundVisibility(.hidden)
         } else { ToolbarItem(placement: .principal) { title } }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if writer.writing {
                 Button("Undo", systemImage: "arrow.uturn.backward") { writer.run("undo") }.disabled(!writer.canUndo).tint(.primary)
                 Button("Done", systemImage: "keyboard.chevron.compact.down") { writer.view?.resignFirstResponder() }.tint(.primary)
+            } else if finder.shown, finder.replacing, mode != "reader" {
+                Button("Undo", systemImage: "arrow.uturn.backward") { writer.run("undo"); finder.look() }.disabled(!writer.canUndo).tint(.primary)
             } else {
                 Button("Find in note", systemImage: "magnifyingglass") { finder.open() }.tint(.primary)
             }
@@ -214,16 +216,8 @@ struct NoteView: View {
         .buttonStyle(.plain).tint(.primary).glassEffect(.regular.interactive(), in: .capsule)
     }
     private var switcher: some View {
-        HStack(spacing: 0) {
-            ForEach(modes, id: \.self) { each in
-                Button { note.mode = each } label: {
-                    Text(modeName(each)).font(.subheadline.weight(mode == each ? .semibold : .medium)).foregroundStyle(mode == each ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                        .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity).frame(height: barOnTop ? 36 : 40)
-                        .background { if mode == each { Capsule().fill(settings.palette(settings.mode(dark: scheme == .dark, fullscreen: false)).high.swiftUI.opacity(0.85)) } }.contentShape(.capsule)
-                }.buttonStyle(.plain).accessibilityAddTraits(mode == each ? .isSelected : [])
-            }
-        }
-        .padding(4)
+        let palette = settings.palette(settings.mode(dark: scheme == .dark, fullscreen: false))
+        return GlassPicker(names: modes.map(modeName), chosen: modes.firstIndex(of: mode) ?? 0, ink: UIColor(settings.tint), fill: palette.dark ? UIColor(settings.tint).withAlphaComponent(0.2) : palette.high.ui.withAlphaComponent(0.85), height: barOnTop ? 44 : 48) { note.mode = modes[$0] }
     }
 
     @ViewBuilder private var bottomBar: some View {
@@ -239,10 +233,10 @@ struct NoteView: View {
         if bare || barOnTop {
             EmptyView()
         } else {
-            GlassEffectContainer(spacing: 10) {
+            GlassEffectContainer(spacing: 4) {
                 HStack(spacing: 10) {
                     round("Contents", "list.bullet") { contents = true }
-                    switcher.frame(maxWidth: splitRoom ? 340 : 260).glassEffect(.regular.interactive(), in: .capsule)
+                    switcher.frame(maxWidth: splitRoom ? 340 : 260).glassEffect(.regular, in: .capsule)
                     round(fullscreen ? "Exit full screen" : "Full screen", fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { fullscreen.toggle() }
                 }
             }.padding(.horizontal, 20).transition(.move(edge: .bottom).combined(with: .opacity))
@@ -252,7 +246,7 @@ struct NoteView: View {
         Button(action: act) { Image(systemName: icon).font(.system(size: 18, weight: .medium)).frame(width: 48, height: 48).contentShape(.circle) }
             .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(name)
     }
-    private func modeName(_ mode: String) -> LocalizedStringKey { mode == "editor" ? "Source" : mode == "live" ? "Live" : mode == "split" ? "Split" : "Read" }
+    private func modeName(_ mode: String) -> String { mode == "editor" ? String(localized: "Source") : mode == "live" ? String(localized: "Live") : mode == "split" ? String(localized: "Split") : String(localized: "Read") }
 
     // MARK: The page
 
