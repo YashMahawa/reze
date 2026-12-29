@@ -1,0 +1,282 @@
+import UIKit
+
+/// What a row does when it is touched.
+enum ReadAction {
+    case link(String)
+    case fold(String, open: Bool)
+    case details(Int)
+    case tick(Int)
+    case copy(String)
+    case picture(Pictures.Source, ReadStyle, title: String, copied: String?)
+    case formula(String, ReadStyle)
+    case present(StepDeck, Int, ReadStyle)
+    case table(TableNode)
+}
+
+/// A laid-out part of a row: made off the main thread, shown by `makeView`.
+class Node {
+    var frame: CGRect
+    init(_ frame: CGRect) { self.frame = frame }
+    func makeView(_ page: ReadPage) -> UIView { UIView(frame: frame) }
+    func moved(_ x: CGFloat, _ y: CGFloat) -> Self { frame = frame.offsetBy(dx: x, dy: y); return self }
+    /// Texts in reading order with their place in the row, for selection and find.
+    func texts(_ origin: CGPoint) -> [(TextNode, CGPoint)] { [] }
+}
+
+final class TextNode: Node {
+    let block: TextBlock
+    init(_ block: TextBlock, at origin: CGPoint = .zero) { self.block = block; super.init(CGRect(origin: origin, size: block.size)) }
+    override func makeView(_ page: ReadPage) -> UIView { TextView(self, page) }
+    override func texts(_ origin: CGPoint) -> [(TextNode, CGPoint)] { [(self, CGPoint(x: origin.x + frame.minX, y: origin.y + frame.minY))] }
+}
+
+/// A panel with a fill, hairline and corners, holding other nodes.
+final class BoxNode: Node {
+    var fill: Colour?, stroke: Colour?
+    var radius: CGFloat = 0
+    var corners: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+    var children: [Node]
+    var action: ReadAction?
+    var label: String?
+    init(_ frame: CGRect, fill: Colour? = nil, stroke: Colour? = nil, radius: CGFloat = 0, _ children: [Node] = [], action: ReadAction? = nil, label: String? = nil) {
+        (self.fill, self.stroke, self.radius, self.children, self.action, self.label) = (fill, stroke, radius, children, action, label)
+        super.init(frame)
+    }
+    override func makeView(_ page: ReadPage) -> UIView {
+        let view = BoxView(frame: frame)
+        view.backgroundColor = fill?.ui
+        view.layer.cornerRadius = radius
+        view.layer.cornerCurve = .continuous
+        view.layer.maskedCorners = corners
+        if radius > 0 { view.clipsToBounds = true }
+        if let stroke { view.layer.borderColor = stroke.cg; view.layer.borderWidth = 1 }
+        for child in children { view.addSubview(child.makeView(page)) }
+        if let action {
+            view.tap = { [weak page] in page?.act(action) }
+            view.isAccessibilityElement = true
+            view.accessibilityTraits = .button
+            view.accessibilityLabel = label
+        }
+        return view
+    }
+    override func texts(_ origin: CGPoint) -> [(TextNode, CGPoint)] {
+        children.flatMap { $0.texts(CGPoint(x: origin.x + frame.minX, y: origin.y + frame.minY)) }
+    }
+}
+
+final class BoxView: UIView {
+    var tap: (() -> Void)? { didSet { if tap != nil, gestureRecognizers?.isEmpty ?? true { addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped))) } } }
+    @objc private func tapped() { tap?() }
+    override func accessibilityActivate() -> Bool { tap?(); return tap != nil }
+}
+
+/// Wide content that scrolls sideways, fading where there is more.
+final class SidewaysNode: Node {
+    let content: Node
+    init(_ frame: CGRect, _ content: Node) { self.content = content; super.init(frame) }
+    override func makeView(_ page: ReadPage) -> UIView {
+        guard content.frame.maxX > frame.width + 2 else {
+            let plain = UIView(frame: frame)
+            plain.addSubview(content.makeView(page))
+            return plain
+        }
+        return SidewaysView(frame: frame, content: content.makeView(page), size: CGSize(width: content.frame.maxX, height: frame.height))
+    }
+    override func texts(_ origin: CGPoint) -> [(TextNode, CGPoint)] { content.texts(CGPoint(x: origin.x + frame.minX, y: origin.y + frame.minY)) }
+}
+
+final class SidewaysView: UIScrollView, UIScrollViewDelegate {
+    private let shade = CAGradientLayer()
+    init(frame: CGRect, content: UIView, size: CGSize) {
+        super.init(frame: frame)
+        addSubview(content)
+        contentSize = size
+        showsHorizontalScrollIndicator = false
+        alwaysBounceVertical = false
+        contentInsetAdjustmentBehavior = .never
+        delegate = self
+        shade.startPoint = CGPoint(x: 0, y: 0.5)
+        shade.endPoint = CGPoint(x: 1, y: 0.5)
+        layer.mask = shade
+        fade()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { fade() }
+    private func fade() {
+        let edge = Double(min(28, bounds.width / 4) / max(bounds.width, 1))
+        let back = contentOffset.x > 1, forward = contentOffset.x < contentSize.width - bounds.width - 1
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shade.frame = bounds
+        shade.colors = [UIColor.black.withAlphaComponent(back ? 0 : 1), .black, .black, UIColor.black.withAlphaComponent(forward ? 0 : 1)].map(\.cgColor)
+        shade.locations = [0, NSNumber(value: edge), NSNumber(value: 1 - edge), 1]
+        CATransaction.commit()
+    }
+}
+
+/// A picture, diagram or drawing, drawn when its row comes near.
+final class PictureNode: Node {
+    let source: Pictures.Source, style: ReadStyle
+    let width: CGFloat, body: CGFloat, radius: CGFloat
+    let action: ReadAction?
+    let label: String
+    init(_ frame: CGRect, _ source: Pictures.Source, _ style: ReadStyle, width: CGFloat, body: CGFloat, radius: CGFloat, action: ReadAction?, label: String) {
+        (self.source, self.style, self.width, self.body, self.radius, self.action, self.label) = (source, style, width, body, radius, action, label)
+        super.init(frame)
+    }
+    override func makeView(_ page: ReadPage) -> UIView { PictureView(self, page) }
+}
+
+final class PictureView: UIImageView {
+    private weak var page: ReadPage?
+    private let node: PictureNode
+    init(_ node: PictureNode, _ page: ReadPage) {
+        self.node = node
+        self.page = page
+        super.init(frame: node.frame)
+        contentMode = .scaleToFill
+        clipsToBounds = true
+        layer.cornerRadius = node.radius
+        layer.cornerCurve = .continuous
+        layer.minificationFilter = .trilinear
+        isAccessibilityElement = true
+        accessibilityLabel = node.label
+        accessibilityTraits = .image
+        if node.action != nil {
+            isUserInteractionEnabled = true
+            addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        }
+        let key = Pictures.key(node.source, node.style, width: node.width, body: node.body)
+        if let ready = Pictures.cached(key) { image = UIImage(cgImage: ready.image); return }
+        ReadPage.drawing.async { [weak self] in
+            let made = Pictures.load(node.source, node.style, width: node.width, body: node.body)
+            DispatchQueue.main.async { if let made { self?.image = UIImage(cgImage: made.image) } }
+        }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func tapped() { if let action = node.action { page?.act(action) } }
+}
+
+/// An SF Symbol in the note's colours.
+final class SymbolNode: Node {
+    let name: String, colour: Colour, points: CGFloat, weight: UIImage.SymbolWeight
+    init(_ name: String, _ colour: Colour, _ points: CGFloat, centre: CGPoint, weight: UIImage.SymbolWeight = .medium) {
+        (self.name, self.colour, self.points, self.weight) = (name, colour, points, weight)
+        super.init(CGRect(x: centre.x - points, y: centre.y - points, width: points * 2, height: points * 2))
+    }
+    override func makeView(_ page: ReadPage) -> UIView {
+        let view = UIImageView(image: UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: points, weight: weight)))
+        view.tintColor = colour.ui
+        view.contentMode = .center
+        view.frame = frame
+        return view
+    }
+}
+
+/// A task's box: the shared shape, drawn the same on every platform.
+final class TaskNode: Node {
+    let checked: Bool, em: CGFloat, accent: Colour, onAccent: Colour, action: ReadAction?, label: String
+    static func side(_ em: CGFloat) -> CGFloat { 0.92 * em }
+    static func column(_ em: CGFloat) -> CGFloat { side(em) + 0.5 * em }
+    init(_ checked: Bool, _ em: CGFloat, baseline: CGPoint, accent: Colour, onAccent: Colour, action: ReadAction?, label: String) {
+        (self.checked, self.em, self.accent, self.onAccent, self.action, self.label) = (checked, em, accent, onAccent, action, label)
+        let s = Self.side(em)
+        super.init(CGRect(x: baseline.x, y: baseline.y - 0.36 * em - s / 2, width: s, height: s))
+    }
+    override func makeView(_ page: ReadPage) -> UIView { TaskView(self, page) }
+}
+
+final class TaskView: UIView {
+    private let node: TaskNode
+    private weak var page: ReadPage?
+    init(_ node: TaskNode, _ page: ReadPage) {
+        self.node = node
+        self.page = page
+        super.init(frame: node.frame)
+        isOpaque = false
+        isAccessibilityElement = true
+        accessibilityLabel = node.label
+        accessibilityTraits = node.checked ? [.button, .selected] : .button
+        if node.action != nil { addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped))) }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func tapped() { if let action = node.action { page?.act(action) } }
+    // The box is small; a finger is not.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { node.action != nil && bounds.insetBy(dx: -14, dy: -12).contains(point) }
+    override func draw(_ rect: CGRect) {
+        let s = bounds.width, radius = 0.22 * s
+        if node.checked {
+            node.accent.ui.setFill()
+            UIBezierPath(roundedRect: bounds, cornerRadius: radius).fill()
+            let check = UIBezierPath()
+            check.move(to: CGPoint(x: 0.26 * s, y: 0.53 * s))
+            check.addLine(to: CGPoint(x: 0.43 * s, y: 0.70 * s))
+            check.addLine(to: CGPoint(x: 0.76 * s, y: 0.33 * s))
+            check.lineWidth = 0.13 * s
+            check.lineCapStyle = .round
+            check.lineJoinStyle = .round
+            node.onAccent.ui.setStroke()
+            check.stroke()
+        } else {
+            let w = max(1.5, 0.09 * s)
+            let box = UIBezierPath(roundedRect: bounds.insetBy(dx: w / 2, dy: w / 2), cornerRadius: max(0, radius - w / 2))
+            box.lineWidth = w
+            node.accent.ui.setStroke()
+            box.stroke()
+        }
+    }
+}
+
+/// A view made on the spot, for the parts that move: charts, decks, cells' output.
+final class LiveNode: Node {
+    let make: (ReadPage) -> UIView
+    init(_ frame: CGRect, _ make: @escaping (ReadPage) -> UIView) { self.make = make; super.init(frame) }
+    override func makeView(_ page: ReadPage) -> UIView { let view = make(page); view.frame = frame; return view }
+}
+
+/// A round or square button with a symbol.
+final class ButtonNode: Node {
+    let symbol: String, colour: Colour, points: CGFloat, label: String, action: ReadAction
+    init(_ frame: CGRect, _ symbol: String, _ colour: Colour, _ points: CGFloat, label: String, _ action: ReadAction) {
+        (self.symbol, self.colour, self.points, self.label, self.action) = (symbol, colour, points, label, action)
+        super.init(frame)
+    }
+    override func makeView(_ page: ReadPage) -> UIView {
+        let button = UIButton(type: .system, primaryAction: UIAction { [weak page, action] _ in page?.act(action) })
+        button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: points, weight: .medium)), for: .normal)
+        button.tintColor = colour.ui
+        button.accessibilityLabel = label
+        button.frame = frame
+        return button
+    }
+}
+
+/// Draws one text of the page.
+final class TextView: UIView {
+    let node: TextNode
+    private weak var page: ReadPage?
+    /// Find's marks and the selection, drawn under the words.
+    var marks: [(CGRect, Colour)] = [] { didSet { setNeedsDisplay() } }
+
+    init(_ node: TextNode, _ page: ReadPage) {
+        self.node = node
+        self.page = page
+        // Room for what stands past its box: italics, tall formulas, washes.
+        super.init(frame: node.frame.insetBy(dx: -4, dy: -4))
+        isOpaque = false
+        contentMode = .redraw
+        contentScaleFactor = page.sharpness
+        isAccessibilityElement = true
+        accessibilityLabel = node.block.text.string
+        page.shown(self)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        context.translateBy(x: 4, y: 4)
+        for (box, colour) in marks { context.setFillColor(colour.cg); context.addPath(CGPath(roundedRect: box, cornerWidth: 3, cornerHeight: 3, transform: nil)); context.fillPath() }
+        node.block.draw(in: context, clip: rect.offsetBy(dx: -4, dy: -4))
+    }
+    func inText(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - 4, y: point.y - 4) }
+}

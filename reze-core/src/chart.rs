@@ -290,6 +290,73 @@ fn label(series: &Value, index: usize) -> String {
     format!("Series {}", index + 1)
 }
 
+/// A `reze-chart` block for a reader that draws it itself: each series' points
+/// with the sliders at `values` (or their own), the ranges as Android's reader
+/// sets them, and the sliders. A `null` point is a gap.
+pub fn samples_json(source: &str, values: &Value) -> Result<Value> {
+    use serde_json::json;
+    if source.len() > 500_000 {
+        bail!("Chart JSON exceeds 500 KB");
+    }
+    let spec: Value = serde_json::from_str(source).context("Chart must be valid JSON")?;
+    if spec["mode"] == "surface3d" {
+        bail!("Interactive 3D graphs are no longer supported; use a Python/Matplotlib cell");
+    }
+    let series = spec["series"].as_array().filter(|s| !s.is_empty() && s.len() <= 16).context("Use 1–16 line series")?;
+    let mut scope = HashMap::new();
+    let mut allowed = vec!["x".to_owned()];
+    let mut sliders = Vec::new();
+    for slider in spec["sliders"].as_array().into_iter().flatten().take(16) {
+        let (Some(name), Some(own), Some(min), Some(max)) =
+            (slider["name"].as_str(), finite(slider.get("value")), finite(slider.get("min")), finite(slider.get("max"))) else { continue };
+        let value = finite(values.get(name)).unwrap_or(own);
+        scope.insert(name.to_owned(), value);
+        allowed.push(name.to_owned());
+        sliders.push(json!({"name": name, "label": slider["label"].as_str().unwrap_or(name), "min": min, "max": max.max(min), "value": value}));
+    }
+    let x_min = finite(spec["x"].get("min")).unwrap_or(-10.0);
+    let x_max = finite(spec["x"].get("max")).unwrap_or(10.0);
+    if !(x_max > x_min) {
+        bail!("Chart x limits must be a finite increasing range");
+    }
+    let steps = finite(spec["x"].get("steps")).unwrap_or(240.0).clamp(8.0, 1000.0) as usize;
+    let mut lines = Vec::new();
+    for item in series {
+        let points: Vec<(f64, f64)> = match item["points"].as_array() {
+            Some(points) => points.iter().take(10_000).filter_map(|p| Some((finite(p.get(0))?, finite(p.get(1))?))).collect(),
+            None => {
+                let expression = compile(item["expression"].as_str().context("Each series needs an expression or points")?, &allowed)?;
+                let mut local = scope.clone();
+                (0..=steps).map(|i| {
+                    let x = x_min + (x_max - x_min) * i as f64 / steps as f64;
+                    local.insert("x".into(), x);
+                    (x, expression.eval(&local))
+                }).collect()
+            }
+        };
+        lines.push((item["color"].as_str(), points));
+    }
+    // The range spans the data and at least -1..1, but poles (tan, 1/x) are
+    // left out where a few samples would flatten the rest.
+    let mut all: Vec<f64> = lines.iter().flat_map(|(_, points)| points).map(|p| p.1).filter(|y| y.is_finite()).collect();
+    all.sort_by(f64::total_cmp);
+    let (low, high) = if all.is_empty() { (-1.0, 1.0) } else {
+        let q = |f: f64| all[((all.len() - 1) as f64 * f) as usize];
+        let (a, b) = (q(0.02), q(0.98));
+        if q(1.0) - q(0.0) > 8.0 * (b - a) { (a - (b - a) * 0.2, b + (b - a) * 0.2) } else { (q(0.0), q(1.0)) }
+    };
+    let y_min = finite(spec["y"].get("min")).unwrap_or(low.min(-1.0));
+    let y_max = finite(spec["y"].get("max")).unwrap_or(high.max(1.0));
+    let y_max = if y_max > y_min { y_max } else { y_min + 2.0 };
+    let span = (y_max - y_min) * 4.0;
+    let lines: Vec<_> = lines.into_iter().map(|(color, points)| {
+        let points: Vec<_> = points.into_iter()
+            .map(|(x, y)| if y.is_finite() && y >= y_min - span && y <= y_max + span { json!([x, y]) } else { Value::Null }).collect();
+        json!({"color": color, "points": points})
+    }).collect();
+    Ok(json!({"title": spec["title"].as_str().unwrap_or(""), "x": [x_min, x_max], "y": [y_min, y_max], "series": lines, "sliders": sliders}))
+}
+
 /// Render one `reze-chart` block as an SVG snapshot (sliders at their values).
 pub fn render_svg(source: &str) -> Result<String> {
     if source.len() > 500_000 {

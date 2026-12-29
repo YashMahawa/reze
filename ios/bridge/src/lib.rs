@@ -6,7 +6,7 @@
 use anyhow::{anyhow, bail, Result};
 use reze_core::android_native::{self as native, Raster};
 use reze_core::shared_json as shared;
-use reze_document::{find, note_links, outline, relink, seed_color, MathSnippet};
+use reze_document::{find, note_links, outline, relink, seed_color, table_layout, MathSnippet};
 use reze_portable::{Note, PortableDocument};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -136,6 +136,15 @@ fn run(request: &[u8], blob: Option<&[u8]>) -> Result<Vec<u8>> {
                 .map(|note| relinker.relink(note[1].as_str().unwrap_or_default(), note[0].as_str().unwrap_or_default()))
                 .collect::<Vec<_>>())
         }
+        // `columns` are `[longest word, widest formula, whole line]`.
+        "tableWidths" => {
+            let part = |column: &Value, at: usize| column[at].as_f64().unwrap_or(0.0) as f32;
+            let columns: Vec<_> = r.0["columns"].as_array().into_iter().flatten().map(|column| table_layout::ColumnMeasure {
+                longest_word: part(column, 0), widest_object: part(column, 1), one_line: part(column, 2),
+            }).collect();
+            json!(table_layout::table_column_widths(&columns, r.number("room"), r.number("em")).0)
+        }
+        "chart" => reze_core::chart::samples_json(r.text("source")?, &r.0["values"])?,
         "seedRoles" => {
             let seed = seed_color::Hct::of(r.colour("seed") as u32 & 0xff_ffff);
             json!(seed_color::roles(seed, r.flag("dark")))
@@ -276,6 +285,21 @@ mod tests {
         let out = value(json!({"op": "relink", "paths": ["a.md", "b.md"], "from": "b.md", "to": "sub/b.md",
             "notes": [["a.md", "[b](b.md)"], ["a.md", "none"]]}));
         assert_eq!(out, json!(["[b](sub/b.md)", null]));
+    }
+
+    #[test]
+    fn a_chart_follows_its_slider() {
+        let source = r#"{"title":"Line","x":{"min":0,"max":2,"steps":8},"series":[{"expression":"a*x"},{"expression":"1/(x-1)"}],"sliders":[{"name":"a","min":0,"max":5,"value":1}]}"#;
+        let chart = value(json!({"op": "chart", "source": source, "values": {"a": 3}}));
+        assert_eq!(chart["series"][0]["points"][8], json!([2.0, 6.0]));
+        assert_eq!(chart["series"][1]["points"][4], Value::Null);
+        assert_eq!(chart["sliders"][0]["value"], 3.0);
+    }
+
+    #[test]
+    fn a_table_shares_its_room() {
+        let widths = value(json!({"op": "tableWidths", "columns": [[40, 0, 100], [40, 0, 100]], "room": 300, "em": 14}));
+        assert_eq!(widths.as_array().unwrap().iter().map(|w| w.as_f64().unwrap()).sum::<f64>(), 300.0);
     }
 
     #[test]

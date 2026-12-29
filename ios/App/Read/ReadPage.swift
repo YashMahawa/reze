@@ -1,0 +1,352 @@
+import UIKit
+
+/// The page a note is read on: rows laid out off the main thread, and views
+/// only for those near the screen.
+final class ReadPage: UIView, UIScrollViewDelegate {
+    static let drawing = DispatchQueue(label: "reze.pictures", qos: .userInitiated, attributes: .concurrent)
+    private static let laying = DispatchQueue(label: "reze.layout", qos: .userInitiated)
+
+    let scroll = UIScrollView()
+    let content = UIView()
+
+    // What the page asks of the app.
+    var onLink: (String) -> Void = { _ in }
+    var onTick: ((Int) -> Void)?
+    var onPicture: (Pictures.Source, ReadStyle, String, String?) -> Void = { _, _, _, _ in }
+    var onFormula: (String, ReadStyle) -> Void = { _, _ in }
+    var onPresent: (StepDeck, Int, ReadStyle) -> Void = { _, _, _ in }
+    var onMessage: (String) -> Void = { _ in }
+    /// The place at the top of the page (UTF-16 in the note), as it scrolls.
+    var onPlace: (Int) -> Void = { _ in }
+    /// Points scrolled since the last call, and whether the page is at its top.
+    var onScroll: (CGFloat, Bool) -> Void = { _, _ in }
+    var onTap: () -> Void = {}
+    var onReady: () -> Void = {}
+
+    private(set) var style: ReadStyle?
+    private(set) var folds: [String: Int] = [:]
+    private var markdown = ""
+    private var blocks: [ReadBlock] = []
+    private var sections: [String] = []
+    private var repeats: [Int: Int] = [:]
+    private var properties: [NoteProperty]?
+    private var widthPercent: CGFloat = 90
+
+    /// One laid-out row and where it stands.
+    private struct Placed { let row: Row; let top: CGFloat; var bottom: CGFloat { top + row.height } }
+    private var placed: [Placed] = []
+    private var cardHeight: CGFloat = 0
+    private var card: [Node] = []
+    private var views: [Int: (view: UIView, nodes: ObjectIdentifier?)] = [:]
+    private var turn = 0
+    private var laidWidth: CGFloat = 0
+    private var complete = false
+    private var wantedPlace: Int?
+    private var side: CGFloat = 12
+    private(set) var sharpness: CGFloat = 3
+    private var lastOffset: CGFloat = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        scroll.delegate = self
+        scroll.alwaysBounceVertical = true
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.maximumZoomScale = 4
+        scroll.minimumZoomScale = 1
+        scroll.keyboardDismissMode = .interactive
+        addSubview(scroll)
+        scroll.addSubview(content)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        tap.delegate = self
+        content.addGestureRecognizer(tap)
+        NotificationCenter.default.addObserver(self, selector: #selector(pictureCame), name: .webPicture, object: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Room under the app's bars.
+    var insets: UIEdgeInsets = .zero {
+        didSet {
+            guard insets != oldValue else { return }
+            let atTop = scroll.contentOffset.y <= -oldValue.top + 1
+            scroll.contentInset = UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
+            scroll.verticalScrollIndicatorInsets = scroll.contentInset
+            if atTop { scroll.contentOffset.y = -insets.top }
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard scroll.frame != bounds else { return }
+        let place = topPlace()
+        scroll.frame = bounds
+        if bounds.width != laidWidth, style != nil { lay(at: place) } else { showRows() }
+    }
+
+    // MARK: Content
+
+    func show(_ markdown: String, style: ReadStyle, widthPercent: CGFloat, at place: Int?, folds: [String: Int]) {
+        let changed = markdown != self.markdown || blocks.isEmpty
+        self.widthPercent = widthPercent
+        self.folds = folds
+        self.style = style
+        backgroundColor = .clear
+        scroll.indicatorStyle = style.palette.dark ? .white : .black
+        sharpness = style.display
+        let from = place ?? (placed.isEmpty ? 0 : topPlace())
+        self.markdown = markdown
+        guard changed else { return lay(at: from) }
+        turn += 1
+        let now = turn
+        Self.laying.async { [weak self] in
+            let blocks = (try? ReadBlock.parse(markdown)) ?? []
+            let repeats = repeatedBlocks(blocks), properties = NoteProperty.read(markdown)
+            var seen: [String: Int] = [:]
+            let sections = blocks.filter { $0.details != nil }.map { block -> String in
+                seen[block.plainText, default: 0] += 1
+                return "details/\(seen[block.plainText]!)/\(block.plainText)"
+            }
+            DispatchQueue.main.async {
+                guard let self, self.turn == now else { return }
+                (self.blocks, self.repeats, self.properties, self.sections) = (blocks, repeats, properties, sections)
+                self.lay(at: from)
+            }
+        }
+    }
+
+    /// Lays the page out again, keeping `place` at the top. `changed` names the
+    /// folds that turned, so rows without them are used as they are.
+    private func lay(at place: Int?, changed: Set<String>? = nil) {
+        guard var style, bounds.width > 0 else { return }
+        turn += 1
+        let now = turn
+        laidWidth = bounds.width
+        let column = min(max(min(bounds.width - 24, min(bounds.width, 720) * min(max(widthPercent, 50), 150) / 100), min(200, bounds.width)), bounds.width)
+        side = max((bounds.width - column) / 2, 12)
+        let width = bounds.width - side * 2, screen = bounds.height
+        style.folds = folds
+        style.repeats = repeats
+        style.canTick = onTick != nil
+        style.pictureMaxHeight = max((screen - insets.top) * 0.92, 200)
+        let flipped = Set(sections.indices.filter { folds[sections[$0]] == 1 })
+        let old = changed == nil ? [:] : Dictionary(placed.map { ($0.row.item.source, $0.row) }) { a, _ in a }
+        let blocks = blocks, repeats = repeats, properties = properties
+        let target = place ?? 0
+        complete = false
+        Self.laying.async { [weak self] in
+            let items = ReadItem.group(foldDetails(blocks, flipped: flipped))
+            let layout = Layout(style: style, width: width)
+            var card: ([Node], CGFloat) = ([], 0)
+            if let properties {
+                card = layout.properties(properties)
+                // The card's own margin collapses with the first block's.
+                card.1 += max(max(1.65 * max(13, 0.86 * style.size), items.first.map { Spacing.margins($0, style.size).above } ?? 0) - 16, 0)
+            }
+            var rows: [Row] = [], tops: CGFloat = card.1, index = 0, sent = false
+            func deliver(_ done: Bool) {
+                let batch = rows
+                DispatchQueue.main.async { self?.took(batch, card: card, done: done, turn: now, place: place, animated: changed != nil) }
+                sent = true
+            }
+            var pastTarget: CGFloat = 0
+            while index < items.count {
+                if self?.turnNow != now { return }
+                let next = min(index + (sent ? 120 : 24), items.count)
+                let part = Array(items[index..<next])
+                if changed == nil {
+                    rows += layout.rows(part, after: index > 0 ? items[index - 1] : nil)
+                } else {
+                    for (at, item) in part.enumerated() {
+                        let before = index + at > 0 ? items[index + at - 1] : nil
+                        if let known = old[item.source], known.item == item, !item.blocks.contains(where: { ($0.kind == "code" || $0.callout != nil) && changed!.contains(foldKey($0, repeats)) }) {
+                            rows.append(Row(item: item, nodes: known.nodes, gap: Spacing.gap(before, item, style.size), height: known.height))
+                        } else { rows += layout.rows([item], after: before) }
+                    }
+                }
+                for row in rows[index..<next] {
+                    tops += row.gap + row.height
+                    if row.item.source > target || target == 0 { pastTarget += row.gap + row.height }
+                }
+                index = next
+                // The first screen shows as soon as it is there; the rest follows.
+                if index < items.count, pastTarget > screen * 1.5 { deliver(false) }
+            }
+            deliver(true)
+        }
+    }
+
+    private let turnLock = NSLock()
+    private var turnNow: Int { turnLock.lock(); defer { turnLock.unlock() }; return turn }
+
+    private func took(_ rows: [Row], card: ([Node], CGFloat), done: Bool, turn: Int, place: Int?, animated: Bool) {
+        guard turn == self.turn else { return }
+        let first = !complete && (placed.count > rows.count || placed.isEmpty || placed.first?.row.nodes.first !== rows.first?.nodes.first || animated || wantedPlace != nil)
+        let anchor = place
+        let shift = animated ? 0 : nil as CGFloat?
+        self.card = card.0
+        cardHeight = card.1
+        var y = card.1
+        placed = rows.map { row in
+            y += row.gap
+            defer { y += row.height }
+            return Placed(row: row, top: y)
+        }
+        complete = done
+        let zoom = scroll.zoomScale
+        let height = 18 + y + 64
+        content.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+        content.center = CGPoint(x: bounds.width * zoom / 2, y: height * zoom / 2)
+        scroll.contentSize = CGSize(width: bounds.width * zoom, height: height * zoom)
+        if animated, shift != nil {
+            // A fold opens under its header: rows below slide, the page stays.
+            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.28, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) { self.showRows() }
+        } else {
+            if first || placedOnce == nil {
+                for (_, old) in views { old.view.removeFromSuperview() }
+                views.removeAll()
+                if let anchor { go(to: anchor, animated: false) }
+                placedOnce = turn
+            }
+            showRows()
+        }
+        if done { onReady() }
+        if let wanted = wantedPlace { wantedPlace = nil; go(to: wanted, animated: false) }
+    }
+    private var placedOnce: Int?
+
+    // MARK: Rows on screen
+
+    private func showRows() {
+        guard style != nil else { return }
+        let zoom = scroll.zoomScale
+        let top = scroll.contentOffset.y / zoom - 18, bottom = top + bounds.height / zoom, spare = bounds.height * 0.6
+        var wanted: Set<Int> = []
+        if !card.isEmpty, top - spare < cardHeight { wanted.insert(-1) }
+        // The first row reaching into the window, by halves.
+        var low = 0, high = placed.count
+        while low < high { let middle = (low + high) / 2; if placed[middle].bottom < top - spare { low = middle + 1 } else { high = middle } }
+        while low < placed.count, placed[low].top < bottom + spare { wanted.insert(low); low += 1 }
+        for (index, old) in views where !wanted.contains(index) || old.nodes != identity(index) {
+            old.view.removeFromSuperview()
+            views[index] = nil
+        }
+        for index in wanted {
+            let nodes = index < 0 ? card : placed[index].row.nodes
+            let frame = CGRect(x: side, y: 18 + (index < 0 ? 0 : placed[index].top), width: bounds.width - side * 2, height: index < 0 ? cardHeight : placed[index].row.height)
+            if let known = views[index]?.view { if known.frame != frame { known.frame = frame }; continue }
+            UIView.performWithoutAnimation {
+                let view = UIView(frame: frame)
+                for node in nodes { view.addSubview(node.makeView(self)) }
+                content.addSubview(view)
+                views[index] = (view, identity(index))
+            }
+        }
+    }
+    private func identity(_ index: Int) -> ObjectIdentifier? {
+        if index < 0 { return card.first.map(ObjectIdentifier.init) }
+        return index < placed.count ? placed[index].row.nodes.first.map(ObjectIdentifier.init) : nil
+    }
+
+    func shown(_ view: TextView) {}
+
+    // MARK: Places
+
+    /// The place in the note at the top of the page, under the bars.
+    func topPlace() -> Int {
+        guard scroll.contentOffset.y > -insets.top + 1 else { return 0 }
+        let y = (scroll.contentOffset.y + insets.top) / scroll.zoomScale - 18
+        guard let index = placed.firstIndex(where: { $0.bottom > y }) else { return placed.last?.row.item.source ?? 0 }
+        let here = placed[index], start = here.row.item.source
+        guard start >= 0 else { return 0 }
+        let end = placed[(index + 1)...].first { $0.row.item.source >= 0 }?.row.item.source ?? (markdown as NSString).length
+        let share = min(max((y - here.top) / max(here.row.height, 1), 0), 0.999)
+        return start + Int(CGFloat(max(end - start, 0)) * share)
+    }
+
+    func go(to place: Int, animated: Bool) {
+        guard let index = placed.lastIndex(where: { $0.row.item.source >= 0 && $0.row.item.source <= place }) else {
+            if !complete { wantedPlace = place }
+            return scroll.setContentOffset(CGPoint(x: 0, y: -insets.top), animated: animated)
+        }
+        if index == placed.count - 1, !complete { wantedPlace = place; return }
+        let here = placed[index], start = here.row.item.source
+        let end = placed[(index + 1)...].first { $0.row.item.source >= 0 }?.row.item.source ?? (markdown as NSString).length
+        let share = end > start ? CGFloat(min(place - start, end - start)) / CGFloat(end - start) : 0
+        var y = (18 + here.top + here.row.height * share) * scroll.zoomScale - insets.top
+        if place <= 0 { y = -insets.top }
+        let last = max(scroll.contentSize.height + insets.bottom - bounds.height, -insets.top)
+        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: min(max(y, -insets.top), last)), animated: animated && !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    // MARK: Scrolling and zoom
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        showRows()
+        let moved = scroll.contentOffset.y - lastOffset
+        lastOffset = scroll.contentOffset.y
+        let atTop = scroll.contentOffset.y <= -insets.top + 4
+        if scroll.isDragging || scroll.isDecelerating || atTop { onScroll(moved, atTop) }
+        if scroll.isDragging || scroll.isDecelerating { onPlace(topPlace()) }
+    }
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        // Words are drawn again at the new scale, so they stay sharp.
+        guard let display = style?.display else { return }
+        sharpness = display * min(max(scale, 1), 3)
+        func sharpen(_ view: UIView) {
+            if let text = view as? TextView { text.contentScaleFactor = sharpness; text.setNeedsDisplay() }
+            view.subviews.forEach(sharpen)
+        }
+        sharpen(content)
+    }
+
+    // MARK: Actions
+
+    func remember(_ key: String, _ value: Int) { folds[key] = value; onFolds(folds) }
+    var onFolds: ([String: Int]) -> Void = { _ in }
+
+    func act(_ action: ReadAction) {
+        switch action {
+        case .link(let target): onLink(target)
+        case .fold(let key, let open):
+            // Code keeps 0 for open, a callout 1.
+            remember(key, key.contains("/code/") ? (open ? 0 : 1) : (open ? 1 : 0))
+            lay(at: topPlace(), changed: [key])
+        case .details(let number):
+            guard sections.indices.contains(number) else { return }
+            remember(sections[number], 1 - (folds[sections[number]] ?? 0))
+            lay(at: topPlace(), changed: [])
+        case .tick(let place): onTick?(place); UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        case .copy(let text): UIPasteboard.general.string = text; onMessage(String(localized: "Copied"))
+        case .picture(let source, let style, let title, let copied): onPicture(source, style, title, copied)
+        case .formula(let tex, let style): onFormula(tex, style)
+        case .present(let deck, let step, let style): onPresent(deck, step, style)
+        case .table(let table):
+            UIPasteboard.general.image = table.picture()
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            onMessage(String(localized: "Image copied"))
+        }
+    }
+
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        if let view = content.hitTest(tap.location(in: content), with: nil) as? TextView, let link = view.node.block.link(at: view.inText(tap.location(in: view))) { onLink(link) } else { onTap() }
+    }
+
+    @objc private func pictureCame() {
+        guard style != nil, !placed.isEmpty else { return }
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(again), object: nil)
+        perform(#selector(again), with: nil, afterDelay: 0.15)
+    }
+    @objc private func again() { lay(at: topPlace()) }
+}
+
+extension ReadPage: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        // Only words and bare page: boxes, buttons and pictures take their own taps.
+        var view = touch.view
+        while let here = view, here !== content {
+            if here is UIControl || here is PictureView || here is TaskView || (here as? BoxView)?.tap != nil { return false }
+            view = here.superview
+        }
+        return true
+    }
+}
