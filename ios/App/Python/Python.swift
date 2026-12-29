@@ -259,7 +259,12 @@ final class Python: NSObject {
             guard let made = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], let names = made["names"] as? [String],
                   let listed = (made["lock"] as? [String: Any])?["packages"] as? [String: [String: Any]] else { throw Problem(words: String(localized: "Python failed")) }
             let keys = Dictionary(listed.keys.map { (Self.plain($0), $0) }) { a, _ in a }
-            for name in names { if let key = keys[Self.plain(name)], let entry = listed[key] { found[key] = entry } }
+            let gives = Dictionary((made["gives"] as? [String: [String]] ?? [:]).map { (Self.plain($0), $1) }) { a, _ in a }
+            for name in names {
+                guard let key = keys[Self.plain(name)], var entry = listed[key] else { continue }
+                if (entry["imports"] as? [String] ?? []).isEmpty { entry["imports"] = gives[Self.plain(name)] ?? [name.replacing("-", with: "_")] }
+                found[key] = entry
+            }
             let bare = Self.plain(String(spec.prefix { $0.isLetter || $0.isNumber || "-_.".contains($0) }))
             guard let key = keys[bare], found[key] != nil else { throw Problem(words: String(localized: "No package named \(spec)")) }
             asked = key

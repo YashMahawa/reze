@@ -265,7 +265,7 @@ final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             // A folded line shows no number.
             guard (storage.attribute(.room, at: start, effectiveRange: nil) as? LiveRoom)?.fixed != 0 else { continue }
             if let open = folds[line - 1] {
-                let middle = CGPoint(x: origin.x - 13, y: origin.y + base.y - numberFont.xHeight * 0.7), size: CGFloat = 3.5
+                let middle = CGPoint(x: origin.x - 13, y: origin.y + base.y - numberFont.xHeight * 0.7), size: CGFloat = 4
                 let arrow = UIBezierPath()
                 if open { arrow.move(to: CGPoint(x: middle.x - size, y: middle.y - size / 2)); arrow.addLine(to: CGPoint(x: middle.x, y: middle.y + size / 2)); arrow.addLine(to: CGPoint(x: middle.x + size, y: middle.y - size / 2)) }
                 else { arrow.move(to: CGPoint(x: middle.x - size / 2, y: middle.y - size)); arrow.addLine(to: CGPoint(x: middle.x + size / 2, y: middle.y)); arrow.addLine(to: CGPoint(x: middle.x - size / 2, y: middle.y + size)) }

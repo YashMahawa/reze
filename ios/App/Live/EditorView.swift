@@ -201,8 +201,8 @@ final class LiveKeeper: NSObject, UITextViewDelegate, UITextDropDelegate, UIEdit
         view.keyboardAppearance = style.palette.dark ? .dark : .light
         view.manager.find = style.palette.find.ui
         view.manager.findNow = style.palette.findCurrent.ui
-        view.manager.numbers = source && settings.lineNumbers ? style.palette.muted.alpha(0.6).ui : nil
-        view.manager.numberFont = Fonts.ui("mono", max(style.size * 0.72, 9))
+        view.manager.numbers = source && settings.lineNumbers ? style.palette.muted.alpha(0.75).ui : nil
+        view.manager.numberFont = Fonts.ui("mono", max(style.size * 0.87, 12))
         view.manager.foldInk = style.palette.primary.ui
         if grammarOn != settings.grammarCheck { grammarOn = settings.grammarCheck; proofread(after: 0.2) }
         let turned = source != self.source && !first

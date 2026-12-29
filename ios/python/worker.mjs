@@ -34,9 +34,14 @@ async function answer({ id, op, code, plot, spec, base }) {
       await full.loadPackage('micropip')
       full.globals.set('_spec', spec)
       const found = await full.runPythonAsync(`
-import json, micropip
-await micropip.install(_spec, reinstall=True) if "reinstall" in micropip.install.__code__.co_varnames else await micropip.install(_spec)
-json.dumps({"names": [p.name for p in micropip.list().values() if p.name != "micropip"], "lock": json.loads(micropip.freeze())})
+import importlib.metadata, json, micropip
+await micropip.install(_spec)
+# The modules each package gives: many name them nowhere else.
+_gives = {}
+for _module, _from in importlib.metadata.packages_distributions().items():
+    for _name in _from:
+        _gives.setdefault(_name, []).append(_module)
+json.dumps({"names": [p.name for p in micropip.list().values() if p.name != "micropip"], "gives": _gives, "lock": json.loads(micropip.freeze())})
 `)
       return postMessage({ id, result: found })
     }
