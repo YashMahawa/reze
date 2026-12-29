@@ -61,6 +61,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: true }
         UIAppFonts: [Manrope.ttf, JetBrainsMono.ttf, NotoSerif.ttf]
         LSApplicationQueriesSchemes: [sidestore]
         NSCameraUsageDescription: Reze uses the camera to scan a pairing code from your other device.

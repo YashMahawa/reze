@@ -51,6 +51,7 @@ struct RepairReview: View {
 
 /// Everything the "…" menu opens over a note.
 struct NoteSheets: ViewModifier {
+    @Environment(Router.self) private var router
     let note: NoteDocument, writer: Writer
     @Binding var tool: Tool?
     let edit: (String) -> Void
@@ -78,7 +79,7 @@ struct NoteSheets: ViewModifier {
                 }.joined(separator: "\n\n"))
             }
             .fileExporter(isPresented: on(.saveAs), document: tool == .saveAs ? PackedNote(note) : nil, contentType: note.portable ? UTType.rezeNote : UTType.markdown, defaultFilename: note.name) { result in
-                if case .success(let url) = result { Router.shared.open(Library.shared.openNote(url)) } else if case .failure(let error) = result { Library.shared.message = error.localizedDescription }
+                if case .success(let url) = result { router.open(Library.shared.openNote(url)) } else if case .failure(let error) = result { Library.shared.message = error.localizedDescription }
             }
             .sheet(item: $repairs) { found in
                 RepairReview(found.list, more: found.more) { indices in
@@ -103,6 +104,10 @@ struct NoteSheets: ViewModifier {
                 default: break
                 }
             }
+            .onReceive(NotificationCenter.default.publisher(for: .dropped)) { drop in
+                guard drop.userInfo?["router"] as? Router === router, router.current === note, let pictures = drop.object as? [Drops.Picture] else { return }
+                insert(pictures.compactMap { picture($0.data, $0.name, $0.ending) }.joined(separator: "\n\n"))
+            }
             .onChange(of: writer.wantsPicture) { _, wants in if wants { writer.wantsPicture = false; tool = .picture } }
     }
     private var counts: String {
@@ -116,11 +121,9 @@ struct NoteSheets: ViewModifier {
         Task { @MainActor in
             var out: [String] = []
             for item in picked {
-                guard var data = try? await item.loadTransferable(type: Data.self) else { continue }
-                var ending = item.supportedContentTypes.compactMap(\.preferredFilenameExtension).first?.lowercased() ?? "jpg"
-                // Photos' own format does not open on the other platforms.
-                if !["png", "jpg", "jpeg", "gif", "webp"].contains(ending), let image = UIImage(data: data), let made = image.jpegData(compressionQuality: 0.92) { (data, ending) = (made, "jpg") }
-                if let text = picture(data, "image", ending == "jpeg" ? "jpg" : ending) { out.append(text) }
+                guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+                let made = Drops.shared(data, item.supportedContentTypes.compactMap(\.preferredFilenameExtension).first?.lowercased() ?? "jpg", "image")
+                if let text = picture(made.data, made.name, made.ending) { out.append(text) }
             }
             insert(out.joined(separator: "\n\n"))
         }

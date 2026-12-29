@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
+
+extension Notification.Name { static let edited = Notification.Name("reze.edited") }
 
 /// The note being written: Live, which reads as Read does away from the caret,
 /// or Source, its plain Markdown in colour. One text view serves both, so the
@@ -111,7 +114,7 @@ final class LiveTextView: UITextView {
 }
 
 /// Runs the editor: builds its look off the main thread and answers its touches.
-final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIGestureRecognizerDelegate {
+final class LiveKeeper: NSObject, UITextViewDelegate, UITextDropDelegate, UIEditMenuInteractionDelegate, NSTextStorageDelegate, UIGestureRecognizerDelegate {
     let note: NoteDocument, writer: Writer
     let view = LiveTextView()
     var actions: EditorView.Actions?
@@ -133,6 +136,10 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
     private var views: [String: UIView] = [:]
     private var pass: DispatchWorkItem?
     private var lastOffset: CGFloat = 0
+    /// Where Source's folded lines start.
+    private var folded: [Int] = []
+    private var grammar: DispatchWorkItem?
+    private lazy var menu = UIEditMenuInteraction(delegate: self)
     private var tap: UITapGestureRecognizer!, twice: UITapGestureRecognizer!
 
     init(_ note: NoteDocument, _ writer: Writer) {
@@ -146,6 +153,9 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
         view.alpha = 0
         view.delegate = self
         view.textStorage.delegate = self
+        view.textDropDelegate = self
+        view.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [UTType.text, .image].map(\.identifier))
+        view.addInteraction(menu)
         view.cards.frame = .zero
         page.isHidden = true
         view.addSubview(page)
@@ -162,6 +172,7 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
         for gesture in [tap!, twice!] { gesture.delegate = self; view.addGestureRecognizer(gesture) }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(pictureCame), name: .webPicture, object: nil)
+        center.addObserver(self, selector: #selector(editedElsewhere), name: .edited, object: nil)
         center.addObserver(self, selector: #selector(keyboard), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         view.selectedRange = NSRange(location: min(place, (note.text as NSString).length), length: 0)
         #if DEBUG
@@ -192,6 +203,8 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
         view.manager.findNow = style.palette.findCurrent.ui
         view.manager.numbers = source && settings.lineNumbers ? style.palette.muted.alpha(0.6).ui : nil
         view.manager.numberFont = Fonts.ui("mono", max(style.size * 0.72, 9))
+        view.manager.foldInk = style.palette.primary.ui
+        if grammarOn != settings.grammarCheck { grammarOn = settings.grammarCheck; proofread(after: 0.2) }
         let turned = source != self.source && !first
         if turned { place = topPlace() }
         self.style = style
@@ -199,14 +212,7 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
         self.source = source
         if revision != note.revision {
             revision = note.revision
-            if view.text != note.text {
-                let chosen = view.selectedRange, offset = view.contentOffset
-                view.text = note.text
-                edits += 1
-                last = nil
-                view.selectedRange = NSRange(location: min(chosen.location, view.textStorage.length), length: 0)
-                view.contentOffset = offset
-            }
+            sync()
             shown = ""
         }
         let key = "\(source)|\(style.size)|\(style.lineHeight)|\(style.font)|\(style.palette.hashKey)|\(style.imageMode)|\(style.svgMode)|\(style.breakEquations)|\(percent)|\(settings.lineNumbers)|\(settings.webImages)"
@@ -216,6 +222,45 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
             if turned { returnTo = place }
         }
     }
+    /// The note's text was changed outside this editor.
+    private func sync() {
+        guard view.text != note.text else { return }
+        let chosen = view.selectedRange, offset = view.contentOffset
+        view.text = note.text
+        edits += 1
+        last = nil
+        view.selectedRange = NSRange(location: min(chosen.location, view.textStorage.length), length: 0)
+        view.contentOffset = offset
+        proofread(after: 0.7)
+    }
+    /// The same note is written in another window.
+    @objc private func editedElsewhere(_ notification: Notification) {
+        guard notification.object as? NoteDocument === note, view.text != note.text, view.markedTextRange == nil else { return }
+        sync()
+        run()
+    }
+    private var grammarOn = false
+    /// Settings › Writing › Grammar check: the shared core's hints, off the main thread.
+    private func proofread(after wait: Double) {
+        grammar?.cancel()
+        guard grammarOn, view.textStorage.length < 400_000 else { if !view.manager.hints.isEmpty { view.manager.hints = []; redraw() }; return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let text = self.view.text!, edit = self.edits
+            self.queue.async {
+                let rows = Core.json("grammar", ["markdown": text, "device": Locale.current.language.languageCode?.identifier ?? "en"]) as? [[Any]] ?? []
+                let found = rows.compactMap { row -> (range: NSRange, fix: String)? in
+                    guard row.count == 3, let start = row[0] as? Int, let end = row[1] as? Int, end > start, let fix = row[2] as? String else { return nil }
+                    return (NSRange(location: start, length: end - start), fix)
+                }
+                DispatchQueue.main.async { if self.edits == edit { self.view.manager.hints = found; self.redraw() } }
+            }
+        }
+        grammar = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+    private func redraw() { view.manager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: view.textStorage.length)); view.setNeedsDisplay() }
+
     /// A place to bring into sight once the look is built (a match found).
     var reveal: Int?
     private var returnTo: Int?
@@ -225,7 +270,7 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
         let edge: CGFloat
         if source {
             let digits = "\(max(view.text.reduce(1) { $1 == "\n" ? $0 + 1 : $0 }, 10))".count
-            edge = AppSettings.shared.lineNumbers ? CGFloat(digits) * view.manager.numberFont.pointSize * 0.62 + 20 : 15
+            edge = AppSettings.shared.lineNumbers ? CGFloat(digits) * view.manager.numberFont.pointSize * 0.62 + 34 : 15
         } else { edge = ReadPage.side(view.bounds.width, percent) }
         view.textContainerInset = UIEdgeInsets(top: source ? 8 : 18, left: edge, bottom: 64, right: source ? 15 : edge)
         _ = style
@@ -248,7 +293,7 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
         style.pictureMaxHeight = max((view.bounds.height - view.insets.top) * 0.92, 200)
         page.take(style, note.folds)
         let width = view.bounds.width - view.textContainerInset.left - view.textContainerInset.right
-        let look = LiveLook(style: style, width: width, source: source, caret: view.isFirstResponder ? view.selectedRange : nil, found: view.manager.mark)
+        let look = LiveLook(style: style, width: width, source: source, caret: view.isFirstResponder ? view.selectedRange : nil, found: view.manager.mark, folded: source ? folded : [])
         let before = last, stale = stale
         queue.async { [weak self, builder] in
             guard let self, self.turnNow == now else { return }
@@ -296,6 +341,7 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
         last = made
         stale = nil
         view.manager.starts = made.starts
+        if source { folded = made.folded.map { made.starts[$0] }; view.manager.folds = Dictionary(uniqueKeysWithValues: made.regions.keys.map { ($0, !made.folded.contains($0)) }) }
         // The line at the top (or the caret, while it is in sight) stays where it is.
         let caret = view.isFirstResponder ? view.selectedRange.location : nil
         let caretY = caret.flatMap { lineTop($0) }
@@ -396,9 +442,22 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
 
     // MARK: Touches
 
-    private enum Hit { case fold(String, Bool), task(Int), link(String) }
+    private enum Hit { case fold(String, Bool), task(Int), link(String), lines(Int), hint(Int) }
     private func hit(_ point: CGPoint) -> Hit? {
-        guard !source, view.textStorage.length > 0, let container = view.manager.textContainers.first else { return nil }
+        guard view.textStorage.length > 0, let container = view.manager.textContainers.first else { return nil }
+        if source, point.x < view.textContainerInset.left {
+            guard !view.manager.folds.isEmpty, let last else { return nil }
+            let at = view.manager.characterIndexForGlyph(at: view.manager.glyphIndex(for: CGPoint(x: 1, y: point.y - view.textContainerInset.top), in: container))
+            let line = (last.starts.firstIndex { $0 > at } ?? last.starts.count) - 1
+            return view.manager.folds[line] == nil ? nil : .lines(line)
+        }
+        if view.isFirstResponder, !view.manager.hints.isEmpty {
+            let glyph = view.manager.glyphIndex(for: CGPoint(x: point.x - view.textContainerInset.left, y: point.y - view.textContainerInset.top), in: container)
+            let at = view.manager.characterIndexForGlyph(at: glyph)
+            if let hint = view.manager.hints.firstIndex(where: { NSLocationInRange(at, $0.range) }),
+               view.manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).insetBy(dx: -4, dy: -4).contains(CGPoint(x: point.x - view.textContainerInset.left, y: point.y - view.textContainerInset.top)) { return .hint(hint) }
+        }
+        guard !source else { return nil }
         let inside = CGPoint(x: point.x - view.textContainerInset.left, y: point.y - view.textContainerInset.top)
         let glyph = view.manager.glyphIndex(for: inside, in: container)
         let line = view.manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
@@ -455,9 +514,45 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
         case .fold(let key, let open): fold(key, open ? 1 : 0)
         case .task(let at): tick(at)
         case .link(let target): actions?.link(target)
+        case .lines(let line): foldLines(line)
+        case .hint(let at):
+            view.selectedRange = NSRange(location: NSMaxRange(view.manager.hints[at].range), length: 0)
+            menu.presentEditMenu(with: UIEditMenuConfiguration(identifier: at as NSNumber, sourcePoint: gesture.location(in: view)))
         case nil: break
         }
     }
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard let at = configuration.identifier as? Int, view.manager.hints.indices.contains(at) else { return nil }
+        let hint = view.manager.hints[at]
+        return UIMenu(children: [UIAction(title: hint.fix) { [weak self] _ in self?.writer.replace(hint.range, hint.fix) }])
+    }
+    private func foldLines(_ line: Int) {
+        guard let last, last.starts.indices.contains(line), let end = last.regions[line] else { return }
+        let start = last.starts[line]
+        if let at = folded.firstIndex(of: start) { folded.remove(at: at) } else {
+            folded.append(start)
+            // A caret among the lines goes to the end of the one that stays.
+            let from = last.starts[line + 1], to = end + 1 < last.starts.count ? last.starts[end + 1] : view.textStorage.length
+            if view.selectedRange.location >= from, view.selectedRange.location <= to { view.selectedRange = NSRange(location: from - 1, length: 0) }
+        }
+        UISelectionFeedbackGenerator().selectionChanged()
+        run()
+    }
+
+    // MARK: Drops
+
+    func textDroppableView(_ view: UIView & UITextDroppable, proposalForDrop drop: UITextDropRequest) -> UITextDropProposal {
+        guard drop.dropSession.localDragSession == nil, drop.dropSession.hasItemsConforming(toTypeIdentifiers: [UTType.image, .markdown, .rezeNote].map(\.identifier)) else { return drop.suggestedProposal }
+        let taken = UITextDropProposal(operation: .copy)
+        taken.dropPerformer = .delegate
+        return taken
+    }
+    func textDroppableView(_ view: UIView & UITextDroppable, willPerformDrop drop: UITextDropRequest) {
+        guard drop.dropSession.localDragSession == nil, drop.dropSession.hasItemsConforming(toTypeIdentifiers: [UTType.image, .markdown, .rezeNote].map(\.identifier)) else { return }
+        self.view.selectedRange = NSRange(location: self.view.offset(from: self.view.beginningOfDocument, to: drop.dropPosition), length: 0)
+        Drops.take(drop.dropSession.items.map(\.itemProvider), Router.shared)
+    }
+
     /// A double tap on one of Read's cards edits its Markdown; a table copies as a picture, as everywhere.
     @objc private func tappedTwice(_ gesture: UITapGestureRecognizer) {
         guard let block = block(at: gesture.location(in: view)), !block.nodes.contains(where: { $0 is TableNode }) else { return }
@@ -473,6 +568,15 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
     func textStorage(_ storage: NSTextStorage, didProcessEditing mask: NSTextStorage.EditActions, range: NSRange, changeInLength delta: Int) {
         guard mask.contains(.editedCharacters), !applying else { return }
         edits += 1
+        let before = NSMaxRange(range) - delta
+        func moved(_ at: Int) -> Int? { at <= range.location ? at : at >= before ? at + delta : nil }
+        if !folded.isEmpty { folded = folded.compactMap(moved) }
+        if !view.manager.hints.isEmpty {
+            view.manager.hints = view.manager.hints.compactMap { hint in
+                if NSMaxRange(hint.range) < range.location { return hint }
+                return hint.range.location > before ? (NSRange(location: hint.range.location + delta, length: hint.range.length), hint.fix) : nil
+            }
+        }
         if var old = stale {
             // What was changed before moves with what changes now.
             if range.location <= old.location { old.location = max(old.location + delta, range.location) } else if range.location < NSMaxRange(old) { old.length = max(old.length + delta, 0) }
@@ -481,6 +585,8 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
     }
     func textViewDidChange(_ view: UITextView) {
         note.edited(view.text)
+        NotificationCenter.default.post(name: .edited, object: note)
+        if grammarOn { proofread(after: 0.7) }
         writer.suggest()
         writer.look()
         run(after: view.textStorage.length > 100_000 ? 0.15 : 0.02)
@@ -553,6 +659,12 @@ final class LiveKeeper: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIG
         return view.manager.characterIndexForGlyph(at: view.manager.glyphIndex(for: CGPoint(x: 0, y: max(y, 0)), in: container))
     }
     func go(to place: Int, animated: Bool, share: CGFloat = 0) {
+        // Lines folded away open for a place among them.
+        if source, let last, let line = last.folded.first(where: { place >= last.starts[$0 + 1] && place < ((last.regions[$0] ?? 0) + 1 < last.starts.count ? last.starts[last.regions[$0]! + 1] : view.textStorage.length + 1) }) {
+            folded.removeAll { $0 == last.starts[line] }
+            returnTo = place
+            return run()
+        }
         view.layoutIfNeeded()
         guard let y = lineTop(place) else { return }
         view.manager.ensureLayout(for: view.textContainer)

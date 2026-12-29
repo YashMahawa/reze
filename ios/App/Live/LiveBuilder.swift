@@ -11,6 +11,8 @@ struct LiveLook {
     var caret: NSRange?
     /// Find's current match, which shows what hides it.
     var found: NSRange?
+    /// Where the lines start that Source has folded.
+    var folded: [Int] = []
 }
 
 /// Something of Read's own that stands in place of its Markdown.
@@ -28,6 +30,9 @@ struct LiveBuild {
     var formulas: [Formula] = []
     /// `<details>` sections' names, in order.
     var sections: [String] = []
+    /// Source's lines that fold, each with the last line it hides, and those folded now.
+    var regions: [Int: Int] = [:]
+    var folded: Set<Int> = []
 }
 
 /// Turns Markdown into the text Live shows: the same characters, styled, with
@@ -111,7 +116,48 @@ final class LiveBuilder {
             paragraph.headIndent = step * CGFloat(head[mark].count)
             out.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: start, length: end - start))
         }
-        return LiveBuild(text: out, starts: starts, blocks: [])
+        var made = LiveBuild(text: out, starts: starts, blocks: [])
+        guard AppSettings.shared.lineNumbers else { return made }
+        made.regions = Self.regions(s, starts)
+        let none = LiveRoom(line: 0, ascent: 0, descent: 0)
+        none.fixed = 0
+        for start in look.folded {
+            guard let line = starts.firstIndex(of: start), let last = made.regions[line] else { continue }
+            let from = starts[line + 1], hidden = NSRange(location: from, length: (last + 1 < starts.count ? starts[last + 1] : s.length) - from)
+            // The caret, or a match gone to, opens what hides it.
+            if let shown = look.found ?? look.caret, NSIntersectionRange(shown, hidden).length > 0 || shown.location >= from && shown.location < NSMaxRange(hidden) { continue }
+            out.addAttributes([.hidden: true, .room: none], range: hidden)
+            made.folded.insert(line)
+        }
+        made.text = out
+        return made
+    }
+
+    /// What folds in Source: a fence down to its end, and a heading down to the next as high, less the empty lines before it.
+    static func regions(_ s: NSString, _ starts: [Int]) -> [Int: Int] {
+        var out: [Int: Int] = [:], open: [(line: Int, level: Int)] = [], fence: (line: Int, mark: unichar, count: Int)?, words = -1
+        func close(_ level: Int) { while let last = open.last, last.level >= level { open.removeLast(); if words > last.line { out[last.line] = words } } }
+        for (line, start) in starts.enumerated() {
+            let end = line + 1 < starts.count ? starts[line + 1] - 1 : s.length
+            var at = start
+            while at < end, s.character(at: at) == 32 || s.character(at: at) == 9 { at += 1 }
+            guard at < end else { continue }
+            let first = s.character(at: at)
+            if first == 96 || first == 126 {
+                var count = at
+                while count < end, s.character(at: count) == first { count += 1 }
+                if let now = fence {
+                    if first == now.mark, count - at >= now.count, (count..<end).allSatisfy({ s.character(at: $0) <= 32 }) { if line > now.line { out[now.line] = line }; fence = nil }
+                } else if count - at >= 3 { fence = (line, first, count - at) }
+            } else if fence == nil, first == 35, at == start {
+                var level = at
+                while level < end, s.character(at: level) == 35 { level += 1 }
+                if level - at <= 6, level == end || s.character(at: level) == 32 { close(level - at); open.append((line, level - at)) }
+            }
+            words = line
+        }
+        close(1)
+        return out
     }
 
     /// Code in the shared lexer's colours.

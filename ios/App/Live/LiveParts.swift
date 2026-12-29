@@ -70,11 +70,15 @@ final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     var find = UIColor.clear, findNow = UIColor.clear
     /// Source's line numbers, left of the text.
     var numbers: UIColor?
+    var foldInk = UIColor.clear
     var numberFont = UIFont.systemFont(ofSize: 11)
     var side: CGFloat = 0
     /// Where each line of the note starts, for the numbers.
     var starts: [Int] = [0]
-    var chevron = UIColor.clear
+    /// Source's lines that fold, and whether each is open.
+    var folds: [Int: Bool] = [:]
+    /// Grammar's findings, underlined, each with what puts it right.
+    var hints: [(range: NSRange, fix: String)] = []
 
     override init() { super.init(); delegate = self }
     required init?(coder: NSCoder) { fatalError() }
@@ -203,6 +207,18 @@ final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             guard let slot = value as? LiveSlot, let place = place(part.location) else { return }
             slot.draw(context, CGPoint(x: origin.x + place.x, y: origin.y + place.y))
         }
+        let shown = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        for hint in hints where NSIntersectionRange(hint.range, shown).length > 0 && NSMaxRange(hint.range) <= storage.length && storage.attribute(.hidden, at: hint.range.location, effectiveRange: nil) == nil {
+            context.setStrokeColor(UIColor.systemBlue.cgColor)
+            context.setLineWidth(2)
+            context.setLineCap(.round)
+            context.setLineDash(phase: 0, lengths: [0.01, 4])
+            for box in boxes(hint.range) {
+                let y = origin.y + box.maxY + 1
+                context.strokeLineSegments(between: [CGPoint(x: origin.x + box.minX + 1, y: y), CGPoint(x: origin.x + box.maxX - 1, y: y)])
+            }
+            context.setLineDash(phase: 0, lengths: [])
+        }
     }
 
     /// The left end of a character's baseline.
@@ -246,8 +262,19 @@ final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             line += 1
             guard start < storage.length || start == 0 else { break }
             guard let base = start < storage.length ? place(start) : nil else { continue }
+            // A folded line shows no number.
+            guard (storage.attribute(.room, at: start, effectiveRange: nil) as? LiveRoom)?.fixed != 0 else { continue }
+            if let open = folds[line - 1] {
+                let middle = CGPoint(x: origin.x - 13, y: origin.y + base.y - numberFont.xHeight * 0.7), size: CGFloat = 3.5
+                let arrow = UIBezierPath()
+                if open { arrow.move(to: CGPoint(x: middle.x - size, y: middle.y - size / 2)); arrow.addLine(to: CGPoint(x: middle.x, y: middle.y + size / 2)); arrow.addLine(to: CGPoint(x: middle.x + size, y: middle.y - size / 2)) }
+                else { arrow.move(to: CGPoint(x: middle.x - size / 2, y: middle.y - size)); arrow.addLine(to: CGPoint(x: middle.x + size / 2, y: middle.y)); arrow.addLine(to: CGPoint(x: middle.x - size / 2, y: middle.y + size)) }
+                arrow.lineWidth = 1.7; arrow.lineCapStyle = .round; arrow.lineJoinStyle = .round
+                (open ? colour : foldInk).setStroke()
+                arrow.stroke()
+            }
             let words = "\(line)" as NSString, size = words.size(withAttributes: look)
-            words.draw(at: CGPoint(x: origin.x - 10 - size.width, y: origin.y + base.y - numberFont.ascender), withAttributes: look)
+            words.draw(at: CGPoint(x: origin.x - 24 - size.width, y: origin.y + base.y - numberFont.ascender), withAttributes: look)
         }
     }
 }

@@ -24,6 +24,8 @@ enum WebPictures {
         return URLSession(configuration: c)
     }()
 
+    /// True once a web picture could not be had.
+    static func failed(_ target: String) -> Bool { (Core.json("webImage", ["dir": folder, "target": target, "enabled": enabled]) as? [String: Any])?["state"] as? String == "failed" }
     static func asset(_ target: String) -> Asset? {
         guard let state = Core.json("webImage", ["dir": folder, "target": target, "enabled": enabled]) as? [String: Any], let url = state["url"] as? String else { return nil }
         if state["state"] as? String == "start" { download(url) }

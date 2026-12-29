@@ -288,7 +288,7 @@ struct Layout {
             let height = 180 * max(size, 17) / 17
             let inner = with(width - 48)
             let title = inner.paragraph([ReadRun(text: alt.isEmpty ? host : alt, kind: "text", marks: 0)], size: size * 0.95, weight: 600, leading: 1.35, align: "center", at: 24)
-            let below = with(width - 48) { $0.ink = palette.muted }.paragraph([ReadRun(text: host, kind: "text", marks: 0)], size: size * 0.8, leading: 1.35, align: "center", at: 24)
+            let below = with(width - 48) { $0.ink = palette.muted }.paragraph([ReadRun(text: WebPictures.failed(target) ? String(localized: "Image could not be loaded") + " · " + host : host, kind: "text", marks: 0)], size: size * 0.8, leading: 1.35, align: "center", at: 24)
             let y = (height - title.frame.height - below.frame.height) / 2 + 14
             let box = BoxNode(CGRect(x: 0, y: 4, width: width, height: height), fill: palette.high, radius: 16,
                               [SymbolNode("photo", palette.muted, 22, centre: CGPoint(x: width / 2, y: y - 22)), title.moved(0, y), below.moved(0, y + title.frame.height + 2)],

@@ -2,6 +2,9 @@ import SwiftUI
 
 /// One note: read, or written as Source, with glass bars that step aside.
 struct NoteView: View {
+    @Environment(Router.self) private var router
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var windows
     @Bindable var note: NoteDocument
     @State private var settings = AppSettings.shared
     @State private var library = Library.shared
@@ -138,7 +141,7 @@ struct NoteView: View {
         .task { if UserDefaults.standard.string(forKey: "export") != nil { exporting = true } }
         #endif
         .onReceive(NotificationCenter.default.publisher(for: .command)) { command in
-            guard Router.shared.current === note, let id = command.object as? String else { return }
+            guard router === Router.shared, router.current === note, let id = command.object as? String else { return }
             act(id)
         }
         .onDisappear { note.settle(); library.remember(note) }
@@ -188,8 +191,9 @@ struct NoteView: View {
                 if !fullscreen { Toggle("Lock document to centre", systemImage: "lock", isOn: $settings.centreLock) }
                 if mode != "reader" { Button(settings.formatButtons ? "Hide formatting buttons" : "Show formatting buttons", systemImage: "textformat") { settings.formatButtons.toggle() } }
                 Divider()
+                if windows { Button("Open in new window", systemImage: "macwindow.badge.plus") { note.save(); openWindow(value: note.url) } }
                 Button("Rename note", systemImage: "pencil") { name = note.name; renaming = true }
-                Button("Reopen closed note", systemImage: "clock.arrow.circlepath") { if let last = library.reopen() { Router.shared.open(last) } }.disabled(library.closed.isEmpty)
+                Button("Reopen closed note", systemImage: "clock.arrow.circlepath") { if let last = library.reopen() { router.open(last) } }.disabled(library.closed.isEmpty)
                 Button("Close note", systemImage: "xmark") { if note.dirty, !settings.autosave { closing = true } else { close() } }
                 Divider()
                 Link(destination: URL(string: "https://github.com/YashMahawa/reze/issues/new")!) { Label("Report a bug", systemImage: "ladybug") }
@@ -200,7 +204,7 @@ struct NoteView: View {
         Menu {
             Section("Open notes") {
                 ForEach(library.open) { other in
-                    Button { Router.shared.swap(other) } label: { if other === note { Label(other.name, systemImage: "checkmark") } else { Text(other.name) } }
+                    Button { router.swap(other) } label: { if other === note { Label(other.name, systemImage: "checkmark") } else { Text(other.name) } }
                 }
             }
         } label: {
@@ -287,7 +291,7 @@ struct NoteView: View {
         }
     }
 
-    private func close() { library.close(note); Router.shared.closed() }
+    private func close() { library.close(note); router.closed() }
 
     private func setUp(_ page: ReadPage) {
         DispatchQueue.main.async { self.page = page; Agent.shared.page = page; finder.page = page; finder.keeper = writer.keeper; if finder.shown { finder.look() } }
@@ -335,7 +339,7 @@ struct NoteView: View {
                 let named = (Core.json("headingNamed", ["titles": titles, "fragment": name]) as? Int).flatMap { headings.indices.contains($0) ? headings[$0].last as? Int : nil }
                 if let place = named ?? Core.json("anchorOffset", ["markdown": next.text, "fragment": name]) as? Int { next.place = place; next.jump = place }
             }
-            Router.shared.open(next)
+            router.open(next)
         } else { say(String(localized: "Note not found")) }
     }
     private func peek(_ link: String) -> LinkPeek {

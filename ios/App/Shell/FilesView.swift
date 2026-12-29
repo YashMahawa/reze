@@ -3,6 +3,9 @@ import UniformTypeIdentifiers
 
 /// The open folder as a list: folders unfold in place.
 struct FilesView<Top: View>: View {
+    @Environment(Router.self) private var router
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var windows
     @ViewBuilder var top: () -> Top
     @State private var library = Library.shared
     @State private var picking: Picking?
@@ -19,7 +22,7 @@ struct FilesView<Top: View>: View {
                 ForEach(library.rows, id: \.entry.id) { row in line(row.entry, row.depth) }
             }
         }
-        .listStyle(.plain).themedList(!Router.shared.wide)
+        .listStyle(.plain).themedList(!router.wide)
         .overlay {
             if library.rows.isEmpty { ContentUnavailableView { Label("No notes here", systemImage: "folder") } description: { Text("Make a note with +, or open a folder.") } }
         }
@@ -48,7 +51,7 @@ struct FilesView<Top: View>: View {
         }
         .fileImporter(isPresented: Binding { picking != nil } set: { if !$0 { picking = nil } }, allowedContentTypes: picking == .folder ? [.folder] : [.markdown, .rezeNote, .plainText]) { [picking] result in
             guard case .success(let url) = result else { return }
-            if picking == .folder { withAnimation { library.openFolder(url) } } else { Router.shared.open(library.openNote(url)) }
+            if picking == .folder { withAnimation { library.openFolder(url) } } else { router.open(library.openNote(url)) }
         }
         .alert("New subfolder", isPresented: $naming) {
             TextField("Name", text: $name)
@@ -63,14 +66,14 @@ struct FilesView<Top: View>: View {
     }
 
     @ViewBuilder private func making(_ folder: URL?) -> some View {
-        Button("New Markdown note", systemImage: "square.and.pencil") { Router.shared.open(library.newNote(portable: false, in: folder)) }
-        Button("New portable note", systemImage: "doc.richtext") { Router.shared.open(library.newNote(portable: true, in: folder)) }
+        Button("New Markdown note", systemImage: "square.and.pencil") { router.open(library.newNote(portable: false, in: folder)) }
+        Button("New portable note", systemImage: "doc.richtext") { router.open(library.newNote(portable: true, in: folder)) }
         Button("New subfolder", systemImage: "folder.badge.plus") { folderIn = folder; name = ""; naming = true }
     }
 
     private func line(_ entry: Entry, _ depth: Int) -> some View {
         Button {
-            if entry.folder { withAnimation(.snappy) { library.toggle(entry) } } else { Router.shared.open(library.openNote(entry.url)) }
+            if entry.folder { withAnimation(.snappy) { library.toggle(entry) } } else { router.open(library.openNote(entry.url)) }
         } label: {
             HStack(spacing: 14) {
                 Image(systemName: entry.folder ? "folder.fill" : "doc.text").foregroundStyle(.tint).frame(width: 24)
@@ -87,7 +90,10 @@ struct FilesView<Top: View>: View {
         .listRowSeparator(.visible).listRowBackground(Color.clear)
         .accessibilityHint(entry.folder ? (library.expanded.contains(entry.id) ? Text("Expanded") : Text("Collapsed")) : Text(""))
         .contextMenu {
-            if entry.folder { making(entry.url); Divider() } else { ShareLink(item: entry.url) }
+            if entry.folder { making(entry.url); Divider() } else {
+                ShareLink(item: entry.url)
+                if windows { Button("Open in new window", systemImage: "macwindow.badge.plus") { openWindow(value: entry.url) } }
+            }
             Button("Rename", systemImage: "pencil") { name = entry.folder ? entry.name : entry.url.deletingPathExtension().lastPathComponent; renaming = entry }
         }
     }
@@ -96,6 +102,7 @@ extension FilesView where Top == EmptyView { init() { self.init(top: { EmptyView
 
 /// Notes opened before, pinned ones first.
 struct RecentView: View {
+    @Environment(Router.self) private var router
     @State private var library = Library.shared
     @State private var clearing = false
 
@@ -120,7 +127,7 @@ struct RecentView: View {
         }
     }
     private func line(_ note: RecentNote) -> some View {
-        Button { Router.shared.open(library.openRecent(note)) } label: {
+        Button { router.open(library.openRecent(note)) } label: {
             HStack(spacing: 14) {
                 Image(systemName: note.pinned ? "pin.fill" : "doc.text").foregroundStyle(.tint).frame(width: 24)
                 Text(note.name).foregroundStyle(.primary).lineLimit(2)
@@ -141,6 +148,7 @@ struct RecentView: View {
 
 /// Words across every note in the open folder.
 struct SearchView: View {
+    @Environment(Router.self) private var router
     struct Match: Identifiable { let id: Int; let line: Int; let place: Int; let words: AttributedString }
     struct Found: Identifiable { let url: URL; let matches: [Match]; let more: Bool; var id: String { url.path } }
 
@@ -157,7 +165,7 @@ struct SearchView: View {
             ForEach(found) { note in
                 Section {
                     ForEach(note.matches) { match in
-                        Button { Router.shared.open(library.openNote(note.url, place: match.place)) } label: {
+                        Button { router.open(library.openNote(note.url, place: match.place)) } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 12) {
                                 Text("\(match.line)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 24, alignment: .trailing)
                                 Text(match.words).foregroundStyle(.primary).lineLimit(3)

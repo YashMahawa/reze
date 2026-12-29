@@ -5,11 +5,10 @@ struct RezeApp: App {
     @Environment(\.scenePhase) private var phase
     init() { Core.start() }
     var body: some Scene {
-        WindowGroup {
-            Home()
+        WindowGroup(for: URL.self) { $url in
+            Home(asked: url)
                 .tint(AppSettings.shared.tint)
                 .preferredColorScheme(AppSettings.shared.scheme)
-                .onOpenURL { url in Router.shared.open(Library.shared.openNote(url)) }
         }
         .onChange(of: phase) { _, now in
             let library = Library.shared
@@ -23,7 +22,11 @@ struct RezeApp: App {
 /// Which tab shows, and the notes open over each.
 @Observable
 final class Router {
-    static let shared = Router()
+    /// The window last used: each has a router of its own.
+    static var shared: Router { active ?? spare }
+    @ObservationIgnored private static weak var active: Router?
+    private static let spare = Router()
+    func use() { Router.active = self }
     enum Place: Hashable { case files, recent, settings, search }
     var tab = Place.files
     var paths: [Place: [Shown]] = [:]
@@ -79,9 +82,14 @@ final class Router {
 
 struct Home: View {
     @Environment(\.horizontalSizeClass) private var width
-    @State private var router = Router.shared
+    @Environment(\.scenePhase) private var phase
+    /// The note a new window was opened for.
+    var asked: URL?
+    @State private var router = Router()
     @State private var library = Library.shared
     @State private var started = false
+    /// Only the first window starts where the last visit ended.
+    private static var launched = false
 
     var body: some View {
         Group {
@@ -111,9 +119,16 @@ struct Home: View {
         .task {
             guard !started else { return }
             started = true
-            Launch.run()
+            router.use()
+            if let asked { router.open(library.openNote(asked)) } else if !Self.launched { Launch.run() }
+            Self.launched = true
         }
-        .alert("Reze", isPresented: Binding { library.message != nil } set: { if !$0 { library.message = nil } }) { Button("OK") {} } message: { Text(library.message ?? "") }
+        .onOpenURL { url in router.use(); router.open(library.openNote(url)) }
+        .onDrop(of: Drops.types, isTargeted: nil) { router.use(); Drops.take($0, router); return true }
+        .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) { _ in if phase == .active { router.use() } }
+        .simultaneousGesture(TapGesture().onEnded { router.use() })
+        .environment(router)
+        .alert("Reze", isPresented: Binding { library.message != nil && router === Router.shared } set: { if !$0 { library.message = nil } }) { Button("OK") {} } message: { Text(library.message ?? "") }
     }
 
     private func stack<Root: View>(_ place: Router.Place, @ViewBuilder _ root: () -> Root) -> some View {
@@ -125,7 +140,7 @@ struct Home: View {
 
 /// iPad: files at the side, the note beside them.
 struct WideHome: View {
-    @State private var router = Router.shared
+    @Environment(Router.self) private var router
     @State private var sheet: Sheet?
     @State private var column = NavigationSplitViewVisibility.automatic
     enum Sheet: String, Identifiable { case search, recent, settings; var id: String { rawValue } }

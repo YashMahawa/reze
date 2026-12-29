@@ -213,6 +213,7 @@ struct WritingSettings: View {
 }
 
 struct FileSettings: View {
+    @Environment(Router.self) private var router
     @State private var library = Library.shared
     @State private var choosing = false
     @State private var settings = AppSettings.shared
@@ -226,7 +227,7 @@ struct FileSettings: View {
             } footer: { Text("With a folder open in Files, new notes go into that folder.") }
             .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { if case .success(let url) = $0 { library.setPlace(url) } }
             Section { Choice("On startup", "power", $settings.startup, [("restore", String(localized: "Last note")), ("new", String(localized: "New note"))]) }
-            Section { Button { if let url = Drafts.recover() { Router.shared.open(Library.shared.openNote(url)) } else { Library.shared.message = String(localized: "No deleted draft to recover") } } label: { Glyph("Recover last deleted draft", "arrow.uturn.backward") } } footer: { Text("Brings back changes you chose not to save, as a new note.") }
+            Section { Button { if let url = Drafts.recover() { router.open(Library.shared.openNote(url)) } else { Library.shared.message = String(localized: "No deleted draft to recover") } } label: { Glyph("Recover last deleted draft", "arrow.uturn.backward") } } footer: { Text("Brings back changes you chose not to save, as a new note.") }
         }
     }
 }
