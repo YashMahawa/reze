@@ -34,7 +34,7 @@ struct RecentNote: Codable, Identifiable, Equatable {
 @Observable
 final class Library {
     static let shared = Library()
-    static let extensions: Set<String> = ["md", "markdown", "mdown", "reze", "smd", "fmd"]
+    static let extensions: Set<String> = ["md", "markdown", "mdown", "reze", "smd", "fmd", "txt"]
 
     /// The open folder: the user's own, or Reze's in Files.
     private(set) var root: URL

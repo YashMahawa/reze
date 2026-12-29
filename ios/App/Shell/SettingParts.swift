@@ -132,29 +132,3 @@ struct SwatchDot: View {
     }
 }
 
-/// Reading fonts, each shown in itself.
-struct FontCards: View {
-    @State private var settings = AppSettings.shared
-    let families: [String], add: () -> Void
-    var body: some View {
-        ScrollViewReader { reader in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(ReadingSettings.fonts.map { ($0.0, $0.1) } + families.map { ($0, $0) }, id: \.0) { id, name in
-                        let on = settings.font == id
-                        Button { withAnimation(.snappy) { settings.font = id } } label: {
-                            card(on) { Text(verbatim: "Aa").font(Font(Fonts.font(id, 30, weight: 600))).foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary)) } name: { Text(name) }
-                        }.buttonStyle(TileStyle()).id(id).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                    Button(action: add) { card(false) { Image(systemName: "plus").font(.title2.weight(.medium)).foregroundStyle(.tint) } name: { Text("Import font…") } }.buttonStyle(TileStyle())
-                }.padding(.horizontal, 16).padding(.vertical, 12)
-            }.onAppear { reader.scrollTo(settings.font, anchor: .center) }
-        }.sensoryFeedback(.selection, trigger: settings.font)
-    }
-    private func card<Top: View, Name: View>(_ on: Bool, @ViewBuilder _ top: () -> Top, @ViewBuilder name: () -> Name) -> some View {
-        VStack(spacing: 6) { top().frame(height: 42); name().font(.caption).foregroundStyle(on ? .primary : .secondary).lineLimit(1).minimumScaleFactor(0.75) }
-            .padding(.horizontal, 8).frame(width: 106, height: 92)
-            .background(on ? AnyShapeStyle(.tint.opacity(0.12)) : AnyShapeStyle(.primary.opacity(0.045)), in: .rect(cornerRadius: 18, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.tint, lineWidth: 2).opacity(on ? 1 : 0) }
-    }
-}

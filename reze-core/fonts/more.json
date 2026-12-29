@@ -1,0 +1,224 @@
+{
+ "base": "https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/",
+ "fonts": [
+  {
+   "name": "Inter",
+   "kind": "sans",
+   "files": [
+    {
+     "path": "inter/Inter%5Bopsz%2Cwght%5D.ttf",
+     "size": 876576,
+     "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031"
+    },
+    {
+     "path": "inter/Inter-Italic%5Bopsz%2Cwght%5D.ttf",
+     "size": 906596,
+     "sha256": "acd98e64795781b2058f07b18475e0ecee2a0fe2b42a49e2f9e37d0d6bf66ce6"
+    }
+   ]
+  },
+  {
+   "name": "Source Sans 3",
+   "kind": "sans",
+   "files": [
+    {
+     "path": "sourcesans3/SourceSans3%5Bwght%5D.ttf",
+     "size": 646340,
+     "sha256": "042fe2cc0b933e328410d7acbd0aa6a1873dca5aef81875f4bc214b08825c7b9"
+    },
+    {
+     "path": "sourcesans3/SourceSans3-Italic%5Bwght%5D.ttf",
+     "size": 395372,
+     "sha256": "39e3ab05ccd7cb94907c31005bb5bec1d5432f0b096a2b782976e217a540eb6c"
+    }
+   ]
+  },
+  {
+   "name": "Open Sans",
+   "kind": "sans",
+   "files": [
+    {
+     "path": "opensans/OpenSans%5Bwdth%2Cwght%5D.ttf",
+     "size": 532636,
+     "sha256": "36643644f318a812aab2d2ed3bb98f8cf0872527f835fe9398d95fe6b9adb878"
+    },
+    {
+     "path": "opensans/OpenSans-Italic%5Bwdth%2Cwght%5D.ttf",
+     "size": 583992,
+     "sha256": "fe269381e992f32e135801740998544d6235061e37c93ec067ad2be3edd5b17b"
+    }
+   ]
+  },
+  {
+   "name": "Nunito",
+   "kind": "sans",
+   "files": [
+    {
+     "path": "nunito/Nunito%5Bwght%5D.ttf",
+     "size": 276932,
+     "sha256": "bb55a5ca5c2042335b3991af27c4d0705d0ef41cac6164ac737fd8f2a1e85207"
+    },
+    {
+     "path": "nunito/Nunito-Italic%5Bwght%5D.ttf",
+     "size": 281832,
+     "sha256": "b520cc871868b0acfca1beda875df7f4a44ebce914f8a89f83977fc9c09529c8"
+    }
+   ]
+  },
+  {
+   "name": "Figtree",
+   "kind": "sans",
+   "files": [
+    {
+     "path": "figtree/Figtree%5Bwght%5D.ttf",
+     "size": 62712,
+     "sha256": "26ad3db9b31ff7dde67a91ff515d022d2f495cd506590699cf264f0bfe6fb714"
+    },
+    {
+     "path": "figtree/Figtree-Italic%5Bwght%5D.ttf",
+     "size": 62632,
+     "sha256": "94dec1f18b9275d69e8b4a91b6514bdc18199048347e1c36e1285b11b0b87653"
+    }
+   ]
+  },
+  {
+   "name": "Lexend",
+   "kind": "sans",
+   "files": [
+    {
+     "path": "lexend/Lexend%5Bwght%5D.ttf",
+     "size": 175756,
+     "sha256": "3add53e641fbc81da64da4bb254285e2831b52b029527bc0714e2b9610832ee6"
+    }
+   ]
+  },
+  {
+   "name": "Atkinson Hyperlegible Next",
+   "kind": "sans",
+   "files": [
+    {
+     "path": "atkinsonhyperlegiblenext/AtkinsonHyperlegibleNext%5Bwght%5D.ttf",
+     "size": 114552,
+     "sha256": "5a455d1cfa099b601ab70751bb9673e8fe1854dc4500c80e1a220d0d75e31745"
+    },
+    {
+     "path": "atkinsonhyperlegiblenext/AtkinsonHyperlegibleNext-Italic%5Bwght%5D.ttf",
+     "size": 123916,
+     "sha256": "ce9cffed32742ad2d9238c561a93220385e5934cdc02b8eb4097a50efa957dc6"
+    }
+   ]
+  },
+  {
+   "name": "Literata",
+   "kind": "serif",
+   "files": [
+    {
+     "path": "literata/Literata%5Bopsz%2Cwght%5D.ttf",
+     "size": 955132,
+     "sha256": "b41138c9373112f32abb589cc22e8674b06ed4048b0c513be922bdd26f274440"
+    },
+    {
+     "path": "literata/Literata-Italic%5Bopsz%2Cwght%5D.ttf",
+     "size": 902728,
+     "sha256": "d483dfaeba9cbf4ce71d32a52ee65df82f7e35b15fff8d1011cdb242d1fcd465"
+    }
+   ]
+  },
+  {
+   "name": "Source Serif 4",
+   "kind": "serif",
+   "files": [
+    {
+     "path": "sourceserif4/SourceSerif4%5Bopsz%2Cwght%5D.ttf",
+     "size": 1209508,
+     "sha256": "97b2d4da6e3cb494b5a1e66ae176914d852ccabef49e0c02c0df25f3e39aca0b"
+    },
+    {
+     "path": "sourceserif4/SourceSerif4-Italic%5Bopsz%2Cwght%5D.ttf",
+     "size": 855432,
+     "sha256": "15fbc7e4679489a501998c3669272637a6646388ef7e4bd77eebb5bf967a1f42"
+    }
+   ]
+  },
+  {
+   "name": "Lora",
+   "kind": "serif",
+   "files": [
+    {
+     "path": "lora/Lora%5Bwght%5D.ttf",
+     "size": 212196,
+     "sha256": "822a6621ccbe8d97d20ac88c1c41f5615c9c2c202eaa75f272cd452aac6475a7"
+    },
+    {
+     "path": "lora/Lora-Italic%5Bwght%5D.ttf",
+     "size": 221232,
+     "sha256": "22d8d8854b53807aa664ca34f2031a9ed57a1d0dea296b8b96cdd3aad937a2b3"
+    }
+   ]
+  },
+  {
+   "name": "Newsreader",
+   "kind": "serif",
+   "files": [
+    {
+     "path": "newsreader/Newsreader%5Bopsz%2Cwght%5D.ttf",
+     "size": 451664,
+     "sha256": "8a08d13f8a6c0d51be379a60af84f945f65369a67e509ee3c3bdcc421254d7c1"
+    },
+    {
+     "path": "newsreader/Newsreader-Italic%5Bopsz%2Cwght%5D.ttf",
+     "size": 495684,
+     "sha256": "796668611f80b64d5adf182fde3b6f29ed83b4e7cbec7b96937e84ac01364792"
+    }
+   ]
+  },
+  {
+   "name": "EB Garamond",
+   "kind": "serif",
+   "files": [
+    {
+     "path": "ebgaramond/EBGaramond%5Bwght%5D.ttf",
+     "size": 851176,
+     "sha256": "ef9512f92f6d579e5dc75af59a5a4b1b8b47d2eda89e00b954d44520e5369027"
+    },
+    {
+     "path": "ebgaramond/EBGaramond-Italic%5Bwght%5D.ttf",
+     "size": 754468,
+     "sha256": "bba2c4499c93c9612b90b9825d32b07da52fce2fe57562a1eb6b833553f93c4e"
+    }
+   ]
+  },
+  {
+   "name": "Crimson Pro",
+   "kind": "serif",
+   "files": [
+    {
+     "path": "crimsonpro/CrimsonPro%5Bwght%5D.ttf",
+     "size": 246324,
+     "sha256": "16aa9fb7300a93637da51fac03a071b2ff08b6bbf65f99c794c25f040b58af6a"
+    },
+    {
+     "path": "crimsonpro/CrimsonPro-Italic%5Bwght%5D.ttf",
+     "size": 253176,
+     "sha256": "a74dc11dcf2fbb1452064e42395a40a907ca630b49cff86012223785e52b2559"
+    }
+   ]
+  },
+  {
+   "name": "Bitter",
+   "kind": "serif",
+   "files": [
+    {
+     "path": "bitter/Bitter%5Bwght%5D.ttf",
+     "size": 328636,
+     "sha256": "ef2b9a711fb02f1e5823b34da1b7450e0fc76793b7d733a8b41006e24916d4a7"
+    },
+    {
+     "path": "bitter/Bitter-Italic%5Bwght%5D.ttf",
+     "size": 317652,
+     "sha256": "5e6e0af503171c9d7b4be7a22c16f474d7a638cf83a80051d825bcc58d664bc3"
+    }
+   ]
+  }
+ ]
+}

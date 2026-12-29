@@ -93,7 +93,7 @@ struct ThemeSettings: View {
         }
         .alert("Reze", isPresented: Binding { failed != nil } set: { if !$0 { failed = nil } }) { Button("OK") {} } message: { Text(failed ?? "") }
         .alert("Rename", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }) {
-            TextField("Theme name", text: $name)
+            TextField("Theme name", text: $name).autocorrectionDisabled()
             Button("Cancel", role: .cancel) {}
             Button("Rename") { if let at = settings.savedThemes.firstIndex(where: { $0.id == renaming?.id }), !name.isEmpty { settings.savedThemes[at].name = String(name.prefix(80)) } }
         }

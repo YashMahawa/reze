@@ -164,17 +164,20 @@ struct AppearanceSettings: View {
 
 struct ReadingSettings: View {
     @State private var settings = AppSettings.shared
-    static let fonts = [("Manrope", "Manrope"), ("system", "San Francisco"), ("serif", "Noto Serif"), ("mono", "JetBrains Mono")]
-    static func name(_ id: String) -> String { fonts.first { $0.0 == id }?.1 ?? id }
-    @State private var families = FontLibrary.families
-    @State private var importing = false
-    @State private var failed: String?
+    static func name(_ id: String) -> String { FontPage.own.first { $0.0 == id }?.1 ?? id }
     private let pictures: [(String, String)] = [("original", String(localized: "Original (off)")), ("invert-dark", String(localized: "Invert in dark themes")), ("auto", String(localized: "Auto adapt to theme")), ("monochrome", String(localized: "Theme monochrome")), ("contrast", String(localized: "Separate from theme"))]
     var body: some View {
         @Bindable var settings = settings
         ThemedForm {
             Section { SamplePage().listRowInsets(EdgeInsets()) }
-            Section("Reading font") { FontCards(families: families) { importing = true }.listRowInsets(EdgeInsets()) }
+            Section {
+                NavigationLink { FontPage() } label: {
+                    HStack(spacing: 14) {
+                        Text(verbatim: "Aa").font(Font(Fonts.font(settings.font, 24, weight: 600))).foregroundStyle(.tint).frame(width: 40)
+                        VStack(alignment: .leading, spacing: 2) { Text("Reading font"); Text(verbatim: Self.name(settings.font)).font(.subheadline).foregroundStyle(.secondary) }
+                    }.padding(.vertical, 4)
+                }
+            }
             Section("Page") {
                 Amount(name: "Text size", value: "\(Int(settings.size)) pt", small: Image(systemName: "textformat.size.smaller"), large: Image(systemName: "textformat.size.larger"), to: $settings.size, range: 12...28, step: 1)
                 Amount(name: "Reading width", value: "\(Int(settings.widthPercent))%", small: Image(systemName: "arrow.right.and.line.vertical.and.arrow.left"), large: Image(systemName: "arrow.left.and.line.vertical.and.arrow.right"), to: $settings.widthPercent, range: 50...150, step: 5)
@@ -193,11 +196,6 @@ struct ReadingSettings: View {
                 Toggle(isOn: $settings.webImages) { Glyph("Web images", "globe") }
             } header: { Text("From the web") } footer: { Text("Downloaded when shown and kept on this device. Off, nothing is fetched.") }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.font]) { result in
-            guard let url = try? result.get() else { return }
-            do { settings.font = try FontLibrary.add(url); families = FontLibrary.families } catch { failed = error.localizedDescription }
-        }
-        .alert("Reze", isPresented: Binding { failed != nil } set: { if !$0 { failed = nil } }) { Button("OK") {} } message: { Text(failed ?? "") }
     }
 }
 

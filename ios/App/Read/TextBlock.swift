@@ -186,9 +186,15 @@ final class TextBlock {
 
     // MARK: Drawing
 
+    /// The formulas set in the lines.
+    var formulas: [Formula] {
+        var out: [Formula] = []
+        text.enumerateAttribute(.math, in: NSRange(location: 0, length: text.length)) { value, _, _ in if let slot = value as? MathSlot { out.append(slot.formula) } }
+        return out
+    }
     /// Draws the lines crossing `clip`. Gives false when a formula is still to be drawn.
     @discardableResult
-    func draw(in context: CGContext, clip: CGRect = .infinite, marks: () -> Void = {}) -> Bool {
+    func draw(in context: CGContext, clip: CGRect = .infinite, sharp: [String: Core.Drawn] = [:], marks: () -> Void = {}) -> Bool {
         var complete = true
         text.enumerateAttribute(.wash, in: NSRange(location: 0, length: text.length)) { value, range, _ in
             guard let wash = value as? UIColor else { return }
@@ -201,16 +207,19 @@ final class TextBlock {
         marks()
         for line in lines where line.top < clip.maxY && line.top + line.height > clip.minY {
             context.saveGState()
-            context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
             context.setFillColor(color.cg)
-            context.textPosition = CGPoint(x: line.x, y: line.baseline)
+            // The page is turned, not the letters: a leaning font would lean back.
+            context.translateBy(x: line.x, y: line.baseline)
+            context.scaleBy(x: 1, y: -1)
+            context.textMatrix = .identity
+            context.textPosition = .zero
             CTLineDraw(line.line, context)
             context.restoreGState()
             text.enumerateAttribute(.math, in: line.range) { value, range, _ in
                 guard let slot = value as? MathSlot else { return }
                 let x = line.x + CGFloat(CTLineGetOffsetForStringIndex(line.line, range.location, nil))
                 let place = CGRect(origin: CGPoint(x: x, y: line.baseline - slot.ascent), size: slot.size)
-                guard let picture = slot.formula.drawn else { complete = false; return }
+                guard let picture = sharp[slot.formula.key] ?? slot.formula.drawn else { complete = false; return }
                 UIGraphicsPushContext(context)
                 UIImage(cgImage: picture.image).draw(in: place)
                 UIGraphicsPopContext()

@@ -2,13 +2,14 @@ import UIKit
 
 /// Selecting words on the read page the way iOS does: its own handles, loupe
 /// and menu, over the page's texts read as one.
-final class ReadSelection: UIView, UITextInput {
+final class ReadSelection: UIView, UITextInput, UIGestureRecognizerDelegate {
     private unowned let page: ReadPage
     private struct Piece { let node: TextNode; let origin: CGPoint; let start: Int; var end: Int { start + node.block.text.length } }
     private var pieces: [Piece] = []
     private var text = NSMutableString()
     private var stale = true
     private let interaction = UITextInteraction(for: .nonEditable)
+    private weak var twice: UITapGestureRecognizer?
     private var chosen = NSRange(location: 0, length: 0)
 
     final class Place: UITextPosition { let at: Int; init(_ at: Int) { self.at = at } }
@@ -35,8 +36,22 @@ final class ReadSelection: UIView, UITextInput {
         backgroundColor = .clear
         interaction.textInput = self
         addInteraction(interaction)
+        // A double tap on a table copies it as a picture; elsewhere it takes a word.
+        let twice = UITapGestureRecognizer(target: self, action: #selector(tappedTwice))
+        twice.numberOfTapsRequired = 2
+        twice.delegate = self
+        addGestureRecognizer(twice)
+        for own in interaction.gesturesForFailureRequirements { own.require(toFail: twice) }
+        self.twice = twice
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { gesture !== twice || page.table(at: convert(touch.location(in: self), to: page.content)) != nil }
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { gesture === twice && other.view === self && other is UITapGestureRecognizer }
+    @objc private func tappedTwice(_ gesture: UITapGestureRecognizer) {
+        _ = clear()
+        page.table(at: convert(gesture.location(in: self), to: page.content))?.doubleTapped?()
+    }
 
     /// The page was laid out again.
     func renew() { stale = true; _ = clear() }
@@ -176,6 +191,15 @@ final class ReadSelection: UIView, UITextInput {
 }
 
 extension ReadPage {
+    func table(at point: CGPoint) -> TableView? {
+        var found: TableView?
+        func visit(_ view: UIView) {
+            guard found == nil, view !== selection, !view.isHidden, view.bounds.contains(view.convert(point, from: content)) else { return }
+            if let table = view as? TableView { found = table } else { view.subviews.forEach(visit) }
+        }
+        visit(content)
+        return found
+    }
     /// Whether something of its own answers a tap there: a link, a button, a box.
     func takes(_ point: CGPoint) -> Bool {
         var takes = false

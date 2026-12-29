@@ -98,7 +98,8 @@ final class ChartView: UIView {
         }
     }
 
-    private final class PlotView: UIView {
+    private final class PlotView: UIView, Magnified {
+        func magnify(_ page: ReadPage) { contentScaleFactor = pixels(page); setNeedsDisplay() }
         private var chart: Chart?, style: ReadStyle?
         func show(_ chart: Chart, _ style: ReadStyle) { self.chart = chart; self.style = style; setNeedsDisplay() }
         override func draw(_ rect: CGRect) {

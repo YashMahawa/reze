@@ -28,6 +28,8 @@ targets:
         buildPhase: resources
       - path: ../reze-core/fonts/NotoSerif.ttf
         buildPhase: resources
+      - path: ../reze-core/fonts/more.json
+        buildPhase: resources
       - path: ../public/palettes
         type: folder
         buildPhase: resources
@@ -84,6 +86,14 @@ targets:
             LSHandlerRank: Owner
             CFBundleTypeRole: Editor
             LSItemContentTypes: [dev.agichaos.reze.note]
+          - CFBundleTypeName: Text
+            LSHandlerRank: Alternate
+            CFBundleTypeRole: Editor
+            LSItemContentTypes: [public.plain-text]
+          - CFBundleTypeName: Picture for a note
+            LSHandlerRank: Alternate
+            CFBundleTypeRole: Viewer
+            LSItemContentTypes: [public.image]
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: dev.agichaos.reze.note
             UTTypeDescription: Portable Reze note

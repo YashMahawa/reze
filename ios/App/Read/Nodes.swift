@@ -130,7 +130,7 @@ final class PictureNode: Node {
     override func makeView(_ page: ReadPage) -> UIView { PictureView(self, page) }
 }
 
-final class PictureView: UIImageView {
+final class PictureView: UIImageView, Magnified {
     /// Find's words in the drawing, as parts of its size.
     var marks: [CGRect] = [] {
         didSet {
@@ -165,10 +165,23 @@ final class PictureView: UIImageView {
             addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
         }
         let key = Pictures.key(node.source, node.style, width: node.width, body: node.body)
-        if let ready = Pictures.cached(key) { image = UIImage(cgImage: ready.image); return }
+        if let ready = Pictures.cached(key) { image = UIImage(cgImage: ready.image); magnify(page); return }
         ReadPage.drawing.async { [weak self] in
             let made = Pictures.load(node.source, node.style, width: node.width, body: node.body)
-            DispatchQueue.main.async { if let made { self?.image = UIImage(cgImage: made.image) } }
+            DispatchQueue.main.async { if let made, let self { self.image = UIImage(cgImage: made.image); if let page = self.page { self.magnify(page) } } }
+        }
+    }
+    private var shown: CGFloat = 0
+    func magnify(_ page: ReadPage) {
+        var style = node.style
+        style.display = pixels(page)
+        guard style.display != shown, shown > 0 || style.display > node.style.display else { return }
+        shown = style.display
+        let node = node
+        ReadPage.drawing.async { [weak self] in
+            guard DispatchQueue.main.sync(execute: { self?.shown == style.display }) else { return }
+            let made = Pictures.load(node.source, style, width: node.width, body: node.body)
+            DispatchQueue.main.async { if let made, let self, self.shown == style.display { self.image = UIImage(cgImage: made.image) } }
         }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -204,7 +217,7 @@ final class TaskNode: Node {
     override func makeView(_ page: ReadPage) -> UIView { TaskView(self, page) }
 }
 
-final class TaskView: UIView {
+final class TaskView: UIView, Magnified {
     private let node: TaskNode
     private weak var page: ReadPage?
     init(_ node: TaskNode, _ page: ReadPage) {
@@ -219,6 +232,7 @@ final class TaskView: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc private func tapped() { if let action = node.action { page?.act(action) } }
+    func magnify(_ page: ReadPage) { contentScaleFactor = pixels(page); setNeedsDisplay() }
     // The box is small; a finger is not.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { node.action != nil && bounds.insetBy(dx: -14, dy: -12).contains(point) }
     override func draw(_ rect: CGRect) { Self.paint(node, bounds) }
@@ -283,8 +297,15 @@ final class ButtonNode: Node {
     }
 }
 
+/// What draws itself again at a magnified page's own pixels, as print would.
+protocol Magnified: UIView { func magnify(_ page: ReadPage) }
+extension UIView {
+    /// Pixels for a point at this zoom, held back where the view would take too much memory.
+    func pixels(_ page: ReadPage) -> CGFloat { max(page.style?.display ?? 3, min(page.sharpness, (16_000_000 / max(bounds.width * bounds.height, 1)).squareRoot())) }
+}
+
 /// Draws one text of the page.
-final class TextView: UIView {
+final class TextView: UIView, Magnified {
     let node: TextNode
     private weak var page: ReadPage?
     /// Find's marks and the selection, drawn under the words.
@@ -297,17 +318,33 @@ final class TextView: UIView {
         super.init(frame: node.frame.insetBy(dx: -4, dy: -4))
         isOpaque = false
         contentMode = .redraw
-        contentScaleFactor = page.sharpness
+        magnify(page)
         isAccessibilityElement = true
         accessibilityLabel = node.block.text.string
         page.shown(self)
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private var sharp: [String: Core.Drawn] = [:], made: CGFloat = 1
+    func magnify(_ page: ReadPage) {
+        guard let display = page.style?.display else { return }
+        let wanted = pixels(page), zoom = wanted / display
+        if contentScaleFactor != wanted { contentScaleFactor = wanted; setNeedsDisplay() }
+        guard zoom != made else { return }
+        made = zoom
+        let formulas = node.block.formulas
+        guard zoom > 1, !formulas.isEmpty else { sharp = [:]; return }
+        ReadPage.drawing.async { [weak self] in
+            // Several pinches may follow each other: only the last one counts.
+            guard DispatchQueue.main.sync(execute: { self?.made == zoom }) else { return }
+            let set = Formulas.magnified(formulas, zoom)
+            DispatchQueue.main.async { if let self, self.made == zoom { self.sharp = set; self.setNeedsDisplay() } }
+        }
+    }
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
         context.translateBy(x: 4, y: 4)
-        node.block.draw(in: context, clip: rect.offsetBy(dx: -4, dy: -4)) {
+        node.block.draw(in: context, clip: rect.offsetBy(dx: -4, dy: -4), sharp: sharp) {
             for (box, colour) in marks { context.setFillColor(colour.cg); context.addPath(CGPath(roundedRect: box, cornerWidth: 3, cornerHeight: 3, transform: nil)); context.fillPath() }
         }
     }

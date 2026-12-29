@@ -49,7 +49,7 @@ final class AppSettings {
         func flag(_ key: String, _ own: Bool) -> Bool { d.object(forKey: key) as? Bool ?? own }
         func number(_ key: String, _ own: Double) -> Double { d.object(forKey: key) as? Double ?? own }
         theme = text("theme", "system"); fullscreenTheme = text("fullscreenTheme", "system"); accent = text("accent", "red")
-        motion = flag("motion", true); font = text("font", "Manrope"); size = number("size", 15); lineHeight = number("lineHeight", 1.65)
+        motion = flag("motion", true); font = text("font", "Manrope"); size = number("size", 16); lineHeight = number("lineHeight", 1.65)
         widthPercent = number("widthPercent", 90); restorePosition = flag("restorePosition", true)
         imageAppearance = text("imageAppearance", "auto"); svgAppearance = text("svgAppearance", "auto"); breakEquations = flag("breakEquations", false)
         webImages = flag("webImages", true); startup = text("startup", "restore"); autosave = flag("autosave", true)

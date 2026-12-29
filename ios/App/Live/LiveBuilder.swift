@@ -585,8 +585,11 @@ final class LiveBuilder {
                 slot(LiveSlot("icon|\(kind)|\(titled)|\(size)|\(accent.hex)", width: side + 8 + (titled ? 0 : CGFloat(CTLineGetTypographicBounds(words, nil, nil, nil))), ascent: 0, descent: 0) { context, place in
                     if let icon { icon.draw(at: CGPoint(x: place.x + (side - icon.size.width) / 2, y: place.y - high - icon.size.height / 2)) }
                     context.saveGState()
-                    context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-                    context.textPosition = CGPoint(x: place.x + side + 8, y: place.y)
+                    // The page is turned, not the letters: a leaning font would lean back.
+                    context.translateBy(x: place.x + side + 8, y: place.y)
+                    context.scaleBy(x: 1, y: -1)
+                    context.textMatrix = .identity
+                    context.textPosition = .zero
                     CTLineDraw(words, context)
                     context.restoreGState()
                 }, range)

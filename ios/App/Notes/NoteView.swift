@@ -113,7 +113,7 @@ struct NoteView: View {
         .sheet(isPresented: $contents) { ContentsSheet(note: note) { go(to: $0) } }
         .sheet(isPresented: $exporting) { ExportSheet(note: note) }
         .alert("Rename note", isPresented: $renaming) {
-            TextField("Name", text: $name)
+            TextField("Name", text: $name).autocorrectionDisabled()
             Button("Cancel", role: .cancel) {}
             Button("Rename") { library.rename(note.url, to: name) }
         }

@@ -54,12 +54,12 @@ struct FilesView<Top: View>: View {
             if picking == .folder { withAnimation { library.openFolder(url) } } else { router.open(library.openNote(url)) }
         }
         .alert("New subfolder", isPresented: $naming) {
-            TextField("Name", text: $name)
+            TextField("Name", text: $name).autocorrectionDisabled()
             Button("Cancel", role: .cancel) {}
             Button("Create") { if !name.isEmpty { library.newFolder(name, in: folderIn) } }
         }
         .alert("Rename", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }, presenting: renaming) { entry in
-            TextField("Name", text: $name)
+            TextField("Name", text: $name).autocorrectionDisabled()
             Button("Cancel", role: .cancel) {}
             Button("Rename") { withAnimation { library.rename(entry.url, to: name) } }
         }

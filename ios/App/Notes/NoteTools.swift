@@ -80,7 +80,7 @@ struct NoteSheets: ViewModifier {
                 }.joined(separator: "\n\n"))
             }
             .fileExporter(isPresented: on(.saveAs), document: tool == .saveAs ? PackedNote(note) : nil, contentType: note.portable ? UTType.rezeNote : UTType.markdown, defaultFilename: note.name) { result in
-                if case .success(let url) = result { router.open(Library.shared.openNote(url)) } else if case .failure(let error) = result { Library.shared.message = error.localizedDescription }
+                if case .success(let url) = result { Library.shared.refresh(); router.open(Library.shared.openNote(url)) } else if case .failure(let error) = result { Library.shared.message = error.localizedDescription }
             }
             .sheet(item: $repairs) { found in
                 RepairReview(found.list, more: found.more) { indices in

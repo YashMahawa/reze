@@ -126,7 +126,7 @@ struct Home: View {
             if ProcessInfo.processInfo.arguments.contains("-windows") { try? "\(UIApplication.shared.connectedScenes.count) \(asked?.lastPathComponent ?? "-")\n".write(toFile: "/tmp/peek/windows", atomically: true, encoding: .utf8) }
             #endif
         }
-        .onOpenURL { url in router.use(); router.open(library.openNote(url)) }
+        .onOpenURL { url in router.use(); Drops.open(url, router) }
         .onDrop(of: Drops.types, isTargeted: nil) { router.use(); Drops.take($0, router); return true }
         .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) { _ in if phase == .active { router.use() } }
         .environment(router)

@@ -34,8 +34,26 @@ enum Drops {
                 let data: Data? = await withCheckedContinuation { back in _ = one.loadDataRepresentation(forTypeIdentifier: own.identifier) { data, _ in back.resume(returning: data) } }
                 if let data { out.append(shared(data, own.preferredFilenameExtension?.lowercased() ?? "jpg", (one.suggestedName as NSString?)?.deletingPathExtension ?? "image")) }
             }
-            if !out.isEmpty { NotificationCenter.default.post(name: .dropped, object: out, userInfo: ["router": router]) }
+            place(out, router)
         }
+    }
+    /// Into the note on screen, or a new one when none is open.
+    @MainActor static func place(_ pictures: [Picture], _ router: Router) {
+        guard !pictures.isEmpty else { return }
+        let send = { NotificationCenter.default.post(name: .dropped, object: pictures, userInfo: ["router": router]) }
+        if router.current != nil { return send() }
+        router.open(Library.shared.newNote(portable: false))
+        // The note's page listens once it is up.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: send)
+    }
+    /// A file another app gives to Reze: a note opens, a picture goes into the note.
+    @MainActor static func open(_ url: URL, _ router: Router) {
+        guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true else { return router.open(Library.shared.openNote(url)) }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do { place([shared(try Data(contentsOf: url), url.pathExtension.lowercased(), url.deletingPathExtension().lastPathComponent)], router) } catch { Library.shared.message = error.localizedDescription }
+        // "Open in" leaves a copy of its own; the note keeps its picture itself.
+        if url.path.contains("/Documents/Inbox/") { try? FileManager.default.removeItem(at: url) }
     }
     /// A picture in a format every Reze opens: the camera's own does not open on the other platforms.
     static func shared(_ data: Data, _ ending: String, _ name: String) -> Picture {

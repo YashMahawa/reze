@@ -242,6 +242,11 @@ class ReadPage: UIView, UIScrollViewDelegate {
         #if DEBUG
         if done, !shownOff, let kind = UserDefaults.standard.string(forKey: "open") { shownOff = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.showOff(kind) } }
         #endif
+        #if DEBUG
+        if done, let zoom = UserDefaults.standard.string(forKey: "zoom").flatMap(Double.init), scroll.zoomScale == 1 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.scroll.setZoomScale(zoom, animated: false); self.scrollViewDidEndZooming(self.scroll, with: self.content, atScale: zoom) }
+        }
+        #endif
         if let wanted = wantedPlace { wantedPlace = nil; go(to: wanted, animated: false) }
     }
     private var placedOnce: Int?
@@ -268,7 +273,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
     private func showRows() {
         guard style != nil else { return }
         let zoom = scroll.zoomScale
-        let top = scroll.contentOffset.y / zoom - 18, bottom = top + bounds.height / zoom, spare = bounds.height * 0.6
+        let top = scroll.contentOffset.y / zoom - 18, bottom = top + bounds.height / zoom, spare = bounds.height * 0.6 / zoom
         var wanted: Set<Int> = []
         if !card.isEmpty, top - spare < cardHeight { wanted.insert(-1) }
         // The first row reaching into the window, by halves.
@@ -288,6 +293,7 @@ class ReadPage: UIView, UIScrollViewDelegate {
                 let view = UIView(frame: frame)
                 for node in nodes { view.addSubview(node.makeView(self)) }
                 content.insertSubview(view, at: 0)
+                if scroll.zoomScale > 1 { magnify(view) }
                 views[index] = (view, identity(index))
             }
         }
@@ -445,14 +451,16 @@ class ReadPage: UIView, UIScrollViewDelegate {
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         centre()
-        // Words are drawn again at the new scale, so they stay sharp.
+        // Words, formulas and drawings are made again at the new scale, so they stay sharp.
+        // Half steps: a small pinch does not draw everything again.
         guard let display = style?.display else { return }
-        sharpness = display * min(max(scale, 1), 3)
-        func sharpen(_ view: UIView) {
-            if let text = view as? TextView { text.contentScaleFactor = sharpness; text.setNeedsDisplay() }
-            view.subviews.forEach(sharpen)
-        }
-        sharpen(content)
+        sharpness = display * max((scale * 2 - 0.05).rounded(.up) / 2, 1)
+        showRows()
+        magnify(content)
+    }
+    private func magnify(_ view: UIView) {
+        (view as? Magnified)?.magnify(self)
+        view.subviews.forEach(magnify)
     }
 
     // MARK: Actions

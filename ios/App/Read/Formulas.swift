@@ -67,6 +67,20 @@ enum Formulas {
         }
     }
 
+    /// Formulas set again for a magnified page. The page's text views hold them, so
+    /// they go when the row does.
+    static func magnified(_ formulas: [Formula], _ zoom: CGFloat) -> [String: Core.Drawn] {
+        var out: [String: Core.Drawn] = [:], seen = Set<String>()
+        for group in Dictionary(grouping: formulas.filter { $0.pixels != nil && seen.insert($0.key).inserted }, by: { "\($0.scale)|\($0.ink)" }).values {
+            for start in stride(from: 0, to: group.count, by: 16) {
+                let some = Array(group[start..<min(start + 16, group.count)])
+                let made = Core.pictures("formulas", ["snippets": some.map { ["tex": $0.tex, "display": $0.display] }, "scale": some[0].scale * zoom, "ink": some[0].ink])
+                for (index, formula) in some.enumerated() where index < made.count { out[formula.key] = made[index] }
+            }
+        }
+        return out
+    }
+
     fileprivate static func picture(_ formula: Formula) -> Core.Drawn? {
         if let box = pictures.object(forKey: formula.key as NSString) { return box.drawn }
         guard formula.pixels != nil else { return nil }
