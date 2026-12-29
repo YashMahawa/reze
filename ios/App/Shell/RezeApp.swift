@@ -14,7 +14,7 @@ struct RezeApp: App {
         .onChange(of: phase) { _, now in
             let library = Library.shared
             // The relay's socket lives only while Reze is on screen.
-            if now == .active { Agent.shared.connect() } else if now == .background { Agent.shared.pause() }
+            if now == .active { Agent.shared.connect(); Updates.shared.appeared() } else if now == .background { Agent.shared.pause() }
             if now == .active { library.refresh(); library.open.forEach { $0.refresh() } } else { library.open.forEach { $0.settle(); library.remember($0) } }
         }
     }

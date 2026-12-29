@@ -37,6 +37,8 @@ targets:
       - path: ../public/welcome
         type: folder
         buildPhase: resources
+      - path: ../packaging/keys/update-signing.pub
+        buildPhase: resources
       - path: ../docs/THEMING.md
         buildPhase: resources
       - path: ../desktop/gpui/sounds/meow.wav
@@ -60,6 +62,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIAppFonts: [Manrope.ttf, JetBrainsMono.ttf, NotoSerif.ttf]
+        LSApplicationQueriesSchemes: [sidestore]
         NSCameraUsageDescription: Reze uses the camera to scan a pairing code from your other device.
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
         LSSupportsOpeningDocumentsInPlace: true

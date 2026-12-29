@@ -72,6 +72,7 @@ struct AboutSettings: View {
                     Text(verbatim: "© Yash Mahawar · MIT License").font(.footnote).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity).padding(.vertical, 10)
             }
+            UpdateSection()
             Section {
                 link("Website", "globe", "https://reze.agichaos.dev")
                 link("Source code", "chevron.left.forwardslash.chevron.right", "https://github.com/YashMahawa/reze")
