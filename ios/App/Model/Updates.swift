@@ -352,7 +352,7 @@ struct SigningGuide: View {
                 step(1, "Install SideStore once", "This is the only step with a computer: Windows, Mac or Linux. SideStore's page shows how, with your own free Apple Account.")
                 step(2, "Set up its connection", "Install WireGuard from the App Store and add the settings SideStore's page gives you. It stays on the phone and lets it sign its own apps.")
                 step(3, "Install Reze in SideStore", "Add the file from Downloads, or use Install with SideStore here after an update.")
-                step(4, "Refresh before 7 days pass", "On Wi-Fi, with the connection on, tap Refresh All in SideStore. No computer is needed.")
+                step(4, "Refresh before 7 days pass", "On Wi-Fi, with the connection on, tap Refresh All in SideStore. No computer is needed. Reze can remind you: turn on Remind me to refresh in Settings › About.")
             } footer: { Text("A free Apple Account keeps three such apps on a device, SideStore included. Your notes stay when an app is refreshed or updated.") }
             Section { Link(destination: URL(string: "https://docs.sidestore.io/docs/installation/prerequisites")!) { Glyph("SideStore's guide", "book") } }
         }.navigationTitle("Install and refresh").navigationBarTitleDisplayMode(.inline)

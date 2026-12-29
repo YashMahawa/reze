@@ -3,7 +3,7 @@ import SwiftUI
 import WebKit
 
 /// What a cell printed and drew.
-struct PythonResult: Equatable { var stdout = "", stderr = "", figures: [String] = [], ok = false, missing: String? }
+struct PythonResult: Equatable { var stdout = "", stderr = "", figures: [String] = [], ok = false, missing: String?, stopped = false }
 /// A code cell on the page.
 struct PythonCell: Equatable {
     var running = false
@@ -67,11 +67,22 @@ final class Python: NSObject {
         do {
             try await fetch(note)
             note(String(localized: "Running…"))
-            let text = try await ask(["op": "run", "code": code])
+            let text = try await ask(["op": "run", "code": code, "plot": Core.edit("plotDefaults") as? String ?? ""])
             guard let made = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { throw Problem(words: String(localized: "Python failed")) }
             let figures = (made["images"] as? [String] ?? []).compactMap { $0.split(separator: ",").last.flatMap { Data(base64Encoded: String($0)) }.map { String(decoding: $0, as: UTF8.self) } }
-            return PythonResult(stdout: made["stdout"] as? String ?? "", stderr: made["stderr"] as? String ?? "", figures: figures, ok: made["ok"] as? Bool ?? false, missing: (made["missing"] as? String).map(provider))
-        } catch { return PythonResult(stderr: error is CancellationError ? String(localized: "Stopped.") : error.localizedDescription) }
+            return PythonResult(stdout: made["stdout"] as? String ?? "", stderr: Self.own(made["stderr"] as? String ?? ""), figures: figures, ok: made["ok"] as? Bool ?? false, missing: (made["missing"] as? String).map(provider))
+        } catch {
+            let stopped = error is CancellationError || (error as? URLError)?.code == .cancelled
+            return PythonResult(stderr: stopped ? "" : error.localizedDescription, ok: stopped, stopped: stopped)
+        }
+    }
+    /// An error's trace without the lines about Reze's own runner.
+    private static func own(_ trace: String) -> String {
+        var skips = false
+        return trace.components(separatedBy: "\n").filter { line in
+            if line.hasPrefix("  File \"") { skips = line.contains("/reze_runner.py\"") } else if !line.hasPrefix("    ") { skips = false }
+            return !skips
+        }.joined(separator: "\n")
     }
     /// Ends whatever runs.
     func stop() {

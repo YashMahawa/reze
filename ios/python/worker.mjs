@@ -27,7 +27,7 @@ reze_runner._use_packages = lambda site: None
   return made
 }
 
-async function answer({ id, op, code, spec, base }) {
+async function answer({ id, op, code, plot, spec, base }) {
   try {
     if (op === 'find') {
       const full = await start(base)
@@ -42,6 +42,9 @@ json.dumps({"names": [p.name for p in micropip.list().values() if p.name != "mic
     }
     python ??= await start(null)
     await python.loadPackagesFromImports(code, { messageCallback() {}, errorCallback() {} })
+    // Matplotlib's own colours, each a step off, so that the app can put the theme's in their place.
+    python.FS.mkdirTree('/tmp/matplotlib')
+    python.FS.writeFile('/tmp/matplotlib/matplotlibrc', plot)
     python.globals.set('_code', code)
     postMessage({ id, result: python.runPython('reze_runner.run(_code, "/tmp/matplotlib", "")') })
   } catch (error) {

@@ -384,7 +384,7 @@ struct Layout {
 
     /// What a Python cell printed and drew, under its code on the same card.
     private func output(_ cell: PythonCell, _ key: String, _ code: String) -> ([Node], Colour, CGFloat) {
-        let result = cell.running ? nil : cell.result, wrong = result.map { !$0.ok } ?? false
+        let result = cell.running ? nil : cell.result, wrong = result.map { !$0.ok && $0.missing == nil } ?? false
         let fill = wrong ? palette.errorFill : palette.outputFill, words = wrong ? palette.codeText : palette.outputText
         let left: CGFloat = 16, room = width - 32
         var children: [Node] = [], y: CGFloat = 13
@@ -406,10 +406,10 @@ struct Layout {
             return (children, fill, y + node.frame.height + 13)
         }
         func trimmed(_ text: String) -> String { text.replacing(/\s+$/, with: "") }
-        let out = trimmed(result.stdout), err = trimmed(result.stderr)
+        let out = trimmed(result.stdout), err = result.missing == nil ? trimmed(result.stderr) : ""
         if !out.isEmpty { printed(out, words) }
         if !err.isEmpty { if wrong { line(String(localized: "Error"), 13, palette.errorText, weight: 500) }; printed(err, wrong ? palette.errorText : words) }
-        if out.isEmpty, err.isEmpty, result.figures.isEmpty, result.missing == nil, !wrong { line(String(localized: "The cell ran without output."), 14, palette.outputLabel) }
+        if out.isEmpty, err.isEmpty, result.figures.isEmpty, result.missing == nil, !wrong { line(result.stopped ? String(localized: "Stopped.") : String(localized: "The cell ran without output."), 14, palette.outputLabel) }
         if let missing = result.missing {
             line(String(localized: "\(missing) isn’t installed for this Python."), 14, words)
             let busy = cell.installing != nil
@@ -426,9 +426,12 @@ struct Layout {
         own.svgMode = "original"
         func rgb(_ c: Colour) -> [Int] { [c.r, c.g, c.b].map { Int(($0 * 255).rounded()) } }
         for figure in result.figures {
-            var svg = figure
-            if style.plotsThemed, let made = Core.edit("plotSvg", ["text": figure, "theme": ["paper": rgb(fill), "text": rgb(palette.outputText), "axis": rgb(palette.outputLabel), "line": rgb(fill.mixed(palette.outputLabel, 0.35)),
-                                                                                             "primary": rgb(palette.primary), "others": palette.syntax.enumerated().filter { $0.offset != 6 }.map { rgb($0.element) }]]) as? String { svg = made }
+            var request: [String: Any] = ["text": figure]
+            if style.plotsThemed {
+                request["theme"] = ["paper": rgb(fill), "text": rgb(palette.outputText), "axis": rgb(palette.outputLabel), "line": rgb(fill.mixed(palette.outputLabel, 0.35)),
+                                    "primary": rgb(palette.primary), "others": palette.syntax.enumerated().filter { $0.offset != 6 }.map { rgb($0.element) }]
+            }
+            let svg = Core.edit("plotSvg", request) as? String ?? figure
             guard let natural = Pictures.size(.svg(svg), own, width: room, body: 0) else { continue }
             let scale = min(1, room / natural.width), shown = CGSize(width: natural.width * scale, height: natural.height * scale)
             children.append(PictureNode(CGRect(x: left + (room - shown.width) / 2, y: y, width: shown.width, height: shown.height), .svg(svg), own, width: room, body: 0, radius: 0,
