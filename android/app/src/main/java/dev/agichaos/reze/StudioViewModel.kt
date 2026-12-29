@@ -3168,12 +3168,16 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
         }
     }
 
+    /** Links following this window's last rename; the next rename waits for it. Main thread only. */
+    private var linkUpdate: Job? = null
+
     private suspend fun performRenameFolderEntry(
         entryUri: Uri,
         cleanRelative: String,
         isDirectory: Boolean,
         validatedName: String,
     ) {
+        kotlinx.coroutines.withTimeoutOrNull(10_000) { liveStudioViewModels(this@StudioViewModel).forEach { it.linkUpdate?.join() } }
         val folderRaw = mutable.value.folder ?: error("No folder is open")
         val folderUri = Uri.parse(folderRaw)
         val parentRel = parentRelativePath(cleanRelative)
@@ -3306,9 +3310,110 @@ class StudioViewModel(app: Application, val workspaceKey: String = "main") : And
                         statusMessage = t(R.string.renamed_to, actualNewName),
                         preRenameFolderState = preRenameFolderState,
                     )
+                    linkUpdate = viewModelScope.launch {
+                        // Half a folder's links would be worse than none: finish once begun.
+                        withContext(kotlinx.coroutines.NonCancellable) { updateLinks(folderUri, cleanRelative, actualNewRelative) }
+                    }
                 }
             }
         }
+    }
+
+    /**
+     * Links to what was renamed from [from] to [to] follow it, in every note of
+     * the open folder. Open notes change as an agent's edit does and are saved
+     * as usual; the others are written in place, but only when still as they
+     * were read.
+     */
+    private suspend fun updateLinks(folderUri: Uri, from: String, to: String) {
+        val updated = try {
+            withContext(Dispatchers.IO) {
+                val root = documentAccess.resolveReadableTreeRoot(folderUri)?.first ?: folderUri
+                val files = listWorkspaceFiles(ContentResolverTreeLister(getApplication()), root) ?: return@withContext 0
+                if (files.none { matchesRelativePrefix(it.relative, to) }) return@withContext 0
+                val before = files.map { remapRelativePrefix(it.relative, to, from) ?: it.relative }
+                val relinker = SharedCore.relinker(before.joinToString(SharedCore.SEPARATOR), from, to)
+                if (relinker == 0L) return@withContext 0
+                try {
+                    files.indices.count { index ->
+                        isSearchableNoteName(files[index].name) && runCatching {
+                            updateLinksIn(files[index].uri) { SharedCore.relink(relinker, it, before[index]) }
+                        }.getOrDefault(false)
+                    }
+                } finally {
+                    SharedCore.relinkerFree(relinker)
+                }
+            }
+        } catch (_: Exception) {
+            0
+        }
+        if (updated > 0) mutable.value = mutable.value.copy(message = t(R.string.links_updated, updated))
+    }
+
+    private suspend fun updateLinksIn(uri: Uri, relink: (String) -> String?): Boolean {
+        val open = withContext(Dispatchers.Main) {
+            val live = liveStudioViewModels(this@StudioViewModel)
+            (listOf(this@StudioViewModel) + live).firstNotNullOfOrNull { vm ->
+                vm.mutable.value.tabs.firstOrNull { tab -> tab.uri?.let { sameDocumentUri(it, uri.toString()) } == true }?.let { vm to it.id }
+            }?.let { (vm, id) -> vm.updateLinksInTab(id, relink) }
+        }
+        if (open != null) return open
+        // Most notes have no such link: only those that do are read whole.
+        val glance = resolver.openGuardedInputStream(uri)?.use { media.readSearchableNote(it) } ?: return false
+        if (relink(glance) == null) return false
+        return documentWrites.withLock {
+            fun read() = resolver.openGuardedInputStream(uri)?.use { readLimited(it, 120_000_000) } ?: error("Cannot read this note")
+            val original = read()
+            val source = media.readSearchableNote(original.inputStream()) ?: return@withLock false
+            val target = resolveVerifiedWriteDestination(uri)
+            if (!documentAccess.hasWriteGrant(target)) return@withLock false
+            // A portable note is an archive or JSON; a plain one is the text itself.
+            val bom = if (original.toString(Charsets.UTF_8).startsWith('\uFEFF')) "\uFEFF" else ""
+            if ((bom + source).toByteArray().contentEquals(original)) {
+                val next = (bom + (relink(source) ?: return@withLock false)).toByteArray()
+                if (!read().contentEquals(original)) return@withLock false
+                try {
+                    resolver.openGuardedOutputStream(target, "wt")?.use { it.write(next); it.flush() } ?: return@withLock false
+                } catch (error: Exception) {
+                    resolver.openGuardedOutputStream(target, "wt")?.use { it.write(original); it.flush() }
+                    throw error
+                }
+                return@withLock true
+            }
+            val next = relink(source) ?: return@withLock false
+            val portable = media.openFmd(original.inputStream())
+            try {
+                val assets = media.portableAssets(portable.directory)
+                writeStagedPortableWithRecovery(
+                    target = target,
+                    markdown = next,
+                    savedBaselineMarkdown = portable.markdown,
+                    updatedAssets = assets,
+                    baselineAssets = assets,
+                    diskChangedMessage = "The note changed on disk",
+                    writeFailureMessage = "Cannot write this note",
+                    commitOnSuccess = {},
+                )
+            } finally {
+                File(getApplication<Application>().filesDir, "portable-assets/${portable.directory}").deleteRecursively()
+            }
+            true
+        }
+    }
+
+    private suspend fun updateLinksInTab(id: String, relink: (String) -> String?): Boolean {
+        repeat(3) {
+            if (mutable.value.active.id == id && !performReaderBarrier(id) { }) return false
+            val content = mutable.value.tabs.firstOrNull { it.id == id }?.content ?: return false
+            val next = withContext(Dispatchers.Default) { relink(content) } ?: return false
+            val now = mutable.value.tabs.firstOrNull { it.id == id } ?: return false
+            if (closingNoteIds.contains(id)) return false
+            if (now.content == content) {
+                edit(id, next)
+                return true
+            }
+        }
+        return false
     }
 
     fun openFolderSearch(initialQuery: String? = null) = folderSearchController.openFolderSearch(initialQuery)

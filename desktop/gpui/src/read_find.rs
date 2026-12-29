@@ -246,58 +246,7 @@ pub fn pasted_regex(term: &str, options: crate::find::Options) -> Option<regex::
     if options.regex || term.len() > 4_000 {
         return None;
     }
-    // Before the first character, between two, and after the last: only the
-    // middle one may take white space on both sides.
-    const OPENING: &str = r"(?:(?:\$|\\[\[\]()])\s*)*";
-    const CLOSING: &str = r"(?:\s*(?:\$|\\[\[\]()]))*";
-    const TRAILING: &str = r"\s*";
-    const GAP: &str = r"(?:[\s*_~`>#|]|[-+•◦▪] |[0-9]{1,9}[.)] )+";
-    const MARKS: &str = r"[*_~`]*";
-    #[derive(PartialEq)]
-    enum Last {
-        Start,
-        Char,
-        Gap,
-        Delimiter,
-    }
-    let mut pattern = String::new();
-    let mut last = Last::Start;
-    let mut chars = term.trim().chars().peekable();
-    while let Some(c) = chars.next() {
-        let bracket = c == '\\' && chars.peek().is_some_and(|next| "[]()".contains(*next));
-        if c == '$' || bracket {
-            if bracket {
-                chars.next();
-            }
-            if last != Last::Delimiter {
-                // It swallows the white space around it.
-                if last == Last::Gap {
-                    pattern.truncate(pattern.len() - GAP.len());
-                }
-                if last == Last::Start {
-                    pattern.push_str(OPENING);
-                } else {
-                    pattern.push_str(CLOSING);
-                    pattern.push_str(TRAILING);
-                }
-                last = Last::Delimiter;
-            }
-        } else if c.is_whitespace() || "•◦▪".contains(c) {
-            if matches!(last, Last::Char) {
-                pattern.push_str(GAP);
-                last = Last::Gap;
-            }
-        } else {
-            if last == Last::Char {
-                pattern.push_str(MARKS);
-            }
-            pattern.push_str(&regex::escape(c.encode_utf8(&mut [0; 4])));
-            last = Last::Char;
-        }
-    }
-    if last == Last::Delimiter && pattern.ends_with(TRAILING) && pattern != OPENING {
-        pattern.truncate(pattern.len() - TRAILING.len());
-    }
+    let mut pattern = reze_document::find::pasted(term)?;
     if options.word {
         pattern = format!(r"\b(?:{pattern})\b");
     }

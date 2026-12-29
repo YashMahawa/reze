@@ -270,11 +270,6 @@ internal fun resolveLocalFileWorkspaceLink(
     throw WorkspaceLinkException("Linked note not found: ${Uri.decode(cleaned)}")
 }
 
-private fun extensionPriority(extLower: String): Int {
-    val idx = WORKSPACE_NOTE_EXTENSIONS.indexOf(extLower)
-    return if (idx >= 0) idx else WORKSPACE_NOTE_EXTENSIONS.size
-}
-
 /**
  * Bounded, in-memory cache of notes inside a granted SAF tree.
  * Never writes index files or hidden metadata to disk.
@@ -287,27 +282,14 @@ internal class WorkspaceLinkCache(
     private val ttlMillis: Long = CACHE_TTL_MILLIS,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    private data class IndexedEntry(
-        val uri: Uri,
-        val documentId: String,
-        val name: String,
-        val stem: String,
-        val stemLower: String,
-        val extLower: String,
-        val relative: String,
-        val relativeLower: String,
-        val relativeWithoutExt: String,
-        val relativeWithoutExtLower: String,
-        val depth: Int,
-    )
-
-    private data class CachedTree(
+    private class CachedTree(
         val treeKey: String,
         val builtAtMillis: Long,
-        val entries: List<IndexedEntry>,
-        val byRelativeExact: Map<String, IndexedEntry>,
-        val byRelativeLower: Map<String, IndexedEntry>,
-    )
+        val entries: List<WorkspaceResolvedNote>,
+    ) {
+        /** Every note's path, as the shared core takes them. */
+        val paths = entries.joinToString(SharedCore.SEPARATOR) { it.relative }
+    }
 
     @Volatile
     private var cached: CachedTree? = null
@@ -339,8 +321,7 @@ internal class WorkspaceLinkCache(
         val index = ensureIndexed(treeUri)
         if (!knownRelative.isNullOrBlank()) {
             val cleaned = knownRelative.trim('/')
-            index.byRelativeExact[cleaned]?.takeIf { sameDocument(it.uri, noteUri) }?.let { return it.relative }
-            index.byRelativeLower[cleaned.lowercase()]?.takeIf { sameDocument(it.uri, noteUri) }?.let { return it.relative }
+            index.entries.firstOrNull { it.relative.equals(cleaned, ignoreCase = true) && sameDocument(it.uri, noteUri) }?.let { return it.relative }
         }
         return index.entries.firstOrNull { sameDocument(it.uri, noteUri) }?.relative
     }
@@ -368,112 +349,19 @@ internal class WorkspaceLinkCache(
             val parentRelative = noteParentDir ?: ""
             val candidateLists = expandWorkspaceCandidatePaths(parentRelative, cleaned, wikilink)
             val index = ensureIndexed(treeUri)
-            val found = ArrayList<WorkspaceResolvedNote>(2)
-            for (parts in candidateLists) {
-                resolveRelativeCandidate(index, parts.joinToString("/"))?.let { candidate ->
-                    if (found.none { it.relative == candidate.relative }) found += candidate
-                }
-            }
+            val wanted = candidateLists.joinToString(SharedCore.SEPARATOR) { it.joinToString("/") }
+            val found = SharedCore.notesAt(index.paths, wanted).map(index.entries::get)
             if (found.isNotEmpty()) return found
             throw WorkspaceLinkException("Linked note not found: ${Uri.decode(cleaned)}")
         }
 
-        // Wikilink resolution (sibling, root, or ranked basename/subpath inside the granted folder)
-        val parts = workspaceRelativePathParts("", cleaned)
-        val normalizedQuery = parts.joinToString("/")
-        val queryLower = normalizedQuery.lowercase()
-        val (_, queryExt) = splitWorkspaceNameAndExt(parts.last())
-        val hasKnownNoteExt = queryExt in WORKSPACE_NOTE_EXTENSIONS
+        // Wikilink resolution (sibling, root, or ranked name/subpath inside the granted folder)
+        val query = workspaceRelativePathParts("", cleaned).joinToString("/")
         val index = ensureIndexed(treeUri)
-        val ordered = LinkedHashMap<String, WorkspaceResolvedNote>()
-
-        if (noteParentDir != null) {
-            val siblingRel = if (noteParentDir.isEmpty()) normalizedQuery else "$noteParentDir/$normalizedQuery"
-            resolveRelativeCandidate(index, siblingRel, exactOnly = true)?.let { ordered.putIfAbsent(it.relative, it) }
-        }
-
-        if (parts.size > 1) {
-            resolveRelativeCandidate(index, normalizedQuery, exactOnly = true)?.let { ordered.putIfAbsent(it.relative, it) }
-            val suffixMatches = index.entries.filter { entry ->
-                if (hasKnownNoteExt) {
-                    entry.relativeLower == queryLower ||
-                        entry.relativeLower.endsWith("/$queryLower")
-                } else {
-                    entry.relativeWithoutExtLower == queryLower ||
-                        entry.relativeWithoutExtLower.endsWith("/$queryLower")
-                }
-            }
-            for (entry in rankMatches(suffixMatches, noteParentDir) { entry ->
-                if (hasKnownNoteExt) {
-                    entry.relative == normalizedQuery || entry.relative.endsWith("/$normalizedQuery")
-                } else {
-                    entry.relativeWithoutExt == normalizedQuery || entry.relativeWithoutExt.endsWith("/$normalizedQuery")
-                }
-            }) {
-                ordered.putIfAbsent(entry.relative, entry.toResolved())
-            }
-            if (ordered.isNotEmpty()) return ordered.values.toList()
-            throw WorkspaceLinkException("Note not found in folder: ${Uri.decode(cleaned)}")
-        }
-
-        val targetSegment = parts.single()
-        val targetNameLower = targetSegment.lowercase()
-        val matches = index.entries.filter { entry ->
-            if (hasKnownNoteExt) {
-                entry.name.lowercase() == targetNameLower
-            } else {
-                entry.stemLower == targetNameLower || entry.name.lowercase() == targetNameLower
-            }
-        }
-        for (entry in rankMatches(matches, noteParentDir) { entry ->
-            if (hasKnownNoteExt) entry.name == targetSegment else entry.stem == targetSegment
-        }) {
-            ordered.putIfAbsent(entry.relative, entry.toResolved())
-        }
-        if (ordered.isNotEmpty()) return ordered.values.toList()
+        val found = SharedCore.notesNamed(index.paths, query, noteParentDir).map(index.entries::get)
+        if (found.isNotEmpty()) return found
         throw WorkspaceLinkException("Note not found in folder: ${Uri.decode(cleaned)}")
     }
-
-    private fun resolveRelativeCandidate(
-        index: CachedTree,
-        candidateRel: String,
-        exactOnly: Boolean = false,
-    ): WorkspaceResolvedNote? {
-        index.byRelativeExact[candidateRel]?.let { return it.toResolved() }
-        if (!exactOnly) {
-            index.byRelativeLower[candidateRel.lowercase()]?.let { return it.toResolved() }
-        }
-        val (_, ext) = splitWorkspaceNameAndExt(candidateRel.substringAfterLast('/'))
-        if (ext !in WORKSPACE_NOTE_EXTENSIONS) {
-            for (noteExt in WORKSPACE_NOTE_EXTENSIONS) {
-                val withExt = "$candidateRel.$noteExt"
-                index.byRelativeExact[withExt]?.let { return it.toResolved() }
-                if (!exactOnly) {
-                    index.byRelativeLower[withExt.lowercase()]?.let { return it.toResolved() }
-                }
-            }
-        }
-        return null
-    }
-
-    private fun rankMatches(
-        matches: List<IndexedEntry>,
-        noteParentDir: String?,
-        exactCasePredicate: (IndexedEntry) -> Boolean,
-    ): List<IndexedEntry> =
-        matches.sortedWith(
-            compareBy<IndexedEntry> { if (exactCasePredicate(it)) 0 else 1 }
-                .thenBy { entry ->
-                    val entryDir = if ('/' in entry.relative) entry.relative.substringBeforeLast('/') else ""
-                    if (noteParentDir != null && entryDir.equals(noteParentDir, ignoreCase = true)) 0 else 1
-                }
-                .thenBy { it.depth }
-                .thenBy { extensionPriority(it.extLower) }
-                .thenBy { it.relativeLower }
-                .thenBy { it.relative },
-        )
-
-    private fun IndexedEntry.toResolved() = WorkspaceResolvedNote(uri = uri, name = name, relative = relative)
 
     private fun ensureIndexed(treeUri: Uri): CachedTree {
         val key = treeUri.toString()
@@ -490,9 +378,7 @@ internal class WorkspaceLinkCache(
 
     private fun scanTree(treeUri: Uri, treeKey: String, now: Long): CachedTree {
         val rootDocId = lister.rootDocumentId(treeUri)
-        val entries = ArrayList<IndexedEntry>()
-        val byExact = LinkedHashMap<String, IndexedEntry>()
-        val byLower = LinkedHashMap<String, IndexedEntry>()
+        val entries = ArrayList<WorkspaceResolvedNote>()
         val queue = ArrayDeque<Triple<String, String, Int>>()
         queue.addLast(Triple(rootDocId, "", 0))
         val visitedDirs = HashSet<String>()
@@ -518,37 +404,13 @@ internal class WorkspaceLinkCache(
                     }
                 } else {
                     if (entries.size >= maxFiles) break
-                    val (stem, ext) = splitWorkspaceNameAndExt(name)
-                    if (ext !in WORKSPACE_NOTE_EXTENSIONS) continue
-                    val relativeLower = relative.lowercase()
-                    val withoutExt = if (prefix.isEmpty()) stem else "$prefix/$stem"
-                    val entry = IndexedEntry(
-                        uri = child.uri,
-                        documentId = child.documentId,
-                        name = name,
-                        stem = stem,
-                        stemLower = stem.lowercase(),
-                        extLower = ext,
-                        relative = relative,
-                        relativeLower = relativeLower,
-                        relativeWithoutExt = withoutExt,
-                        relativeWithoutExtLower = withoutExt.lowercase(),
-                        depth = depth,
-                    )
-                    entries += entry
-                    byExact.putIfAbsent(relative, entry)
-                    byLower.putIfAbsent(relativeLower, entry)
+                    if (splitWorkspaceNameAndExt(name).second !in WORKSPACE_NOTE_EXTENSIONS) continue
+                    entries += WorkspaceResolvedNote(uri = child.uri, name = name, relative = relative)
                 }
             }
         }
 
-        return CachedTree(
-            treeKey = treeKey,
-            builtAtMillis = now,
-            entries = entries,
-            byRelativeExact = byExact,
-            byRelativeLower = byLower,
-        )
+        return CachedTree(treeKey, now, entries)
     }
 
     companion object {
@@ -557,6 +419,35 @@ internal class WorkspaceLinkCache(
         const val MAX_SCAN_DEPTH = 16
         const val CACHE_TTL_MILLIS = 5_000L
     }
+}
+
+/**
+ * Every file in a granted folder, with hidden and virtual ones left out as the
+ * app's lists do; null when there are more than [maxFiles] or [maxDirectories].
+ */
+internal fun listWorkspaceFiles(
+    lister: WorkspaceTreeLister,
+    treeUri: Uri,
+    maxFiles: Int = 20_000,
+    maxDirectories: Int = 2_000,
+): List<WorkspaceResolvedNote>? {
+    val files = ArrayList<WorkspaceResolvedNote>()
+    val root = lister.rootDocumentId(treeUri)
+    val visited = hashSetOf(root)
+    val queue = ArrayDeque(listOf(root to ""))
+    while (queue.isNotEmpty()) {
+        val (directory, prefix) = queue.removeFirst()
+        for (child in lister.listChildren(treeUri, directory)) {
+            val name = child.name
+            if (name.isBlank() || name.startsWith('.') || child.isVirtualOrLink) continue
+            if (name.contains('/') || name.contains('\\') || name.contains('\u0000')) continue
+            val relative = if (prefix.isEmpty()) name else "$prefix/$name"
+            if (!child.isDirectory) files += WorkspaceResolvedNote(child.uri, name, relative)
+            else if (visited.add(child.documentId)) queue.addLast(child.documentId to relative)
+        }
+        if (files.size > maxFiles || visited.size > maxDirectories) return null
+    }
+    return files
 }
 
 internal fun launchExternalReaderUri(context: android.content.Context, uri: Uri) {

@@ -429,6 +429,7 @@
     <string name="could_not_create_subfolder">सबफ़ोल्डर नहीं बन सका: %1$s</string>
     <string name="could_not_rename">नाम नहीं बदला जा सका: %1$s</string>
     <string name="renamed_to">नाम बदलकर %1$s किया गया</string>
+    <string name="links_updated">इतने नोट में लिंक अपडेट हुए: %1$d</string>
     <string name="portable_saved">पोर्टेबल नोट सहेजा गया</string>
     <string name="portable_exported">पोर्टेबल Reze एक्सपोर्ट हुआ</string>
     <string name="pdf_exported">PDF एक्सपोर्ट हुआ</string>

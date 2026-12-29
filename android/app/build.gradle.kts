@@ -24,7 +24,11 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         // The portable-note tests build 30 MB+ files; Gradle's 512 MB default runs out.
-        unitTests.all { it.maxHeapSize = "2g" }
+        unitTests.all {
+            it.maxHeapSize = "2g"
+            // The shared Rust core built for this computer (scripts/build-android.sh).
+            System.getenv("REZE_HOST_CORE")?.let { core -> it.inputs.file(core); it.systemProperty("reze.core.path", core) }
+        }
     }
 }
 kotlin { jvmToolchain(17) }

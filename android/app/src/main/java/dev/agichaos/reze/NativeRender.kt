@@ -16,7 +16,7 @@ import java.nio.ByteBuffer
 
 /** The shared Rust core (reze-core): document blocks, maths and diagrams. */
 internal object NativeRender {
-    init { System.loadLibrary("reze_core") }
+    init { CoreLibrary.load() }
     @JvmStatic external fun document(markdown: String): String
     @JvmStatic external fun exportObsidian(markdown: String, name: String, paths: String, output: String): String
     @JvmStatic external fun live(markdown: String): String

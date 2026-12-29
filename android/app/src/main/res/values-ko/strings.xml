@@ -426,6 +426,7 @@
     <string name="could_not_create_subfolder">하위 폴더를 만들지 못했습니다: %1$s</string>
     <string name="could_not_rename">이름을 바꾸지 못했습니다: %1$s</string>
     <string name="renamed_to">이름을 %1$s(으)로 바꿨습니다</string>
+    <string name="links_updated">링크가 업데이트된 노트: %1$d</string>
     <string name="portable_saved">휴대용 노트를 저장했습니다</string>
     <string name="portable_exported">휴대용 Reze를 내보냈습니다</string>
     <string name="pdf_exported">PDF를 내보냈습니다</string>

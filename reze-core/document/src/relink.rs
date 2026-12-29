@@ -6,12 +6,16 @@
 //! name, `[[folder/name]]` a path, `[text](../a%20b.md#part)` keeps its
 //! encoding, angle brackets and fragment. Code is never touched.
 //!
-//! Paths are workspace-relative with `/` separators. Resolution matches the
-//! apps': a path is looked up beside the linking note, then from the
-//! workspace's top; a wikilink with no extension tries the note extensions;
-//! a bare wikilink name finds the nearest note with that name.
+//! Paths are workspace-relative with `/` separators. A link means what
+//! `note_links` says it does, before the move and after it: one whose name
+//! would now find another note is given its folder, so no link changes
+//! where it goes.
+
+use std::collections::HashSet;
 
 use pulldown_cmark::{Event, LinkType, Tag};
+
+use crate::note_links::{self, file_name, is_note, parent};
 
 /// A rename or move: `from` becomes `to`. For a folder, everything inside
 /// it moves with it.
@@ -34,14 +38,50 @@ impl Moved<'_> {
     }
 }
 
-const NOTE_EXTENSIONS: [&str; 4] = ["md", "smd", "reze", "markdown"];
+/// A move and the workspace it happens in, to run over many notes.
+pub struct Relinker<'a> {
+    moved: Moved<'a>,
+    known: HashSet<&'a str>,
+    before: note_links::Index,
+    after: note_links::Index,
+}
 
 /// `source` (the note at `note`, which is at `note_after` once the move is
 /// done) with its links following `moved`, or `None` when no link changes.
 /// `files` lists every file in the workspace before the move.
 pub fn relink(source: &str, note: &str, note_after: &str, moved: &Moved, files: &[String]) -> Option<String> {
-    let known: std::collections::HashSet<&str> = files.iter().map(String::as_str).collect();
-    let context = Context { note, note_after, moved, files, known: &known };
+    Relinker::new(*moved, files.iter().map(String::as_str)).run(source, note, note_after)
+}
+
+impl<'a> Relinker<'a> {
+    pub fn new(moved: Moved<'a>, files: impl IntoIterator<Item = &'a str>) -> Self {
+        let known: HashSet<&str> = files.into_iter().collect();
+        let mut sorted: Vec<&str> = known.iter().copied().collect();
+        sorted.sort_unstable();
+        let after: Vec<String> = sorted.iter().map(|path| moved.apply(path)).collect();
+        Relinker {
+            before: note_links::Index::new(sorted.iter().copied()),
+            after: note_links::Index::new(after.iter().map(String::as_str)),
+            moved,
+            known,
+        }
+    }
+
+    /// `source` (the note that was at `note`) with its links following the
+    /// move, or `None` when none changes.
+    pub fn relink(&self, source: &str, note: &str) -> Option<String> {
+        self.run(source, note, &self.moved.apply(note))
+    }
+
+    fn run(&self, source: &str, note: &str, note_after: &str) -> Option<String> {
+        if !(source.contains("[[") || source.contains("](") || source.contains("]:")) {
+            return None;
+        }
+        run(source, &Context { note, note_after, all: self })
+    }
+}
+
+fn run(source: &str, context: &Context) -> Option<String> {
     let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
     for (event, span) in crate::Prepared::new(source).events() {
         let (link_type, dest) = match &event {
@@ -49,15 +89,15 @@ pub fn relink(source: &str, note: &str, note_after: &str, moved: &Moved, files: 
             _ => continue,
         };
         let found = match link_type {
-            LinkType::WikiLink { .. } => wikilink_edit(source, span, &context),
-            LinkType::Inline => inline_edit(source, span, &dest, &context),
+            LinkType::WikiLink { .. } => wikilink_edit(source, span, context),
+            LinkType::Inline => inline_edit(source, span, &dest, context),
             _ => None,
         };
         if let Some(edit) = found {
             edits.push(edit);
         }
     }
-    edits.extend(definition_edits(source, &context));
+    edits.extend(definition_edits(source, context));
     if edits.is_empty() {
         return None;
     }
@@ -73,9 +113,7 @@ pub fn relink(source: &str, note: &str, note_after: &str, moved: &Moved, files: 
 struct Context<'a> {
     note: &'a str,
     note_after: &'a str,
-    moved: &'a Moved<'a>,
-    files: &'a [String],
-    known: &'a std::collections::HashSet<&'a str>,
+    all: &'a Relinker<'a>,
 }
 
 impl Context<'_> {
@@ -96,10 +134,6 @@ enum Base {
     Top,
     /// By name alone (`[[name]]`).
     Name,
-}
-
-fn parent(path: &str) -> &str {
-    path.rsplit_once('/').map_or("", |(folder, _)| folder)
 }
 
 /// `folder` joined with a relative `path`, `.` and `..` resolved; `None`
@@ -129,12 +163,12 @@ fn relative(folder: &str, target: &str) -> String {
 }
 
 fn extension(path: &str) -> Option<&str> {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    name.rsplit_once('.').map(|(_, extension)| extension)
+    file_name(path).rsplit_once('.').map(|(_, extension)| extension)
 }
 
-fn is_note(path: &str) -> bool {
-    extension(path).is_some_and(|extension| NOTE_EXTENSIONS.iter().any(|known| known.eq_ignore_ascii_case(extension)))
+/// Written from the linking note on purpose (`./name`, `../name`).
+fn explicit(target: &str) -> bool {
+    target.starts_with("./") || target.starts_with("../")
 }
 
 /// A path as written in a link (`target`) to the file it names, and how.
@@ -142,59 +176,65 @@ fn resolve(target: &str, wiki: bool, context: &Context) -> Option<(String, Base)
     if target.is_empty() || target.starts_with('/') || target.contains('\\') {
         return None;
     }
-    let candidates = |path: &str| {
-        let mut tries = vec![path.to_owned()];
-        if wiki && !is_note(path) {
-            tries.extend(NOTE_EXTENSIONS.iter().map(|extension| format!("{path}.{extension}")));
-        }
-        tries
-    };
-    for (base, folder) in [(Base::Note, context.folder()), (Base::Top, "")] {
-        let Some(path) = join(folder, target) else { continue };
-        if let Some(found) = candidates(&path).into_iter().find(|path| context.known.contains(path.as_str())) {
+    let (known, notes, folder) = (&context.all.known, &context.all.before, context.folder());
+    let beside = join(folder, target);
+    if wiki && !explicit(target) {
+        let query = join("", target)?;
+        if let Some(&at) = notes.named(&query, Some(folder)).first() {
+            let found = notes.path(at).to_owned();
+            let base = if !target.contains('/') {
+                Base::Name
+            } else if beside.is_some_and(|beside| notes.at(&beside, false) == Some(at)) {
+                Base::Note
+            } else {
+                Base::Top
+            };
             return Some((found, base));
         }
     }
-    if !wiki {
-        return None;
+    let top = if target.split('/').any(|part| part == "..") { None } else { join("", target) };
+    for (base, path) in [(Base::Note, beside), (Base::Top, top)] {
+        let Some(path) = path else { continue };
+        if known.contains(path.as_str()) {
+            return Some((path, base));
+        }
+        if let Some(at) = notes.at(&path, true) {
+            return Some((notes.path(at).to_owned(), base));
+        }
     }
-    // A name: the nearest note with that name (case, spaces, dashes and
-    // underscores folded), as the apps open it.
-    let key = crate::editing::note_key(target);
-    let folders = target.rsplit_once('/').map(|(folders, _)| folders.to_lowercase());
-    context
-        .files
-        .iter()
-        .filter(|path| is_note(path) && crate::editing::note_key(path) == key)
-        .filter(|path| folders.as_ref().is_none_or(|folders| parent(path).to_lowercase().ends_with(folders.as_str())))
-        .min_by_key(|path| (!path.starts_with(context.folder()), path.matches('/').count()))
-        .map(|path| (path.clone(), if target.contains('/') { Base::Top } else { Base::Name }))
+    None
 }
 
 /// The new way to write a link to `target` (which was written as `written`),
 /// or `None` when it still reads right.
 fn rewrite(written: &str, wiki: bool, context: &Context) -> Option<String> {
     let (target, base) = resolve(written, wiki, context)?;
-    let after = context.moved.apply(&target);
+    let after = context.all.moved.apply(&target);
+    // Whether `[[name]]` finds the note after the move too.
+    let names = |name: &str| {
+        let notes = &context.all.after;
+        notes.named(name, Some(context.folder_after())).first().is_some_and(|&at| notes.path(at) == after)
+    };
     let note_moved = context.note != context.note_after;
-    if after == target && !(note_moved && base == Base::Note) {
+    let still = match base {
+        Base::Name => file_name(&after) == file_name(&target) && names(written),
+        Base::Note => after == target && !note_moved,
+        Base::Top => after == target,
+    };
+    if still {
         return None;
     }
     // Keep the extension only if the link had one.
-    let had_extension = extension(written.rsplit('/').next().unwrap_or(written)).is_some_and(|written_extension| {
-        extension(&target).is_some_and(|extension| extension.eq_ignore_ascii_case(written_extension))
-    });
+    let had_extension = extension(written)
+        .is_some_and(|written| extension(&target).is_some_and(|extension| extension.eq_ignore_ascii_case(written)));
     let shown = |path: &str| -> String {
-        if had_extension || !wiki {
-            return path.to_owned();
-        }
         match extension(path) {
-            Some(extension) if is_note(path) => path[..path.len() - extension.len() - 1].to_owned(),
+            Some(extension) if !had_extension && is_note(path) => path[..path.len() - extension.len() - 1].to_owned(),
             _ => path.to_owned(),
         }
     };
     let next = match base {
-        Base::Name => shown(after.rsplit('/').next().unwrap_or(&after)),
+        Base::Name => Some(shown(file_name(&after))).filter(|name| names(name)).unwrap_or_else(|| shown(&after)),
         Base::Top => shown(&after),
         Base::Note => shown(&relative(context.folder_after(), &after)),
     };
@@ -372,7 +412,7 @@ mod tests {
     use super::*;
 
     fn files() -> Vec<String> {
-        ["Inbox/Ideas.md", "Inbox/todo.md", "Week 2/notes.md", "assets/pic one.png", "top.md", "Inbox/assets/x.png"]
+        ["Inbox/Ideas.md", "Inbox/todo.md", "Week 2/notes.md", "assets/pic one.png", "top.md", "Inbox/assets/x.png", "Inbox/Big Idea.md"]
             .iter()
             .map(|path| path.to_string())
             .collect()
@@ -412,6 +452,23 @@ mod tests {
     fn pictures_and_encoded_paths_follow() {
         let note = "![one](assets/pic%20one.png) ![two](<assets/pic one.png>)\n";
         assert_eq!(run(note, "top.md", "assets/pic one.png", "assets/cover.png"), "![one](assets/cover.png) ![two](<assets/cover.png>)\n");
+    }
+
+    #[test]
+    fn links_keep_their_note_when_a_name_is_taken() {
+        // The new name belongs to a shallower note, so the link says where.
+        assert_eq!(run("[[Ideas]]\n", "Week 2/notes.md", "Inbox/Ideas.md", "Inbox/top.md"), "[[Inbox/top]]\n");
+        // Another note takes the name a link used.
+        assert_eq!(run("[[todo]] [[Ideas]]\n", "top.md", "Week 2/notes.md", "todo.md"), "[[Inbox/todo]] [[Ideas]]\n");
+    }
+
+    #[test]
+    fn links_follow_as_the_apps_read_them() {
+        assert_eq!(run("[[ideas]] [a](inbox/ideas) [[inbox-x]]\n", "top.md", "Inbox/Ideas.md", "Inbox/Plan.md"), "[[Plan]] [a](Inbox/Plan) [[inbox-x]]\n");
+        // A name still finds its note after its folder's rename, however it is spelt.
+        assert_eq!(run("[[big-idea]]\n", "top.md", "Inbox", "Box"), "[[big-idea]]\n");
+        assert_eq!(run("[[./todo]] [[../top]]\n", "Inbox/Ideas.md", "top.md", "home.md"), "[[./todo]] [[../home]]\n");
+        assert_eq!(run("[a](../assets/pic%20one.png)\n", "Inbox/todo.md", "assets", "media"), "[a](../media/pic%20one.png)\n");
     }
 
     #[test]

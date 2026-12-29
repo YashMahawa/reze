@@ -441,6 +441,7 @@
     <string name="could_not_create_subfolder">تعذّر إنشاء المجلد الفرعي: %1$s</string>
     <string name="could_not_rename">تعذّرت إعادة التسمية: %1$s</string>
     <string name="renamed_to">تمت إعادة التسمية إلى %1$s</string>
+    <string name="links_updated">الملاحظات التي حُدّثت روابطها: %1$d</string>
     <string name="portable_saved">تم حفظ الملاحظة المحمولة</string>
     <string name="portable_exported">تم تصدير ‎Reze المحمول</string>
     <string name="pdf_exported">تم تصدير PDF</string>

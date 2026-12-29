@@ -429,6 +429,7 @@
     <string name="could_not_create_subfolder">Unterordner konnte nicht erstellt werden: %1$s</string>
     <string name="could_not_rename">Umbenennen fehlgeschlagen: %1$s</string>
     <string name="renamed_to">Umbenannt in %1$s</string>
+    <string name="links_updated">Notizen mit aktualisierten Links: %1$d</string>
     <string name="portable_saved">Portable Notiz gespeichert</string>
     <string name="portable_exported">Portable Reze exportiert</string>
     <string name="pdf_exported">PDF exportiert</string>

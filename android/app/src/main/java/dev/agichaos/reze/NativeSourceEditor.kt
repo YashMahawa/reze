@@ -289,7 +289,7 @@ internal open class NativeSourceEditor(
     private fun markGrammar() {
         val editable = text ?: return
         if (loading != null) { scheduleGrammar(); return }
-        val wanted = if (grammarCheck && editable.length < 400_000 && GrammarCheck.english(editable)) GrammarCheck.issues(editable) else emptyList()
+        val wanted = if (grammarCheck && editable.length < 400_000) GrammarCheck.issues(editable) else emptyList()
         // Only the difference: re-marking every hint re-lays out its lines.
         val kept = HashSet<GrammarCheck.Issue>()
         grammarMarks.removeAll { (span, issue) ->

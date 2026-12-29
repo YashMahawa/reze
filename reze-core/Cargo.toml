@@ -9,6 +9,10 @@ repository = "https://github.com/YashMahawa/reze"
 [lib]
 crate-type = ["rlib", "cdylib"]
 
+[features]
+# The Android bridge on this computer, for Android's unit tests.
+host-jni = ["dep:jni"]
+
 [dependencies]
 reze-document = { path = "document", features = ["mermaid", "visuals"] }
 reze-portable = { path = "portable" }
@@ -40,6 +44,7 @@ mitex-spec-gen = "=0.2.4"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 typst-kit = { version = "0.15", default-features = false, features = ["scan-fonts"] }
+jni = { version = "0.21", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

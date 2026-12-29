@@ -426,6 +426,7 @@
     <string name="could_not_create_subfolder">无法创建子文件夹：%1$s</string>
     <string name="could_not_rename">无法重命名：%1$s</string>
     <string name="renamed_to">已重命名为 %1$s</string>
+    <string name="links_updated">已更新链接的笔记：%1$d</string>
     <string name="portable_saved">便携笔记已保存</string>
     <string name="portable_exported">便携 Reze 已导出</string>
     <string name="pdf_exported">PDF 已导出</string>

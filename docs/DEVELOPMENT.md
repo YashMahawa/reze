@@ -34,6 +34,13 @@ Python cells in notes use the interpreter chosen in Settings. NumPy and Matplotl
 
 Install JDK 17, SDK platform 37, build tools 36, NDK 27.1.12297006, host Python 3.13, and the Rust target `aarch64-linux-android`.
 
+Android's unit tests run against the shared Rust core built for your computer; `npm run android:release` builds it. To run Gradle's tests on their own, build it first and say where it is:
+
+```sh
+cargo build --locked --release --lib --features host-jni --manifest-path reze-core/Cargo.toml
+cd android && REZE_HOST_CORE="$PWD/../reze-core/target/release/libreze_core.so" ./gradlew :app:testDebugUnitTest  # .dylib on macOS
+```
+
 ```sh
 rustup target add aarch64-linux-android
 export ANDROID_HOME=/path/to/android-sdk

@@ -63,12 +63,6 @@ class FolderSearchTest {
         val app = RuntimeEnvironment.getApplication()
         val media = MediaStorage(app)
 
-        val folded = foldWithOffsets("İstanbul: note")
-        assertEquals("i\u0307stanbul: note", folded.text)
-        assertEquals(0, folded.starts[0])
-        assertEquals(0, folded.starts[1])
-        assertEquals(1, folded.ends[1])
-
         val longPrefix = "İstanbul 📓 ".repeat(8)
         val content = listOf(
             "İstanbul: note",

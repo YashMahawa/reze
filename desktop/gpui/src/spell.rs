@@ -244,12 +244,7 @@ fn grammar_in(text: &str, skip: &[Range<usize>], window: Range<usize>) -> Vec<Ra
                 if last.eq_ignore_ascii_case("a") || last.eq_ignore_ascii_case("an") {
                     // By sound: "an hour", "a useful", "a one-off".
                     let lower = token.to_ascii_lowercase();
-                    let starts = |prefixes: &[&str]| prefixes.iter().any(|prefix| lower.starts_with(prefix));
-                    let vowel_sound = if lower.starts_with(['a', 'e', 'i', 'o', 'u']) {
-                        !starts(&["one", "once", "uni", "use", "usu", "uti", "eu", "ewe", "ubiq", "uran", "uro"])
-                    } else {
-                        starts(&["hour", "honest", "honor", "honour", "heir"])
-                    };
+                    let vowel_sound = reze_document::proofread::vowel_sound(&lower);
                     let wrong = if last.eq_ignore_ascii_case("a") { vowel_sound } else { !vowel_sound };
                     if wrong && token.chars().count() > 1 {
                         out.push(last_end - last.len()..last_end);

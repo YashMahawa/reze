@@ -58,6 +58,14 @@ done
 node scripts/stage-android-assets.mjs
 }
 run_phase "asset-staging" stage_android_assets
+# The core for this computer, which Android's unit tests run against.
+build_host_core() {
+  nice -n 10 taskset -c "$build_cpus" cargo build --locked --release --lib --features host-jni --manifest-path reze-core/Cargo.toml
+}
+if [[ "$REZE_VARIANT" != "debug" ]]; then
+  run_phase "host-core-build" build_host_core
+  export REZE_HOST_CORE="$(realpath "$target_dir")/release/libreze_core.so"
+fi
 cd android
 if [[ "$REZE_VARIANT" == "debug" ]]; then
   gradle_args=(--no-daemon --max-workers=2 :app:assembleDebug)

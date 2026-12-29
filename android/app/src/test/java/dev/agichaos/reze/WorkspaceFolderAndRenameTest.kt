@@ -143,6 +143,74 @@ class WorkspaceFolderAndRenameTest {
         assertFalse(recreated.navigateFolderUp())
     }
 
+    private fun openWorkspace(name: String): StudioViewModel {
+        val treeUri = DocumentsContract.buildTreeDocumentUri(authority, "root")
+        app.grantUriPermission(
+            app.packageName,
+            treeUri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
+        app.contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        val model = newModel("$name-${System.nanoTime()}".also(workspaceKeys::add))
+        model.setFolder(treeUri)
+        await { model.state.value.files.isNotEmpty() }
+        return model
+    }
+
+    private fun rename(model: StudioViewModel, relative: String, name: String, directory: Boolean = false) {
+        val uri = DocumentsContract.buildDocumentUriUsingTree(DocumentsContract.buildTreeDocumentUri(authority, "root"), "root/$relative")
+        var result: Pair<Boolean, String?>? = null
+        model.renameFolderEntry(uri, relative, directory, name) { ok, message -> result = ok to message }
+        await { result != null }
+        assertEquals(true to null, result)
+    }
+
+    @Test
+    fun linksFollowARenamedNoteInEveryOtherNote() {
+        File(root, "a/b").mkdirs()
+        File(root, "a/Plan.md").writeText("# Plan\n[[Plan#Plan]]\n")
+        File(root, "Index.md").writeText("\uFEFF[[plan|the plan]] [p](a/Plan.md#x)\r\n`[[Plan]]`\r\n")
+        File(root, "a/b/Deep.txt").writeText("[up](../Plan.md) 😀 [[Other]]\n")
+        File(root, "Other.md").writeText("No links to it: Plan.md\n")
+        File(root, "latin.md").writeBytes("[[Plan]] caf".toByteArray() + 0xe9.toByte())
+        MediaStorage(app).let { media ->
+            File(root, "Pack.reze").outputStream().use { media.writeFmd(it, "[[Plan]]\n", org.json.JSONObject()) }
+        }
+        val untouched = File(root, "Other.md").apply { setLastModified(1_000_000_000_000) }
+        val latin = File(root, "latin.md").readBytes()
+
+        val model = openWorkspace("relink")
+        rename(model, "a/Plan.md", "Big plan")
+        await { model.state.value.message == app.getString(R.string.links_updated, 4) }
+
+        assertEquals("# Plan\n[[Big plan#Plan]]\n", File(root, "a/Big plan.md").readText())
+        assertEquals("\uFEFF[[Big plan|the plan]] [p](a/Big%20plan.md#x)\r\n`[[Plan]]`\r\n", File(root, "Index.md").readText())
+        assertEquals("[up](../Big%20plan.md) 😀 [[Other]]\n", File(root, "a/b/Deep.txt").readText())
+        assertEquals("[[Big plan]]\n", File(root, "Pack.reze").inputStream().use { MediaStorage(app).portableMarkdown(it) })
+        assertEquals(1_000_000_000_000, untouched.lastModified())
+        assertTrue(latin.contentEquals(File(root, "latin.md").readBytes()))
+    }
+
+    @Test
+    fun linksFollowARenamedFolderAndOpenNotesChangeAsEdits() {
+        File(root, "Week 1/pics").mkdirs()
+        File(root, "Week 1/Notes.md").writeText("![p](pics/a.png) [top](../Index.md)\n")
+        File(root, "Week 1/pics/a.png").writeText("x")
+        File(root, "Index.md").writeText("[[Week 1/Notes]] [n](<Week 1/Notes.md>) ![](Week%201/pics/a.png)\n")
+        val model = openWorkspace("relink-folder")
+        model.reading(autosave = false)
+        model.open(Uri.parse(model.state.value.files.first { it.name == "Index.md" }.uri), "Index.md")
+        await { model.state.value.active.name == "Index.md" }
+
+        rename(model, "Week 1", "Archive", directory = true)
+        await { model.state.value.message == app.getString(R.string.links_updated, 1) }
+        val expected = "[[Archive/Notes]] [n](<Archive/Notes.md>) ![](Archive/pics/a.png)\n"
+        assertEquals(expected, model.state.value.active.content)
+        assertTrue(model.state.value.active.dirty)
+        assertTrue(File(root, "Index.md").readText().contains("Week 1"))
+        assertEquals("![p](pics/a.png) [top](../Index.md)\n", File(root, "Archive/Notes.md").readText())
+    }
+
     private fun newModel(key: String): StudioViewModel {
         val store = ViewModelStore().also(viewModels::add)
         val model = StudioViewModel(app, key)
@@ -243,6 +311,14 @@ private class TreeDocumentsProvider(private val rootDir: File) : ContentProvider
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         if (method == "android:isChildDocument") {
             return Bundle().apply { putBoolean("result", true) }
+        }
+        if (method == "android:renameDocument") {
+            val uri = extras!!.getParcelable("uri", Uri::class.java)!!
+            val file = fileForDocId(DocumentsContract.getDocumentId(uri))
+            val renamed = File(file.parentFile, extras.getString(DocumentsContract.Document.COLUMN_DISPLAY_NAME)!!)
+            check(!renamed.exists() && file.renameTo(renamed))
+            val result = DocumentsContract.buildDocumentUriUsingTree(uri, docIdForFile(renamed))
+            return Bundle().apply { putParcelable("uri", result) }
         }
         return super.call(method, arg, extras)
     }

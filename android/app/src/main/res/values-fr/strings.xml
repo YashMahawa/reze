@@ -432,6 +432,7 @@
     <string name="could_not_create_subfolder">Impossible de créer le sous-dossier : %1$s</string>
     <string name="could_not_rename">Impossible de renommer : %1$s</string>
     <string name="renamed_to">Renommé en %1$s</string>
+    <string name="links_updated">Notes dont les liens ont été mis à jour : %1$d</string>
     <string name="portable_saved">Note portable enregistrée</string>
     <string name="portable_exported">Reze portable exporté</string>
     <string name="pdf_exported">PDF exporté</string>

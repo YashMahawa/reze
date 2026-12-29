@@ -432,6 +432,7 @@
     <string name="could_not_create_subfolder">Não foi possível criar a subpasta: %1$s</string>
     <string name="could_not_rename">Não foi possível renomear: %1$s</string>
     <string name="renamed_to">Renomeado para %1$s</string>
+    <string name="links_updated">Notas com links atualizados: %1$d</string>
     <string name="portable_saved">Nota portátil salva</string>
     <string name="portable_exported">Reze portátil exportado</string>
     <string name="pdf_exported">PDF exportado</string>

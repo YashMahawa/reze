@@ -21,6 +21,7 @@ use gpui::{
     Focusable, FontWeight, IntoElement, MouseButton, ScrollHandle, SharedString, Subscription, Window,
 };
 use regex::Regex;
+use reze_document::note_search;
 
 use crate::motion;
 use crate::palette::Palette;
@@ -56,15 +57,14 @@ pub struct Query {
 
 pub fn scan(snapshots: &[(PathBuf, String)], root: Option<&Path>, query: &Query, cancelled: impl Fn() -> bool) -> Results {
     let mut results = Results::default();
-    let options = crate::find::Options { case: query.case, word: false, regex: false };
-    let Ok(pattern) = crate::find::find_regex(&query.text, options) else { return results };
+    let pattern = note_search::Query::new(&query.text, query.case, query.diagrams);
     let mut open = HashSet::new();
     for (path, markdown) in snapshots {
         if cancelled() || results.hits.len() >= MAX_RESULTS {
             return results;
         }
         if open.insert(path.as_path()) {
-            matches_in(path, markdown, &pattern, query.diagrams, &cancelled, &mut results);
+            matches_in(path, markdown, &pattern, query.diagrams, &mut results);
         }
     }
     let mut folders = root.into_iter().map(|root| (root.to_path_buf(), 0)).collect::<Vec<_>>();
@@ -99,7 +99,7 @@ pub fn scan(snapshots: &[(PathBuf, String)], root: Option<&Path>, query: &Query,
                 folders.push((path, depth + 1));
             } else if kind.is_file() && crate::workspace_tree::note_path(&path) && !open.contains(path.as_path()) {
                 match note_text(&path) {
-                    Some(markdown) => matches_in(&path, &markdown, &pattern, query.diagrams, &cancelled, &mut results),
+                    Some(markdown) => matches_in(&path, &markdown, &pattern, query.diagrams, &mut results),
                     None => results.skipped += 1,
                 }
             }
@@ -121,36 +121,26 @@ fn note_text(path: &Path) -> Option<String> {
     Note::searchable_text(bytes, suffix).ok()
 }
 
-fn matches_in(path: &Path, markdown: &str, regex: &Regex, diagrams: bool, cancelled: &impl Fn() -> bool, results: &mut Results) {
-    let mut offset = 0;
-    let initial = results.hits.len();
-    let mut fence = None;
-    for (index, line) in markdown.split_inclusive('\n').enumerate() {
-        if cancelled() {
-            return;
-        }
-        if diagrams || !in_diagram(line, &mut fence) {
-            let text = line.trim_end_matches(['\r', '\n']);
-            for found in regex.find_iter(text).filter(|found| !found.is_empty()) {
-                if results.hits.len() >= MAX_RESULTS || results.hits.len() - initial >= MAX_PER_NOTE {
-                    results.limited = true;
-                    return;
-                }
-                let prefix = &text[..found.start()];
-                let suffix = &text[found.end()..];
-                let left = prefix.char_indices().rev().nth(75).map_or(0, |(index, _)| index);
-                let right = suffix.char_indices().nth(95).map_or(suffix.len(), |(index, _)| index);
-                results.hits.push(Hit {
-                    path: path.to_path_buf(),
-                    line: index + 1,
-                    span: offset + found.start()..offset + found.end(),
-                    before: prefix[left..].into(),
-                    matched: found.as_str().into(),
-                    after: suffix[..right].into(),
-                });
-            }
-        }
-        offset += line.len();
+fn matches_in(path: &Path, markdown: &str, query: &note_search::Query, diagrams: bool, results: &mut Results) {
+    let limit = MAX_PER_NOTE.min(MAX_RESULTS.saturating_sub(results.hits.len()));
+    let (found, more) = query.matches_outside(markdown, limit, |markdown| if diagrams { Vec::new() } else { diagram_lines(markdown) });
+    results.limited |= more;
+    for hit in found {
+        let span = hit.span;
+        let start = markdown[..span.start].rfind('\n').map_or(0, |at| at + 1);
+        let end = markdown[span.end..].find('\n').map_or(markdown.len(), |at| at + span.end);
+        let prefix = &markdown[start..span.start];
+        let suffix = markdown[span.end..end].trim_end_matches('\r');
+        let left = prefix.char_indices().rev().nth(75).map_or(0, |(index, _)| index);
+        let right = suffix.char_indices().nth(95).map_or(suffix.len(), |(index, _)| index);
+        results.hits.push(Hit {
+            path: path.to_path_buf(),
+            line: hit.line,
+            before: prefix[left..].into(),
+            matched: markdown[span.clone()].into(),
+            after: suffix[..right].into(),
+            span,
+        });
     }
 }
 
@@ -164,6 +154,19 @@ pub fn clean_snippet(text: &str, line_start: bool) -> String {
     let text = if line_start { marker.replace(text, "") } else { text.into() };
     let text = link.replace_all(&text, "$1");
     text.replace("**", "").replace("__", "").replace("~~", "").replace('`', "")
+}
+
+/// The lines of `markdown` that are a diagram's source.
+fn diagram_lines(markdown: &str) -> Vec<Range<usize>> {
+    let (mut lines, mut fence, mut offset) = (Vec::new(), None, 0);
+    for line in markdown.split_inclusive('\n') {
+        let end = offset + line.len();
+        if in_diagram(line, &mut fence) {
+            lines.push(offset..end);
+        }
+        offset = end;
+    }
+    lines
 }
 
 fn in_diagram(line: &str, fence: &mut Option<(char, usize, bool)>) -> bool {
@@ -501,11 +504,15 @@ mod tests {
 
     #[test]
     fn hits_carry_byte_spans_and_skip_diagram_source() {
-        let regex = crate::find::find_regex("cat", Default::default()).unwrap();
+        let query = note_search::Query::new("cat", false, false);
         let mut results = Results::default();
         let text = "é cat\n```mermaid\ncat\n```\nCat";
-        matches_in(Path::new("a.md"), text, &regex, false, &|| false, &mut results);
+        matches_in(Path::new("a.md"), text, &query, false, &mut results);
         let spans: Vec<_> = results.hits.iter().map(|hit| (hit.line, &text[hit.span.clone()])).collect();
         assert_eq!(spans, vec![(1, "cat"), (5, "Cat")]);
+        // A chart's words and an inline drawing's are the note's own.
+        let mut results = Results::default();
+        matches_in(Path::new("a.md"), "```reze-chart\ncat\n```\n<svg>cat</svg>\n```svg\ncat\n```", &query, false, &mut results);
+        assert_eq!(results.hits.iter().map(|hit| hit.line).collect::<Vec<_>>(), vec![2, 4]);
     }
 }

@@ -65,7 +65,7 @@ class PdfEngineAndPythonRunnerTest {
             Escaped brackets in alt: ![Plot \[x\] and \\](assets/plot.webp "Plot")
         """.trimIndent()
 
-        val firstPass = JSONArray(markdownImageSourcesJson(markdown))
+        val firstPass = JSONArray(fallbackMarkdownImageSourcesJson(markdown))
         val extracted = (0 until firstPass.length()).map(firstPass::getString)
         assertEquals(
             listOf(
@@ -78,8 +78,7 @@ class PdfEngineAndPythonRunnerTest {
             extracted,
         )
 
-        // Second call exercises the NoClassDefFoundError fallback path after PdfEngine static init failure.
-        val secondPass = JSONArray(markdownImageSourcesJson("![Repeat](<assets/repeat image.png>)"))
+        val secondPass = JSONArray(fallbackMarkdownImageSourcesJson("![Repeat](<assets/repeat image.png>)"))
         assertEquals(1, secondPass.length())
         assertEquals("assets/repeat image.png", secondPass.getString(0))
     }

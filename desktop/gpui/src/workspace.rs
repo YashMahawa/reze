@@ -2615,9 +2615,7 @@ impl Workspace {
         use self::popup::Item;
         let tr = crate::i18n::tr;
         let (words, characters) = self.current().map(|view| {
-            let text = &view.read(cx).text;
-            (text.split_whitespace().filter(|word| word.chars().any(char::is_alphanumeric)).count(),
-             text.chars().filter(|c| !matches!(c, '\n' | '\r')).count())
+            reze_document::outline::counts(&view.read(cx).text)
         }).unwrap_or_default();
         let counts = crate::i18n::trf("{words} words · {characters} characters · {minutes} min read",
             &[("words", &words.to_string()), ("characters", &characters.to_string()), ("minutes", &words.div_ceil(200).to_string())]);

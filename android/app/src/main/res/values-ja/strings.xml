@@ -426,6 +426,7 @@
     <string name="could_not_create_subfolder">サブフォルダを作成できませんでした: %1$s</string>
     <string name="could_not_rename">名前を変更できませんでした: %1$s</string>
     <string name="renamed_to">名前を %1$s に変更しました</string>
+    <string name="links_updated">リンクを更新したノート: %1$d</string>
     <string name="portable_saved">ポータブルノートを保存しました</string>
     <string name="portable_exported">ポータブル Reze をエクスポートしました</string>
     <string name="pdf_exported">PDF をエクスポートしました</string>

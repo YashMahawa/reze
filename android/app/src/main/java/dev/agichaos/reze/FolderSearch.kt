@@ -16,21 +16,16 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import org.json.JSONObject
 
 private val SEARCHABLE_EXTENSIONS = setOf("md", "reze", "smd", "fmd", "markdown", "txt")
 private const val MAX_WALK_ENTRIES = 10_000
 private const val MAX_FOLDER_DEPTH = 32
 private const val MAX_SEARCH_MATCHES = 500
 private const val MAX_MATCHES_PER_NOTE = 50
-private const val SNIPPET_MAX_CHARS = 140
 private const val BATCH_SIZE = 20
 private const val SEARCH_WINDOW_CONCURRENCY = 6
 private const val WALK_DIR_CONCURRENCY = 4
-
-private val FENCE_REGEX = Regex("""^[ \t]{0,3}(`{3,}|~{3,})(.*)$""")
-private val INLINE_SVG_OPEN = Regex("""<svg\b[^>]*>""", RegexOption.IGNORE_CASE)
-private val INLINE_SVG_CLOSE = Regex("""</svg\s*>""", RegexOption.IGNORE_CASE)
-private val DIAGRAM_FENCE_LANGS = setOf("svg", "svg+xml", "image/svg+xml", "mermaid", "reze-chart", "smd-chart")
 
 internal fun isSearchableNoteName(name: String): Boolean {
     if (name.isBlank() || name.startsWith('.')) return false
@@ -239,115 +234,6 @@ internal suspend fun walkFolderTree(
     return results
 }
 
-internal fun maskDiagramSpans(markdown: String): String {
-    if (markdown.isEmpty()) return markdown
-    val spans = ArrayList<IntRange>()
-    val fencedRanges = ArrayList<IntRange>()
-    var offset = 0
-    var openChar = '\u0000'
-    var openSize = 0
-    var openFenceStart = 0
-    var openBodyStart = 0
-    var openIsDiagram = false
-    val probe = StringBuilder()
-    var probeLines = 0
-
-    var idx = 0
-    val total = markdown.length
-    while (idx < total) {
-        val nl = markdown.indexOf('\n', idx)
-        val lineEnd = if (nl < 0) total else nl + 1
-        val bodyEnd = if (lineEnd > idx && markdown[lineEnd - 1] == '\n') {
-            if (lineEnd - 1 > idx && markdown[lineEnd - 2] == '\r') lineEnd - 2 else lineEnd - 1
-        } else lineEnd
-        val body = markdown.substring(idx, bodyEnd)
-        val match = FENCE_REGEX.matchEntire(body)
-        if (match != null) {
-            val marker = match.groupValues[1]
-            if (openChar == '\u0000') {
-                val info = match.groupValues[2].trim().split(Regex("\\s+"), limit = 2).firstOrNull()?.lowercase(Locale.ROOT).orEmpty()
-                openChar = marker[0]
-                openSize = marker.length
-                openFenceStart = offset
-                openBodyStart = offset + (lineEnd - idx)
-                openIsDiagram = info in DIAGRAM_FENCE_LANGS
-                probe.setLength(0)
-                probeLines = 0
-            } else if (marker[0] == openChar && marker.length >= openSize) {
-                fencedRanges.add(openFenceStart until (offset + (lineEnd - idx)))
-                if (openIsDiagram || probe.toString().trimStart().startsWith("<svg", ignoreCase = true)) {
-                    spans.add(openFenceStart until (offset + (lineEnd - idx)))
-                }
-                openChar = '\u0000'
-            }
-        } else if (openChar != '\u0000' && probeLines < 4) {
-            probe.append(body.take(512)).append('\n')
-            probeLines++
-        }
-        offset += (lineEnd - idx)
-        idx = lineEnd
-    }
-    if (openChar != '\u0000') {
-        fencedRanges.add(openFenceStart until total)
-        if (openIsDiagram || probe.toString().trimStart().startsWith("<svg", ignoreCase = true)) {
-            spans.add(openFenceStart until total)
-        }
-    }
-
-    if (markdown.contains("<svg", ignoreCase = true)) {
-        var cursor = 0
-        var fenceIdx = 0
-        while (cursor < total) {
-            val openMatch = INLINE_SVG_OPEN.find(markdown, cursor) ?: break
-            val start = openMatch.range.first
-            while (fenceIdx < fencedRanges.size && fencedRanges[fenceIdx].last < start) fenceIdx++
-            if (fenceIdx < fencedRanges.size && start in fencedRanges[fenceIdx]) {
-                cursor = fencedRanges[fenceIdx].last + 1
-                continue
-            }
-            if (openMatch.value.trimEnd().endsWith("/>")) {
-                spans.add(start..(openMatch.range.last))
-                cursor = openMatch.range.last + 1
-                continue
-            }
-            val closeMatch = INLINE_SVG_CLOSE.find(markdown, openMatch.range.last + 1)
-            val endExclusive = closeMatch?.let { it.range.last + 1 } ?: total
-            spans.add(start until endExclusive)
-            cursor = endExclusive
-        }
-    }
-
-    if (spans.isEmpty()) return markdown
-    val chars = markdown.toCharArray()
-    for (range in spans) {
-        val from = range.first.coerceAtLeast(0)
-        val to = (range.last + 1).coerceAtMost(chars.size)
-        for (i in from until to) {
-            if (chars[i] != '\n' && chars[i] != '\r') chars[i] = '\u0000'
-        }
-    }
-    return String(chars)
-}
-
-internal class FoldedText(
-    val text: String,
-    val starts: IntArray,
-    val ends: IntArray,
-)
-
-private fun foldCodePoint(cp: Int): String = when (cp) {
-    0x00DF, 0x1E9E -> "ss"
-    0x03C2 -> "\u03c3"
-    0x00B5 -> "\u03bc"
-    0xFB00 -> "ff"
-    0xFB01 -> "fi"
-    0xFB02 -> "fl"
-    0xFB03 -> "ffi"
-    0xFB04 -> "ffl"
-    0xFB05, 0xFB06 -> "st"
-    else -> String(Character.toChars(cp)).lowercase(Locale.ROOT)
-}
-
 internal fun clampUtf16Boundary(text: String, index: Int): Int {
     val clamped = index.coerceIn(0, text.length)
     return if (clamped > 0 && clamped < text.length &&
@@ -360,174 +246,10 @@ internal fun clampUtf16Boundary(text: String, index: Int): Int {
     }
 }
 
-internal fun foldWithOffsets(source: String): FoldedText {
-    val sb = StringBuilder(source.length)
-    var starts = IntArray(source.length + 8)
-    var ends = IntArray(source.length + 8)
-    var outLen = 0
-    var i = 0
-    while (i < source.length) {
-        val ch = source[i]
-        if (ch.code < 128) {
-            if (outLen >= starts.size) {
-                val nextCap = maxOf(starts.size * 2, outLen + 1)
-                starts = starts.copyOf(nextCap)
-                ends = ends.copyOf(nextCap)
-            }
-            sb.append(if (ch in 'A'..'Z') (ch.code + 32).toChar() else ch)
-            starts[outLen] = i
-            ends[outLen] = i + 1
-            outLen++
-            i++
-            continue
-        }
-        val cp = source.codePointAt(i)
-        val charCount = Character.charCount(cp)
-        val folded = foldCodePoint(cp)
-        if (outLen + folded.length > starts.size) {
-            val nextCap = maxOf(starts.size * 2, outLen + folded.length)
-            starts = starts.copyOf(nextCap)
-            ends = ends.copyOf(nextCap)
-        }
-        for (k in 0 until folded.length) {
-            sb.append(folded[k])
-            starts[outLen] = i
-            ends[outLen] = i + charCount
-            outLen++
-        }
-        i += charCount
-    }
-    return FoldedText(sb.toString(), starts.copyOf(outLen), ends.copyOf(outLen))
-}
-
-private fun mightContainNeedle(
+/** One note's matches, found by the shared core, and whether [remainingBudget] left some out. */
+private fun searchNote(
     markdown: String,
     query: String,
-    foldedNeedle: String,
-    caseSensitive: Boolean,
-): Boolean {
-    if ('\u0000' in query || '\u0000' in foldedNeedle) return true
-    if (caseSensitive) return markdown.indexOf(query) >= 0
-    if (isAsciiOnly(foldedNeedle) && isAsciiOnly(markdown)) {
-        return markdown.contains(foldedNeedle, ignoreCase = true)
-    }
-    val sb = StringBuilder(markdown.length)
-    var i = 0
-    while (i < markdown.length) {
-        val ch = markdown[i]
-        if (ch.code < 128) {
-            sb.append(if (ch in 'A'..'Z') (ch.code + 32).toChar() else ch)
-            i++
-        } else {
-            val cp = markdown.codePointAt(i)
-            i += Character.charCount(cp)
-            sb.append(foldCodePoint(cp))
-        }
-    }
-    return sb.indexOf(foldedNeedle) >= 0
-}
-
-internal data class SnippetSlice(
-    val snippet: String,
-    val matchStart: Int,
-    val matchEnd: Int,
-)
-
-internal fun formatMatchSnippet(rawLine: String, origStart: Int, origEnd: Int): SnippetSlice {
-    var lead = 0
-    while (lead < rawLine.length && (rawLine[lead] == ' ' || rawLine[lead] == '\t')) lead++
-    var trail = rawLine.length
-    while (trail > lead && (rawLine[trail - 1] == ' ' || rawLine[trail - 1] == '\t' || rawLine[trail - 1] == '\r')) trail--
-    val trimmed = rawLine.substring(lead, trail)
-    val adjStart = (origStart - lead).coerceIn(0, trimmed.length)
-    val adjEnd = (origEnd - lead).coerceIn(adjStart, trimmed.length)
-
-    if (trimmed.length <= SNIPPET_MAX_CHARS) {
-        return SnippetSlice(trimmed, adjStart, adjEnd)
-    }
-
-    val matchLen = (adjEnd - adjStart).coerceAtLeast(1)
-    val contextBefore = ((SNIPPET_MAX_CHARS - matchLen) / 2).coerceAtLeast(16)
-    var winStart = (adjStart - contextBefore).coerceAtLeast(0)
-    var winEnd = (winStart + SNIPPET_MAX_CHARS).coerceAtMost(trimmed.length)
-    if (winEnd - winStart < SNIPPET_MAX_CHARS) {
-        winStart = (winEnd - SNIPPET_MAX_CHARS).coerceAtLeast(0)
-    }
-    if (winStart > 0 && Character.isLowSurrogate(trimmed[winStart])) winStart--
-    if (winEnd < trimmed.length && Character.isLowSurrogate(trimmed[winEnd])) winEnd++
-
-    val prefix = if (winStart > 0) "…" else ""
-    val suffix = if (winEnd < trimmed.length) "…" else ""
-    val body = trimmed.substring(winStart, winEnd)
-    val snippet = prefix + body + suffix
-    val relStart = prefix.length + (adjStart - winStart).coerceIn(0, body.length)
-    val relEnd = prefix.length + (adjEnd - winStart).coerceIn(0, body.length)
-    return SnippetSlice(snippet, relStart, relEnd.coerceAtLeast(relStart))
-}
-
-private fun isAsciiOnly(text: String): Boolean {
-    for (i in 0 until text.length) {
-        if (text[i].code >= 128) return false
-    }
-    return true
-}
-
-private fun findLineMatchSpans(
-    searchLine: String,
-    query: String,
-    foldedNeedle: String,
-    caseSensitive: Boolean,
-): List<IntRange> {
-    val spans = ArrayList<IntRange>()
-    if (caseSensitive) {
-        var cursor = 0
-        while (spans.size < MAX_MATCHES_PER_NOTE && cursor <= searchLine.length) {
-            val pos = searchLine.indexOf(query, cursor)
-            if (pos < 0) break
-            spans.add(pos until (pos + query.length))
-            cursor = pos + query.length.coerceAtLeast(1)
-        }
-        return spans
-    }
-    if (isAsciiOnly(searchLine) && isAsciiOnly(foldedNeedle)) {
-        val haystack = searchLine.lowercase(Locale.ROOT)
-        var cursor = 0
-        while (spans.size < MAX_MATCHES_PER_NOTE && cursor <= haystack.length) {
-            val pos = haystack.indexOf(foldedNeedle, cursor)
-            if (pos < 0) break
-            spans.add(pos until (pos + foldedNeedle.length))
-            cursor = pos + foldedNeedle.length.coerceAtLeast(1)
-        }
-        return spans
-    }
-
-    val folded = foldWithOffsets(searchLine)
-    if (foldedNeedle.isEmpty() || folded.text.isEmpty()) return spans
-    val total = folded.starts.size
-    var fCursor = 0
-    while (spans.size < MAX_MATCHES_PER_NOTE && fCursor <= total) {
-        val fPos = folded.text.indexOf(foldedNeedle, fCursor)
-        if (fPos < 0) break
-        val fEnd = fPos + foldedNeedle.length
-        val onStart = fPos == 0 || folded.starts[fPos] != folded.starts[fPos - 1]
-        val onEnd = fEnd == total || folded.starts[fEnd] != folded.starts[fEnd - 1]
-        if (!onStart || !onEnd) {
-            fCursor = fPos + 1
-            continue
-        }
-        val origStart = folded.starts[fPos]
-        val origEnd = folded.ends[fEnd - 1]
-        spans.add(origStart until origEnd)
-        fCursor = fEnd
-        while (fCursor < total && folded.starts[fCursor] < origEnd) fCursor++
-    }
-    return spans
-}
-
-private suspend fun searchMarkdownLines(
-    markdown: String,
-    query: String,
-    foldedNeedle: String,
     caseSensitive: Boolean,
     excludeDiagrams: Boolean,
     keyPrefix: String,
@@ -540,52 +262,36 @@ private suspend fun searchMarkdownLines(
     remainingBudget: Int,
 ): Pair<List<FolderSearchMatch>, Boolean> {
     if (markdown.isEmpty() || query.isEmpty() || remainingBudget <= 0) return emptyList<FolderSearchMatch>() to false
-    if (!mightContainNeedle(markdown, query, foldedNeedle, caseSensitive)) return emptyList<FolderSearchMatch>() to false
-    val masked = if (excludeDiagrams) maskDiagramSpans(markdown) else markdown
-    val origLines = markdown.split('\n')
-    val searchLines = masked.split('\n')
     val limit = minOf(MAX_MATCHES_PER_NOTE, remainingBudget)
-    val found = ArrayList<FolderSearchMatch>()
-    var truncated = false
-    var lineStartUtf16 = 0
-
-    for (lineIdx in searchLines.indices) {
-        coroutineContext.ensureActive()
-        val rawOrigLine = origLines.getOrElse(lineIdx) { "" }
-        val origLine = rawOrigLine.trimEnd('\r')
-        val searchLine = searchLines[lineIdx].trimEnd('\r')
-        for (span in findLineMatchSpans(searchLine, query, foldedNeedle, caseSensitive)) {
-            if (found.size >= limit) {
-                if (found.size >= remainingBudget) truncated = true
-                break
-            }
-            val origStart = span.first
-            val origEnd = span.last + 1
-            val slice = formatMatchSnippet(origLine, origStart, origEnd)
-            found.add(
-                FolderSearchMatch(
-                    key = "$keyPrefix:${lineIdx + 1}:$origStart",
-                    tabId = tabId,
-                    uri = uri,
-                    name = name,
-                    relative = relative,
-                    line = lineIdx + 1,
-                    column = origStart + 1,
-                    snippet = slice.snippet,
-                    matchStart = slice.matchStart,
-                    matchEnd = slice.matchEnd,
-                    dirty = dirty,
-                    isOpen = isOpen,
-                    sourceStart = lineStartUtf16 + origStart,
-                    sourceEnd = lineStartUtf16 + origEnd,
-                    matchText = origLine.substring(origStart, origEnd),
-                ),
-            )
-        }
-        lineStartUtf16 += rawOrigLine.length + 1
-        if (truncated) break
+    val reply = SharedCore.search(markdown, query, caseSensitive, !excludeDiagrams, limit)
+    if (reply == "null") return emptyList<FolderSearchMatch>() to false
+    val json = JSONObject(reply)
+    val rows = json.getJSONArray("matches")
+    val found = (0 until rows.length()).map { index ->
+        val row = rows.getJSONArray(index)
+        val line = row.getInt(0)
+        val column = row.getInt(1)
+        val start = row.getInt(2)
+        val end = row.getInt(3)
+        FolderSearchMatch(
+            key = "$keyPrefix:$line:$column",
+            tabId = tabId,
+            uri = uri,
+            name = name,
+            relative = relative,
+            line = line,
+            column = column + 1,
+            snippet = row.getString(4),
+            matchStart = row.getInt(5),
+            matchEnd = row.getInt(6),
+            dirty = dirty,
+            isOpen = isOpen,
+            sourceStart = start,
+            sourceEnd = end,
+            matchText = markdown.substring(start, end),
+        )
     }
-    return found to truncated
+    return found to (json.getBoolean("more") && found.size >= remainingBudget)
 }
 
 internal suspend fun streamTextSearch(
@@ -614,7 +320,6 @@ internal suspend fun streamTextSearch(
         return parsed
     }
 
-    val foldedNeedle = if (caseSensitive) query else foldWithOffsets(query).text
     val orderedTabs = tabs.sortedBy { if (it.id == activeTabId) 0 else 1 }
     val allMatches = ArrayList<FolderSearchMatch>()
     val pending = ArrayList<FolderSearchMatch>()
@@ -634,10 +339,9 @@ internal suspend fun streamTextSearch(
         if (tab.id.isEmpty()) continue
         markSeenUri(tab.uri)
         scannedFiles++
-        val (found, hitCap) = searchMarkdownLines(
+        val (found, hitCap) = searchNote(
             markdown = tab.content,
             query = query,
-            foldedNeedle = foldedNeedle,
             caseSensitive = caseSensitive,
             excludeDiagrams = excludeDiagrams,
             keyPrefix = tab.uri ?: "tab:${tab.id}",
@@ -698,10 +402,9 @@ internal suspend fun streamTextSearch(
                             val markdown = runCatching {
                                 openUriStream(parsedUri)?.use { stream -> media.readSearchableNote(stream) }
                             }.getOrNull() ?: return@async null
-                            searchMarkdownLines(
+                            searchNote(
                                 markdown = markdown,
                                 query = query,
-                                foldedNeedle = foldedNeedle,
                                 caseSensitive = caseSensitive,
                                 excludeDiagrams = excludeDiagrams,
                                 keyPrefix = entry.uri,

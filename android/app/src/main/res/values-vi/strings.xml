@@ -426,6 +426,7 @@
     <string name="could_not_create_subfolder">Không thể tạo thư mục con: %1$s</string>
     <string name="could_not_rename">Không thể đổi tên: %1$s</string>
     <string name="renamed_to">Đã đổi tên thành %1$s</string>
+    <string name="links_updated">Số ghi chú đã cập nhật liên kết: %1$d</string>
     <string name="portable_saved">Đã lưu ghi chú di động</string>
     <string name="portable_exported">Đã xuất Reze di động</string>
     <string name="pdf_exported">Đã xuất PDF</string>

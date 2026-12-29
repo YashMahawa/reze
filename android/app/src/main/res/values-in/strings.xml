@@ -426,6 +426,7 @@
     <string name="could_not_create_subfolder">Tidak dapat membuat subfolder: %1$s</string>
     <string name="could_not_rename">Tidak dapat mengganti nama: %1$s</string>
     <string name="renamed_to">Nama diganti menjadi %1$s</string>
+    <string name="links_updated">Catatan dengan tautan yang diperbarui: %1$d</string>
     <string name="portable_saved">Catatan portabel disimpan</string>
     <string name="portable_exported">Reze portabel diekspor</string>
     <string name="pdf_exported">PDF diekspor</string>

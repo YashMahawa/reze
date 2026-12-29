@@ -1,12 +1,16 @@
 package dev.agichaos.reze
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class GrammarCheckTest {
-    private fun flagged(text: String) = GrammarCheck.issues(text).map { text.substring(it.start, it.end) to it.fix }
+    private fun flagged(text: String) = GrammarCheck.issues(text, "en").map { text.substring(it.start, it.end) to it.fix }
 
     @Test fun repeatedWordsAndArticlesAreFlagged() {
         assertEquals(listOf("the the" to "the", "a" to "an", "An" to "A"), flagged("Read the the note. Take a apple. An useful hint."))
@@ -26,8 +30,14 @@ class GrammarCheckTest {
     }
 
     @Test fun frontMatterLanguageDecides() {
-        assertFalse(GrammarCheck.english("---\nlang: hi\n---\nbody", "en"))
-        assertTrue(GrammarCheck.english("---\nlang: [hi, en]\n---\nbody", "fr"))
-        assertTrue(GrammarCheck.english("no front matter", "en"))
+        assertTrue(GrammarCheck.issues("---\nlang: hi\n---\nthe the", "en").isEmpty())
+        assertEquals(1, GrammarCheck.issues("---\nlang: [hi, en]\n---\nthe the", "fr").size)
+        assertEquals(1, GrammarCheck.issues("the the", "en").size)
+        assertTrue(GrammarCheck.issues("the the", "de").isEmpty())
+    }
+
+    @Test fun offsetsAreUtf16AndQuotedCodeIsSkipped() {
+        val text = "😀 é a apple\n> ```\n> the the\n> ```\nsee www.the.the and and"
+        assertEquals(listOf("a" to "an", "and and" to "and"), flagged(text))
     }
 }

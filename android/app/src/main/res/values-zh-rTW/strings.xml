@@ -426,6 +426,7 @@
     <string name="could_not_create_subfolder">無法建立子資料夾：%1$s</string>
     <string name="could_not_rename">無法重新命名：%1$s</string>
     <string name="renamed_to">已重新命名為 %1$s</string>
+    <string name="links_updated">已更新連結的筆記：%1$d</string>
     <string name="portable_saved">已儲存可攜筆記</string>
     <string name="portable_exported">已匯出可攜 Reze</string>
     <string name="pdf_exported">已匯出 PDF</string>

@@ -38,10 +38,6 @@ class StudyPaletteTest {
         assertEquals("Manrope",StudioState().font)
         assertTrue(StudioState().pdf.contains("Manrope"))
     }
-    @Test fun secondaryTurnFollowsVibrantBands() {
-        assertEquals(18.0,secondaryTurn(0.0),0.0); assertEquals(18.0,secondaryTurn(250.0),0.0); assertEquals(15.0,secondaryTurn(251.0),0.0)
-        assertEquals(12.0,secondaryTurn(359.9),0.0); assertEquals(18.0,secondaryTurn(360.0),0.0)
-    }
     @Test fun presetColorsAndOutlineHierarchyAreDeterministic() {
         val base=lightColorScheme()
         assertEquals(base,accentColors(base,"system",false))

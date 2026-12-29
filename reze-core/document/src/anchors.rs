@@ -74,6 +74,12 @@ mod tests {
         assert_eq!(heading_slug("snake_case and-dash"), "snake_case-and-dash");
         assert_eq!(heading_slug("!!!"), "section");
         assert_eq!(heading_slug("Ünïcödé ΑΒΓ"), "ünïcödé-αβγ");
+        // Each space is a dash; nothing is collapsed.
+        assert_eq!(heading_slug("a  b"), "a--b");
+        assert_eq!(heading_slug(""), "section");
+        // Vowel signs stay, the virama goes; numerals of every kind stay.
+        assert_eq!(heading_slug("नमस्ते दुनिया"), "नमसते-दुनिया");
+        assert_eq!(heading_slug("Ⅻ ½ x²"), "ⅻ-½-x²");
     }
 
     #[test]
@@ -91,6 +97,8 @@ mod tests {
         assert_eq!(fragment_slug("caf%C3%A9-au-lait").as_deref(), Some("café-au-lait"));
         assert_eq!(fragment_slug("notes-1").as_deref(), Some("notes-1"));
         assert_eq!(fragment_slug("  ").as_deref(), None);
+        assert_eq!(fragment_slug("%20").as_deref(), None);
+        assert_eq!(fragment_slug("a+b").as_deref(), Some("ab"));
     }
 
     #[test]

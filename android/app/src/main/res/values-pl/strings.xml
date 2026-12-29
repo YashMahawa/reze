@@ -435,6 +435,7 @@
     <string name="could_not_create_subfolder">Nie udało się utworzyć podfolderu: %1$s</string>
     <string name="could_not_rename">Nie udało się zmienić nazwy: %1$s</string>
     <string name="renamed_to">Nowa nazwa: %1$s</string>
+    <string name="links_updated">Notatki ze zaktualizowanymi linkami: %1$d</string>
     <string name="portable_saved">Notatka przenośna zapisana</string>
     <string name="portable_exported">Wyeksportowano przenośny Reze</string>
     <string name="pdf_exported">Wyeksportowano PDF</string>

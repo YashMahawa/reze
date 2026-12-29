@@ -429,6 +429,7 @@
     <string name="could_not_create_subfolder">Submap kon niet worden gemaakt: %1$s</string>
     <string name="could_not_rename">Naam kon niet worden gewijzigd: %1$s</string>
     <string name="renamed_to">Naam gewijzigd in %1$s</string>
+    <string name="links_updated">Notities met bijgewerkte links: %1$d</string>
     <string name="portable_saved">Draagbare notitie opgeslagen</string>
     <string name="portable_exported">Draagbare Reze geëxporteerd</string>
     <string name="pdf_exported">PDF geëxporteerd</string>

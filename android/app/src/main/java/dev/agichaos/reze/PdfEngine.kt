@@ -10,7 +10,7 @@ internal fun markdownImageSourcesJson(markdown: String): String = try {
     fallbackMarkdownImageSourcesJson(markdown)
 }
 
-private fun fallbackMarkdownImageSourcesJson(markdown: String): String {
+internal fun fallbackMarkdownImageSourcesJson(markdown: String): String {
     val result = JSONArray()
     val pattern = Regex("""!\[(?:\\.|[^\]])*]\(\s*(?:<([^>\r\n]+)>|([^\s)\r\n]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)""")
     pattern.findAll(markdown).forEach { match ->
@@ -21,7 +21,7 @@ private fun fallbackMarkdownImageSourcesJson(markdown: String): String {
 }
 
 object PdfEngine {
-    init { System.loadLibrary("reze_core") }
+    init { CoreLibrary.load() }
     /** Writes [markdown] as a PDF to [output]: pictures staged in [assets], `data:` URL
      *  pictures, and web pictures found in the cache [webImages] ("" for none).
      *  An empty string, or the error. */

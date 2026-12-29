@@ -429,6 +429,7 @@
     <string name="could_not_create_subfolder">Alt klasör oluşturulamadı: %1$s</string>
     <string name="could_not_rename">Yeniden adlandırılamadı: %1$s</string>
     <string name="renamed_to">%1$s olarak yeniden adlandırıldı</string>
+    <string name="links_updated">Bağlantıları güncellenen not sayısı: %1$d</string>
     <string name="portable_saved">Taşınabilir not kaydedildi</string>
     <string name="portable_exported">Taşınabilir Reze dışa aktarıldı</string>
     <string name="pdf_exported">PDF dışa aktarıldı</string>

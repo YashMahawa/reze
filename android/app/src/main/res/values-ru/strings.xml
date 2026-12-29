@@ -435,6 +435,7 @@
     <string name="could_not_create_subfolder">Не удалось создать вложенную папку: %1$s</string>
     <string name="could_not_rename">Не удалось переименовать: %1$s</string>
     <string name="renamed_to">Новое имя: %1$s</string>
+    <string name="links_updated">Заметок с обновлёнными ссылками: %1$d</string>
     <string name="portable_saved">Переносимая заметка сохранена</string>
     <string name="portable_exported">Переносимый Reze экспортирован</string>
     <string name="pdf_exported">PDF экспортирован</string>

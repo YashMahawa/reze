@@ -11,6 +11,8 @@ pub mod engine_cli;
 pub mod reader_plan;
 pub mod agent_ops;
 pub mod android_native;
+#[cfg(any(target_os = "android", feature = "host-jni"))]
+mod android_shared;
 pub mod chart;
 pub mod plot;
 pub mod svg_find;
@@ -1672,7 +1674,7 @@ pub fn export(markdown: &str, options: &PdfOptions, assets: &HashMap<String, Vec
     typesetter::export_typst(source, options, assets)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 fn jni_string(env: jni::JNIEnv, value: &str) -> jni::sys::jstring {
     env.new_string(value)
         .or_else(|_| env.new_string(""))
@@ -1680,7 +1682,7 @@ fn jni_string(env: jni::JNIEnv, value: &str) -> jni::sys::jstring {
         .unwrap_or(std::ptr::null_mut())
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_PdfEngine_validateTheme(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, input: jni::objects::JString,
@@ -1695,7 +1697,7 @@ pub extern "system" fn Java_dev_agichaos_reze_PdfEngine_validateTheme(
     jni_string(env, &result)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_PdfEngine_themeLibrary(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, request: jni::objects::JString,
@@ -1710,7 +1712,7 @@ pub extern "system" fn Java_dev_agichaos_reze_PdfEngine_themeLibrary(
     jni_string(env, &result)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_PdfEngine_fontFamilies(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, path: jni::objects::JString,
@@ -1729,7 +1731,7 @@ pub extern "system" fn Java_dev_agichaos_reze_PdfEngine_fontFamilies(
     jni_string(env, &payload)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_PdfEngine_imageSources(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, markdown: jni::objects::JString,
@@ -1745,7 +1747,7 @@ pub extern "system" fn Java_dev_agichaos_reze_PdfEngine_imageSources(
 }
 
 /// Runs a JNI body, turning errors and panics into `fallback`.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 fn jni_guard<T>(fallback: T, body: impl FnOnce() -> Result<T>) -> T {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(body))
         .ok()
@@ -1753,12 +1755,12 @@ fn jni_guard<T>(fallback: T, body: impl FnOnce() -> Result<T>) -> T {
         .unwrap_or(fallback)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 fn jni_bytes(env: &jni::JNIEnv, bytes: &[u8]) -> jni::sys::jbyteArray {
     env.byte_array_from_slice(bytes).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_document(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, markdown: jni::objects::JString,
@@ -1773,7 +1775,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_document(
     jni_string(env, &payload)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_live(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, markdown: jni::objects::JString,
@@ -1784,7 +1786,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_live(
 
 /// Code colours (the shared highlight.js lexer, as GTK, Windows and macOS):
 /// flat triples (start, end, `syntax::KINDS` index) in UTF-16 units.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_codeSpans(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, language: jni::objects::JString, code: jni::objects::JString,
@@ -1800,7 +1802,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_codeSpans(
 }
 
 /// An editing transform (`android_native::edit_json`).
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_edit(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, request: jni::objects::JString,
@@ -1810,7 +1812,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_edit(
 }
 
 /// A GIF's `[width, height, frames]` from its block structure, or `[]`.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_gifFrames(
     env: jni::JNIEnv, _class: jni::objects::JClass, bytes: jni::objects::JByteArray,
@@ -1826,7 +1828,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_gifFrames(
 }
 
 /// A web picture's state (`android_native::web_image_json`).
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_webImage(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, dir: jni::objects::JString, target: jni::objects::JString, enabled: jni::sys::jboolean,
@@ -1840,7 +1842,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_webImage(
 }
 
 /// Ends a web picture download with its bytes, or null when it failed.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_webImageFinish(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, dir: jni::objects::JString, url: jni::objects::JString, bytes: jni::objects::JByteArray,
@@ -1855,7 +1857,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_webImageFinish(
 }
 
 /// A web picture's placeholder card layout (`android_native::web_image_card_json`).
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_webImageCard(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, url: jni::objects::JString, alt: jni::objects::JString,
@@ -1871,7 +1873,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_webImageCard(
 }
 
 /// An agent document operation: `{"result": …}` or `{"error": "…"}`.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_agent(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, request: jni::objects::JString, content: jni::objects::JString,
@@ -1887,7 +1889,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_agent(
     jni_string(env, &payload)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_formulas(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, snippets: jni::objects::JString,
@@ -1901,7 +1903,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_formulas(
     jni_bytes(&env, &packed)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_picture(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
@@ -1920,7 +1922,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_picture(
     jni_bytes(&env, &packed)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_themedDiagram(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
@@ -1934,7 +1936,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_themedDiagram(
     jni_bytes(&env, &packed)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_themedPicture(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
@@ -1950,7 +1952,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_themedPicture(
     jni_bytes(&env, &packed)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_themedSvgText(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
@@ -1963,7 +1965,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_themedSvgText(
     env.new_string(text).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_themedDiagramSvg(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
@@ -1976,7 +1978,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_themedDiagramSvg(
     env.new_string(text).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_svgRegion(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, source: jni::objects::JString,
@@ -1991,7 +1993,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_svgRegion(
     jni_bytes(&env, &packed)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_NativeRender_exportObsidian(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, markdown: jni::objects::JString,
@@ -2020,7 +2022,7 @@ pub extern "system" fn Java_dev_agichaos_reze_NativeRender_exportObsidian(
     env.new_string(error).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni"))]
 #[no_mangle]
 pub extern "system" fn Java_dev_agichaos_reze_PdfEngine_export(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, markdown: jni::objects::JString,
@@ -2830,4 +2832,3 @@ $$
         assert!(!typst.contains("\\\\tag"), "{typst}");
     }
 }
-

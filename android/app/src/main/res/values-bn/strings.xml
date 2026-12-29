@@ -429,6 +429,7 @@
     <string name="could_not_create_subfolder">সাবফোল্ডার তৈরি করা যায়নি: %1$s</string>
     <string name="could_not_rename">নাম বদলানো যায়নি: %1$s</string>
     <string name="renamed_to">নাম বদলে %1$s করা হয়েছে</string>
+    <string name="links_updated">যেসব নোটে লিংক আপডেট হয়েছে: %1$d</string>
     <string name="portable_saved">পোর্টেবল নোট সংরক্ষিত</string>
     <string name="portable_exported">পোর্টেবল Reze এক্সপোর্ট হয়েছে</string>
     <string name="pdf_exported">PDF এক্সপোর্ট হয়েছে</string>

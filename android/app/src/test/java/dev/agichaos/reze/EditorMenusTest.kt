@@ -42,30 +42,7 @@ class EditorMenusTest {
     }
 
     /** The desktop's rule (reze_document::anchors), so a link works on every platform. */
-    @Test fun headingSlugsMatchGithubStyle() {
-        assertEquals("fourier-transform-basics", anchorSlug("Fourier Transform: Basics"))
-        assertEquals("getting-started", anchorSlug("  Getting Started! "))
-        assertEquals("snake_case-and-dash", anchorSlug("snake_case and-dash"))
-        // Each space is a dash; nothing is collapsed.
-        assertEquals("a--b", anchorSlug("a  b"))
-        // Empty after cleaning: "section".
-        assertEquals("section", anchorSlug("!!!"))
-        assertEquals("section", anchorSlug(""))
-        // Unicode letters stay, lower-cased, in NFC: both spellings of é agree.
-        assertEquals("café-au-lait", anchorSlug("Café au lait"))
-        assertEquals(anchorSlug("Café"), anchorSlug("Cafe\u0301"))
-        assertEquals("ünïcödé-αβγ", anchorSlug("Ünïcödé ΑΒΓ"))
-        // As Rust's char::is_alphanumeric: vowel signs stay, the virama goes; numerals of every kind stay.
-        assertEquals("नमसते-दुनिया", anchorSlug("नमस्ते दुनिया"))
-        assertEquals("ⅻ-½-x²", anchorSlug("Ⅻ ½ x²"))
-        // Repeats are numbered in reading order.
-        assertEquals(listOf("notes", "intro", "notes-1", "notes-2", "section", "section-1"),
-            headingAnchors(listOf("Notes", "Intro", "Notes", "notes!", "???", "")))
-        // Fragments are %-decoded before slugging.
-        assertEquals("study-notes", fragmentSlug("Study%20notes"))
-        assertEquals("café", fragmentSlug("Caf%C3%A9"))
-        assertEquals("ab", fragmentSlug("a+b"))
-        assertEquals(null, fragmentSlug("%20"))
+    @Test fun fragmentsFindTheirHeading() {
         val titles = listOf("Study notes", "Intro", "Study notes")
         assertEquals(0, headingForFragment(titles, "Study%20notes"))
         assertEquals(0, headingForFragment(titles, "study-notes"))

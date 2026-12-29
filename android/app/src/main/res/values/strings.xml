@@ -476,6 +476,7 @@
     <string name="could_not_create_subfolder">Could not create subfolder: %1$s</string>
     <string name="could_not_rename">Could not rename: %1$s</string>
     <string name="renamed_to">Renamed to %1$s</string>
+    <string name="links_updated">Links updated in notes: %1$d</string>
     <string name="portable_saved">Portable note saved</string>
     <string name="portable_exported">Portable Reze exported</string>
     <string name="pdf_exported">PDF exported</string>

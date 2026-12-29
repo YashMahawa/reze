@@ -2,7 +2,12 @@ package dev.agichaos.reze
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class SourceOutlineTest {
     @Test fun listsAtxAndSetextHeadingsOutsideCodeAndFrontMatter() {
         val markdown = "---\ntitle: x\n# not a heading\n---\n# Intro **bold**\n\ntext\n```\n# code\n```\nSetext\n===\n\n## [Link](a.md) ##\nSub\n---\n> # quoted\n### مرحبا بالعالم\n#### 日本語の見出し\n"
