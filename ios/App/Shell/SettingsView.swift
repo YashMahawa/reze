@@ -16,6 +16,7 @@ struct SettingsView: View {
                     Text(verbatim: "Aa").font(Font(Fonts.font(settings.font, 52, weight: 700))).foregroundStyle((palette.heading ?? palette.primary).swiftUI).frame(height: 66)
                 } page: { ReadingSettings() }
                 tile("Writing", settings.formatButtons ? String(localized: "Buttons on") : String(localized: "Buttons off")) { icon("keyboard.fill") } page: { WritingSettings() }
+                tile("Python", Python.shared.packages.isEmpty ? String(localized: "Runs in notes") : String(localized: "\(Python.shared.packages.count) packages")) { icon("apple.terminal.fill") } page: { PythonSettings() }
                 tile("Files", settings.autosave ? String(localized: "Autosave on") : String(localized: "Autosave off")) { icon("folder.fill") } page: { FileSettings() }
                 tile("Agent connection", agentStatus) { icon("point.3.connected.trianglepath.dotted") } page: { AgentSettings() }
                 tile("Storage", String(localized: "On this device")) { icon("internaldrive.fill") } page: { StorageSettings() }
@@ -37,6 +38,7 @@ struct SettingsView: View {
             case "appearance": AppearanceSettings().toolbar(.hidden, for: .tabBar)
             case "guide": GuidePage()
             case "writing": WritingSettings().toolbar(.hidden, for: .tabBar)
+            case "python": PythonSettings().toolbar(.hidden, for: .tabBar)
             case "files": FileSettings().toolbar(.hidden, for: .tabBar)
             default: ReadingSettings().toolbar(.hidden, for: .tabBar)
             }
@@ -174,6 +176,7 @@ struct ReadingSettings: View {
             Section {
                 Choice("Images", "photo", $settings.imageAppearance, pictures)
                 Choice("Diagrams", "point.3.connected.trianglepath.dotted", $settings.svgAppearance, pictures)
+                Choice("Python plots", "chart.xyaxis.line", $settings.plotAppearance, [("theme", String(localized: "In the theme’s colors")), ("original", String(localized: "Original (off)"))])
             } header: { Text("Images & diagrams") } footer: {
                 Text("Auto adapts neutral ink and paper and keeps readable colors. Original files and PDF exports are unchanged.")
             }

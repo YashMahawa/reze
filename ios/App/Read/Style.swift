@@ -26,6 +26,10 @@ struct ReadStyle {
     /// The names of the note's `<details>` sections, in order.
     var sections: [String] = []
     var canTick = false
+    /// Python cells answer to Run, and what they gave, by their fold's name.
+    var canRun = false
+    var cells: [String: PythonCell] = [:]
+    var plotsThemed = true
     /// Opens a picture by the target the note gives it.
     var asset: (String) -> Asset? = { _ in nil }
 

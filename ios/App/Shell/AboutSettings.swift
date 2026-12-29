@@ -46,6 +46,7 @@ struct StorageSettings: View {
             ("notes", String(localized: "Notes in Reze's folder"), [Library.home]),
             ("drafts", String(localized: "Drafts and deleted drafts"), [support.appending(path: "drafts"), support.appending(path: "deleted-drafts")]),
             ("own", String(localized: "Imported fonts and themes"), [support.appending(path: "fonts"), support.appending(path: "themes")]),
+            ("python", String(localized: "Python and its packages"), [Python.folder]),
             ("cache-web", String(localized: "Downloaded pictures"), [URL(filePath: WebPictures.folder)]),
         ]
         kinds = await Task.detached {
@@ -73,6 +74,7 @@ struct AboutSettings: View {
                 }.frame(maxWidth: .infinity).padding(.vertical, 10)
             }
             UpdateSection()
+            ExpirySection()
             Section {
                 link("Website", "globe", "https://reze.agichaos.dev")
                 link("Source code", "chevron.left.forwardslash.chevron.right", "https://github.com/YashMahawa/reze")

@@ -30,6 +30,7 @@ final class AppSettings {
     var grammarCheck: Bool { didSet { store.set(grammarCheck, forKey: "grammarCheck") } }
     var youtubeCards: Bool { didSet { store.set(youtubeCards, forKey: "youtubeCards") } }
     var latexAutofix: Bool { didSet { store.set(latexAutofix, forKey: "latexAutofix") } }
+    var plotAppearance: String { didSet { store.set(plotAppearance, forKey: "plotAppearance") } }
     var webPreviews: Bool { didSet { store.set(webPreviews, forKey: "webPreviews") } }
     var savedThemes: [Themes.Saved] { didSet { store.set(try? JSONEncoder().encode(savedThemes), forKey: "savedThemes") } }
     /// The reader's changes to a theme's pattern; empty or below zero is the theme's own.
@@ -56,6 +57,7 @@ final class AppSettings {
         formatButtons = flag("formatButtons", true); typewriterScroll = flag("typewriterScroll", false); lineNumbers = flag("lineNumbers", true)
         spellCheck = flag("spellCheck", false); grammarCheck = flag("grammarCheck", false); youtubeCards = flag("youtubeCards", true)
         latexAutofix = flag("latexAutofix", false); customTheme = text("customTheme", "")
+        plotAppearance = text("plotAppearance", "theme")
         webPreviews = flag("webPreviews", true)
         savedThemes = d.data(forKey: "savedThemes").flatMap { try? JSONDecoder().decode([Themes.Saved].self, from: $0) } ?? []
         patternKind = text("patternKind", ""); patternOpacity = number("patternOpacity", -1); patternSize = number("patternSize", 0); patternSpacing = number("patternSpacing", 0)

@@ -28,6 +28,9 @@ class ReadPage: UIView, UIScrollViewDelegate {
 
     fileprivate(set) var style: ReadStyle?
     fileprivate(set) var folds: [String: Int] = [:]
+    /// Python cells run here, and what they gave.
+    var canRun = false
+    private var cells: [String: PythonCell] = [:]
     private var markdown = ""
     private var blocks: [ReadBlock] = []
     private var sections: [String] = []
@@ -150,6 +153,8 @@ class ReadPage: UIView, UIScrollViewDelegate {
         style.folds = folds.merging(opened) { $1 }
         style.repeats = repeats
         style.canTick = onTick != nil
+        style.canRun = canRun
+        style.cells = cells
         style.pictureMaxHeight = max((screen - insets.top) * 0.92, 200)
         let flipped = Set(sections.indices.filter { folds[sections[$0]] == 1 })
         let old = changed == nil ? [:] : Dictionary(placed.map { ($0.row.item.source, $0.row) }) { a, _ in a }
@@ -471,10 +476,37 @@ class ReadPage: UIView, UIScrollViewDelegate {
         case .picture(let source, let style, let title, _): Viewer.picture(source, style, title, from: self)
         case .formula(let tex, let style): Viewer.formula(tex, style, from: self)
         case .present(let deck, let step, let style): front?.present(Presenter(deck, step, style, self), animated: true)
+        case .run(let key, let code):
+            if cells[key]?.running == true { return Python.shared.stop() }
+            run(key, code)
+        case .install(let key, let name, let code):
+            guard Python.shared.busy == nil else { return }
+            cell(key) { $0.installing = name; $0.failed = nil }
+            Task { @MainActor [weak self] in
+                let good = await Python.shared.work(.install, name)
+                self?.cell(key) { $0.installing = nil; $0.failed = good ? nil : Python.shared.outcome?.details }
+                if good { self?.run(key, code) }
+            }
         case .table(let table):
             UIPasteboard.general.image = table.picture()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             onMessage(String(localized: "Image copied"))
+        }
+    }
+
+    private func cell(_ key: String, _ change: (inout PythonCell) -> Void) {
+        var next = cells[key] ?? PythonCell()
+        change(&next)
+        guard next != cells[key] else { return }
+        cells[key] = next
+        lay(at: topPlace(), changed: [key])
+    }
+    private func run(_ key: String, _ code: String) {
+        cell(key) { $0 = PythonCell(running: true, note: String(localized: "Running…")) }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task { @MainActor [weak self] in
+            let result = await Python.shared.run(code) { words in self?.cell(key) { if $0.running { $0.note = words } } }
+            self?.cell(key) { $0 = PythonCell(result: result) }
         }
     }
 

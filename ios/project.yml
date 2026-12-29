@@ -39,6 +39,11 @@ targets:
         buildPhase: resources
       - path: ../packaging/keys/update-signing.pub
         buildPhase: resources
+      - path: python
+        type: folder
+        buildPhase: resources
+      - path: ../android/app/src/main/python/reze_runner.py
+        buildPhase: resources
       - path: ../docs/THEMING.md
         buildPhase: resources
       - path: ../desktop/gpui/sounds/meow.wav

@@ -339,26 +339,103 @@ struct Layout {
         let key = foldKey(block, style.repeats)
         let folded = (style.folds[key] ?? (style.onCard || !style.sizeByLabels ? 0 : 1)) == 1
         let onCard = style.onCard && palette.codeBody == palette.low
+        let fill = onCard ? palette.surface : palette.codeBody, hair = (palette.codeRing ?? palette.codeLine).alpha(0.7)
         let count = trimmed.reduce(1) { $1 == "\n" ? $0 + 1 : $0 }
-        let head: CGFloat = 44
-        let name = label(language.isEmpty ? "text" : language, 13, weight: 500, palette.codeHeadText)
-        let lines = label(String(localized: "\(count) lines"), 12, palette.codeLabel)
-        let nameX: CGFloat = 42
+        let head: CGFloat = 46
+        let quiet = palette.codeLabel.legible(on: fill), tint = palette.primary.legible(on: fill)
+        let name = label(Self.languageName(language), 14, weight: 600, palette.codeText)
+        let lines = label(count == 1 ? String(localized: "1 line") : String(localized: "\(count) lines"), 13, quiet)
+        let nameX: CGFloat = 36
         var header: [Node] = [
-            SymbolNode(folded ? "chevron.down" : "chevron.up", palette.codeLabel, 12, centre: CGPoint(x: 22, y: head / 2), weight: .semibold),
+            SymbolNode(folded ? "chevron.right" : "chevron.down", quiet, 10, centre: CGPoint(x: 20, y: head / 2), weight: .bold),
             name.moved(nameX, (head - name.frame.height) / 2),
-            lines.moved(nameX + name.frame.width + 10, (head - lines.frame.height) / 2),
+            lines.moved(nameX + name.frame.width + 8, (head - lines.frame.height) / 2 + 0.5),
         ]
-        header.append(ButtonNode(CGRect(x: width - 46, y: 0, width: 44, height: head), "square.on.square", palette.codeHeadText, 13, label: String(localized: "Copy code"), .copy(trimmed)))
-        var children: [Node] = [BoxNode(CGRect(x: 0, y: 0, width: width, height: head), fill: palette.codeHead, header,
-                                        action: .fold(key, open: folded), label: "\(language), \(count) lines")]
+        let runs = style.canRun && language == "python", cell = runs ? style.cells[key] : nil
+        if runs {
+            let on = cell?.running == true, words = on ? String(localized: "Stop") : String(localized: "Run")
+            let text = label(words, 14, weight: 600, tint), wide = text.frame.width + 40
+            header.append(BoxNode(CGRect(x: width - 50 - wide, y: 8, width: wide, height: 30), fill: fill.mixed(palette.primary, 0.14), radius: 15,
+                                  [SymbolNode(on ? "stop.fill" : "play.fill", tint, 11, centre: CGPoint(x: 18, y: 15)), text.moved(28, (30 - text.frame.height) / 2)], action: .run(key, code: trimmed), label: words))
+        }
+        header.append(ButtonNode(CGRect(x: width - 46, y: 1, width: 44, height: 44), "square.on.square", quiet, 12.5, label: String(localized: "Copy code"), .copy(trimmed)))
+        var children: [Node] = [BoxNode(CGRect(x: 0, y: 0, width: width, height: head), header, action: .fold(key, open: folded), label: "\(language), \(count) lines")]
         var height = head
         if !folded {
             let (body, tall) = codeLines(trimmed, language, onCard ? palette.pageSyntax : palette.syntax)
-            children.append(SidewaysNode(CGRect(x: 14, y: head + 10, width: width - 28, height: tall), body))
-            height += tall + 24
+            children.append(BoxNode(CGRect(x: 16, y: head - 1, width: width - 32, height: 1), fill: hair))
+            children.append(SidewaysNode(CGRect(x: 16, y: head + 11, width: width - 32, height: tall), body))
+            height += tall + 25
         }
-        return ([BoxNode(CGRect(x: 0, y: 0, width: width, height: height), fill: onCard ? palette.surface : palette.codeBody, stroke: palette.codeRing ?? palette.codeLine, radius: 16, children)], height)
+        if let cell {
+            let (result, under, tall) = output(cell, key, trimmed)
+            children.append(BoxNode(CGRect(x: 0, y: height, width: width, height: tall), fill: under, [BoxNode(CGRect(x: 0, y: 0, width: width, height: 1), fill: hair)] + result))
+            height += tall
+        }
+        return ([BoxNode(CGRect(x: 0, y: 0, width: width, height: height), fill: fill, stroke: hair, radius: 18, children)], height)
+    }
+    /// The language as people write it.
+    private static func languageName(_ id: String) -> String {
+        ["": "Text", "text": "Text", "txt": "Text", "python": "Python", "py": "Python", "javascript": "JavaScript", "js": "JavaScript", "jsx": "JSX", "typescript": "TypeScript", "ts": "TypeScript", "tsx": "TSX", "rust": "Rust", "swift": "Swift", "kotlin": "Kotlin",
+         "java": "Java", "c": "C", "cpp": "C++", "c++": "C++", "csharp": "C#", "cs": "C#", "go": "Go", "ruby": "Ruby", "php": "PHP", "html": "HTML", "css": "CSS", "json": "JSON", "yaml": "YAML", "toml": "TOML", "xml": "XML", "sql": "SQL", "bash": "Bash", "sh": "Shell",
+         "shell": "Shell", "zsh": "Zsh", "fish": "Fish", "powershell": "PowerShell", "markdown": "Markdown", "md": "Markdown", "latex": "LaTeX", "tex": "TeX", "matlab": "MATLAB", "r": "R", "julia": "Julia", "haskell": "Haskell", "lua": "Lua", "dart": "Dart", "diff": "Diff",
+         "dockerfile": "Dockerfile", "makefile": "Makefile", "verilog": "Verilog", "vhdl": "VHDL", "scala": "Scala", "perl": "Perl"][id.lowercased()] ?? id
+    }
+
+    /// What a Python cell printed and drew, under its code on the same card.
+    private func output(_ cell: PythonCell, _ key: String, _ code: String) -> ([Node], Colour, CGFloat) {
+        let result = cell.running ? nil : cell.result, wrong = result.map { !$0.ok } ?? false
+        let fill = wrong ? palette.errorFill : palette.outputFill, words = wrong ? palette.codeText : palette.outputText
+        let left: CGFloat = 16, room = width - 32
+        var children: [Node] = [], y: CGFloat = 13
+        func line(_ text: String, _ size: CGFloat, _ colour: Colour, weight: Int = 400) {
+            let node = label(text, size, weight: weight, colour, width: room, lineHeight: size * 1.4)
+            children.append(node.moved(left, y))
+            y += node.frame.height + 6
+        }
+        func printed(_ text: String, _ colour: Colour) {
+            let font = Fonts.font("mono", size * 0.84)
+            let (body, tall) = pieces(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: colour.ui]), font, size * 1.3, colour)
+            children.append(SidewaysNode(CGRect(x: left, y: y, width: room, height: tall), body))
+            y += tall + 6
+        }
+        guard let result else {
+            children.append(SpinnerNode(palette.outputLabel, at: CGPoint(x: left, y: y - 1)))
+            let node = label(cell.note, 14, palette.outputLabel, width: room - 30)
+            children.append(node.moved(left + 30, y))
+            return (children, fill, y + node.frame.height + 13)
+        }
+        func trimmed(_ text: String) -> String { text.replacing(/\s+$/, with: "") }
+        let out = trimmed(result.stdout), err = trimmed(result.stderr)
+        if !out.isEmpty { printed(out, words) }
+        if !err.isEmpty { if wrong { line(String(localized: "Error"), 13, palette.errorText, weight: 500) }; printed(err, wrong ? palette.errorText : words) }
+        if out.isEmpty, err.isEmpty, result.figures.isEmpty, result.missing == nil, !wrong { line(String(localized: "The cell ran without output."), 14, palette.outputLabel) }
+        if let missing = result.missing {
+            line(String(localized: "\(missing) isn’t installed for this Python."), 14, words)
+            let busy = cell.installing != nil
+            let name = label(busy ? String(localized: "Installing \(missing)…") : String(localized: "Install \(missing)"), 15, weight: 600, busy ? words : palette.onPrimary)
+            let pill = BoxNode(CGRect(x: left, y: y + 2, width: name.frame.width + (busy ? 58 : 36), height: 40), fill: busy ? palette.high : palette.primary, radius: 20,
+                               (busy ? [SpinnerNode(words, at: CGPoint(x: 14, y: 10))] : []) + [name.moved(busy ? 42 : 18, (40 - name.frame.height) / 2)], action: busy ? nil : .install(key, missing, code: code), label: String(localized: "Install \(missing)"))
+            children.append(pill)
+            y += 50
+            if let failed = cell.failed { line(String(localized: "Couldn’t install \(missing)."), 14, palette.errorText); if !failed.isEmpty { printed(failed, palette.errorText) } }
+        }
+        // Plots lie on this card in its colours; a tap opens the viewer.
+        var own = style
+        own.paper = fill
+        own.svgMode = "original"
+        func rgb(_ c: Colour) -> [Int] { [c.r, c.g, c.b].map { Int(($0 * 255).rounded()) } }
+        for figure in result.figures {
+            var svg = figure
+            if style.plotsThemed, let made = Core.edit("plotSvg", ["text": figure, "theme": ["paper": rgb(fill), "text": rgb(palette.outputText), "axis": rgb(palette.outputLabel), "line": rgb(fill.mixed(palette.outputLabel, 0.35)),
+                                                                                             "primary": rgb(palette.primary), "others": palette.syntax.enumerated().filter { $0.offset != 6 }.map { rgb($0.element) }]]) as? String { svg = made }
+            guard let natural = Pictures.size(.svg(svg), own, width: room, body: 0) else { continue }
+            let scale = min(1, room / natural.width), shown = CGSize(width: natural.width * scale, height: natural.height * scale)
+            children.append(PictureNode(CGRect(x: left + (room - shown.width) / 2, y: y, width: shown.width, height: shown.height), .svg(svg), own, width: room, body: 0, radius: 0,
+                                        action: .picture(.svg(svg), own, title: String(localized: "Plot"), copied: nil), label: String(localized: "Plot")))
+            y += shown.height + 8
+        }
+        return (children, fill, y + 7)
     }
 
     /// Code in pieces of fifty lines, so a long listing is drawn only where it shows.
@@ -372,18 +449,21 @@ struct Layout {
                 if flat[at + 2] == 6 { text.addAttribute(.font, value: Fonts.font("mono", size * 0.88, italic: true), range: range) }
             }
         }
+        return pieces(text, font, size * 1.4, palette.codeText)
+    }
+    private func pieces(_ text: NSAttributedString, _ font: CTFont, _ lineHeight: CGFloat, _ colour: Colour) -> (Node, CGFloat) {
         var children: [Node] = [], start = 0, y: CGFloat = 0, widest: CGFloat = 0
         let string = text.string as NSString
         while start < string.length {
             var end = start
             for _ in 0..<50 where end < string.length { end = NSMaxRange(string.lineRange(for: NSRange(location: end, length: 0))) }
-            let node = TextNode(TextBlock(text.attributedSubstring(from: NSRange(location: start, length: end - start)), width: .infinity, font: font, lineHeight: size * 1.4, color: palette.codeText), at: CGPoint(x: 0, y: y))
+            let node = TextNode(TextBlock(text.attributedSubstring(from: NSRange(location: start, length: end - start)), width: .infinity, font: font, lineHeight: lineHeight, color: colour), at: CGPoint(x: 0, y: y))
             children.append(node)
             y += node.frame.height
             widest = max(widest, node.frame.width)
             start = end
         }
-        if y == 0 { y = size * 1.4 }
+        if y == 0 { y = lineHeight }
         return (BoxNode(CGRect(x: 0, y: 0, width: widest, height: y), children), y)
     }
 

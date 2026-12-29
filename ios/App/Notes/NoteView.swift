@@ -307,6 +307,7 @@ struct NoteView: View {
         page.onFolds = { [weak note] in note?.folds = $0 }
         page.onTick = { [weak note, weak writer] in if note?.mode == "split", let keeper = writer?.keeper { keeper.tick($0) } else { note?.tick($0) } }
         page.onScroll = scrolled
+        page.canRun = true
         page.onLink = follow
         page.onPeek = peek
         page.onMessage = { say($0) }

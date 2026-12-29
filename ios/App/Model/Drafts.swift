@@ -10,17 +10,22 @@ enum Drafts {
         return dir
     }
     private static func file(_ url: URL) -> URL {
-        folder("drafts").appending(path: "\(url.path.utf8.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 }).json")
+        folder("drafts").appending(path: "\(key(url).utf8.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 }).json")
     }
-    static func keep(_ url: URL, _ text: String) { try? JSONEncoder().encode(Draft(path: url.path, text: text)).write(to: file(url), options: .atomic) }
+    /// The note's path; one in Reze's own folder without where that folder is, as an update moves it.
+    private static func key(_ url: URL) -> String {
+        let own = URL.documentsDirectory.standardizedFileURL.path + "/", path = url.standardizedFileURL.path
+        return path.hasPrefix(own) ? "Documents/" + path.dropFirst(own.count) : path
+    }
+    static func keep(_ url: URL, _ text: String) { try? JSONEncoder().encode(Draft(path: key(url), text: text)).write(to: file(url), options: .atomic) }
     static func kept(_ url: URL) -> String? {
-        (try? Data(contentsOf: file(url))).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }.flatMap { $0.path == url.path ? $0.text : nil }
+        (try? Data(contentsOf: file(url))).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }.flatMap { $0.path == key(url) ? $0.text : nil }
     }
     static func clear(_ url: URL) { try? FileManager.default.removeItem(at: file(url)) }
 
     /// Changes given up with "Don't save".
     static func drop(_ url: URL, _ text: String) {
-        try? JSONEncoder().encode(Draft(path: url.path, text: text)).write(to: folder("deleted-drafts").appending(path: "\(UUID().uuidString).json"), options: .atomic)
+        try? JSONEncoder().encode(Draft(path: key(url), text: text)).write(to: folder("deleted-drafts").appending(path: "\(UUID().uuidString).json"), options: .atomic)
         clear(url)
     }
     /// The newest of them, as a note of its own in the open folder.

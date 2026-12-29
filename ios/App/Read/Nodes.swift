@@ -11,6 +11,9 @@ enum ReadAction {
     case formula(String, ReadStyle)
     case present(StepDeck, Int, ReadStyle)
     case table(TableNode)
+    /// Runs or stops a Python cell; adds a package it lacks, then runs it.
+    case run(String, code: String)
+    case install(String, String, code: String)
 }
 
 /// A laid-out part of a row: made off the main thread, shown by `makeView`.
@@ -251,6 +254,19 @@ final class LiveNode: Node {
 }
 
 /// A round or square button with a symbol.
+/// A small wheel that turns while something is waited for.
+final class SpinnerNode: Node {
+    let colour: Colour
+    init(_ colour: Colour, at place: CGPoint) { self.colour = colour; super.init(CGRect(x: place.x, y: place.y, width: 20, height: 20)) }
+    override func makeView(_ page: ReadPage) -> UIView {
+        let view = UIActivityIndicatorView(style: .medium)
+        view.color = colour.ui
+        view.frame = frame
+        view.startAnimating()
+        return view
+    }
+}
+
 final class ButtonNode: Node {
     let symbol: String, colour: Colour, points: CGFloat, label: String, action: ReadAction
     init(_ frame: CGRect, _ symbol: String, _ colour: Colour, _ points: CGFloat, label: String, _ action: ReadAction) {

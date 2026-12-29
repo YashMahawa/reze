@@ -386,6 +386,8 @@ final class LiveKeeper: NSObject, UITextViewDelegate, UITextDropDelegate, UIEdit
     private func tidyTyping() {
         var look = view.typingAttributes
         for key in [NSAttributedString.Key.hidden, .slot, .target] { look[key] = nil }
+        // The empty line after the last one starts at the margin.
+        if view.selectedRange.location == view.textStorage.length, view.textStorage.length > 0, (view.textStorage.string as NSString).character(at: view.textStorage.length - 1) == 10 { look[.paragraphStyle] = nil }
         view.typingAttributes = look
     }
 

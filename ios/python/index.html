@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>Python</title>
+<script>
+// Holds the worker Python runs in, so that a run can be ended at any moment.
+let worker = null
+const tell = message => webkit.messageHandlers.python.postMessage(message)
+function send(message) {
+  if (!worker) {
+    worker = new Worker('worker.mjs', { type: 'module' })
+    worker.onmessage = event => tell(event.data)
+    worker.onerror = event => tell({ id: 0, error: event.message || 'Python could not start' })
+  }
+  worker.postMessage(message)
+}
+function stop() { if (worker) worker.terminate(); worker = null }
+</script>

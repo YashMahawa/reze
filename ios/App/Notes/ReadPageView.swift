@@ -9,6 +9,7 @@ extension ReadStyle {
         style.imageMode = settings.imageAppearance
         style.svgMode = settings.svgAppearance
         style.breakEquations = settings.breakEquations
+        style.plotsThemed = settings.plotAppearance == "theme"
         style.display = UITraitCollection.current.displayScale > 0 ? UITraitCollection.current.displayScale : 3
         if let note { style.asset = { [weak note] in WebPictures.asset($0) ?? note?.asset($0) } }
         return style
@@ -42,7 +43,7 @@ struct ReadPageView: UIViewRepresentable {
         page.centred = centred
         var style = style
         style.display = page.traitCollection.displayScale > 0 ? page.traitCollection.displayScale : style.display
-        let key = "\(text.hashValue)|\(style.size)|\(style.lineHeight)|\(style.font)|\(style.palette.hashKey)|\(style.imageMode)|\(style.svgMode)|\(style.display)|\(widthPercent)|\(UserDefaults.standard.bool(forKey: "webImages"))"
+        let key = "\(text.hashValue)|\(style.size)|\(style.lineHeight)|\(style.font)|\(style.palette.hashKey)|\(style.imageMode)|\(style.svgMode)|\(style.plotsThemed)|\(style.display)|\(widthPercent)|\(UserDefaults.standard.bool(forKey: "webImages"))"
         guard key != context.coordinator.key else { return }
         context.coordinator.key = key
         page.show(text, style: style, widthPercent: widthPercent, at: context.coordinator.first ? place : nil, folds: context.coordinator.first ? folds : page.folds)

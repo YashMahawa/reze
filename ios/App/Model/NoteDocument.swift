@@ -74,8 +74,10 @@ final class NoteDocument: Identifiable {
         text = next
         dirty = text != saved
         waiting?.cancel()
-        guard AppSettings.shared.autosave, dirty, !conflicted else { return }
-        let work = DispatchWorkItem { [weak self] in self?.save() }
+        guard dirty else { return }
+        // Not to be saved by itself: kept as a draft, in case iOS closes Reze.
+        let saves = AppSettings.shared.autosave && !conflicted
+        let work = DispatchWorkItem { [weak self] in guard let self else { return }; if saves { self.save() } else { Drafts.keep(self.url, self.text) } }
         waiting = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
     }

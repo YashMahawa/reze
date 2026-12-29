@@ -55,7 +55,11 @@ final class Library {
             root = url
             access = url
         }
-        if let data = try? Data(contentsOf: Self.recentFile), let list = try? JSONDecoder().decode([RecentNote].self, from: data) { recents = list }
+        if let data = try? Data(contentsOf: Self.recentFile), let list = try? JSONDecoder().decode([RecentNote].self, from: data) {
+            // An update moves Reze's own folder: the same note must not count as another.
+            var seen = Set<String>()
+            recents = list.map { var note = $0; note.path = Self.here(note.path); return note }.filter { seen.insert($0.path).inserted }
+        }
         if !UserDefaults.standard.bool(forKey: "welcomed") { welcome() }
         refresh()
     }
@@ -76,6 +80,12 @@ final class Library {
     }
 
     // MARK: Folder
+
+    /// A path in Reze's own folder, where that folder is now.
+    static func here(_ path: String) -> String {
+        guard let old = path.firstMatch(of: /^.*\/Containers\/Data\/Application\/[0-9A-F-]{36}\/Documents(?=\/|$)/) else { return path }
+        return home.path(percentEncoded: false).replacing(/\/$/, with: "") + path[old.range.upperBound...]
+    }
 
     static func resolve(_ mark: Data) -> URL? {
         var stale = false

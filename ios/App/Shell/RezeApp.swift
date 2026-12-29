@@ -13,7 +13,7 @@ struct RezeApp: App {
         .onChange(of: phase) { _, now in
             let library = Library.shared
             // The relay's socket lives only while Reze is on screen.
-            if now == .active { Agent.shared.connect(); Updates.shared.appeared() } else if now == .background { Agent.shared.pause() }
+            if now == .active { Agent.shared.connect(); Updates.shared.appeared(); Expiry.shared.plan() } else if now == .background { Agent.shared.pause() }
             if now == .active { library.refresh(); library.open.forEach { $0.refresh() } } else { library.open.forEach { $0.settle(); library.remember($0) } }
         }
     }
@@ -122,11 +122,13 @@ struct Home: View {
             router.use()
             if let asked { router.open(library.openNote(asked)) } else if !Self.launched { Launch.run() }
             Self.launched = true
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-windows") { try? "\(UIApplication.shared.connectedScenes.count) \(asked?.lastPathComponent ?? "-")\n".write(toFile: "/tmp/peek/windows", atomically: true, encoding: .utf8) }
+            #endif
         }
         .onOpenURL { url in router.use(); router.open(library.openNote(url)) }
         .onDrop(of: Drops.types, isTargeted: nil) { router.use(); Drops.take($0, router); return true }
         .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) { _ in if phase == .active { router.use() } }
-        .simultaneousGesture(TapGesture().onEnded { router.use() })
         .environment(router)
         .alert("Reze", isPresented: Binding { library.message != nil && router === Router.shared } set: { if !$0 { library.message = nil } }) { Button("OK") {} } message: { Text(library.message ?? "") }
     }
