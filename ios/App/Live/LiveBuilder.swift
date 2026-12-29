@@ -546,7 +546,7 @@ final class LiveBuilder {
                 out.addAttributes([isMono: true, .wash: palette.codeBg.ui, .foregroundColor: (linked ? palette.link : palette.codeText).ui], range: item.range)
                 Wash.room(out, item.range)
             case "math": out.addAttributes([isMono: true, scale: 0.88, .foregroundColor: math], range: item.range)
-            case "link": out.addAttributes([.foregroundColor: palette.link.ui, .underlineStyle: 1, .underlineColor: palette.link.ui.withAlphaComponent(0.7), .target: true], range: item.range)
+            case "link": out.addAttributes([.foregroundColor: palette.link.ui, .ruled: palette.link.ui.withAlphaComponent(0.7), .target: true], range: item.range)
             case "calloutTitle": out.addAttribute(heavy, value: 600, range: item.range)
             default: break
             }

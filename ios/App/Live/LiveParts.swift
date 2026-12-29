@@ -209,6 +209,11 @@ final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             slot.draw(context, CGPoint(x: origin.x + place.x, y: origin.y + place.y))
         }
         let shown = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        storage.enumerateAttribute(.ruled, in: shown) { value, part, _ in
+            guard let rule = value as? UIColor else { return }
+            context.setFillColor(rule.cgColor)
+            for box in boxes(part) { context.fill(CGRect(x: origin.x + box.minX, y: origin.y + box.maxY - box.height * 0.12, width: box.width, height: 1)) }
+        }
         for hint in hints where NSIntersectionRange(hint.range, shown).length > 0 && NSMaxRange(hint.range) <= storage.length && storage.attribute(.hidden, at: hint.range.location, effectiveRange: nil) == nil {
             context.setStrokeColor(UIColor.systemBlue.cgColor)
             context.setLineWidth(2)
@@ -231,6 +236,9 @@ final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         return CGPoint(x: line.minX + at.x, y: line.minY + at.y)
     }
     /// The box behind each line's part of `range`, as high as its font.
+    /// Where the letters of `range` stand, a box for each line. Only letters that show
+    /// count: a hidden mark where the line wraps has no true place, and TextKit then
+    /// measures the whole line wrong.
     private func boxes(_ range: NSRange) -> [CGRect] {
         guard let container = textContainers.first, let storage = textStorage, range.location < storage.length else { return [] }
         let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont ?? .systemFont(ofSize: 15)
@@ -239,14 +247,22 @@ final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         enumerateLineFragments(forGlyphRange: glyphs) { line, used, _, whole, _ in
             let part = NSIntersectionRange(whole, glyphs)
             guard part.length > 0 else { return }
-            var box = self.boundingRect(forGlyphRange: part, in: container)
-            let base = line.minY + self.location(forGlyphAt: part.location).y
-            // It has no width for a range that ends where the line wraps.
-            if box.width < 0.5, NSMaxRange(part) == NSMaxRange(whole) {
-                let from = line.minX + self.location(forGlyphAt: part.location).x
-                box = CGRect(x: from, y: line.minY, width: max(used.maxX - container.lineFragmentPadding - from, 0), height: line.height)
-            }
-            if box.width > 0.5 { out.append(CGRect(x: box.minX, y: base - font.ascender, width: box.width, height: font.ascender - font.descender)) }
+            func shows(_ glyph: Int) -> Bool { !self.propertyForGlyph(at: glyph).contains(.null) && storage.attribute(.hidden, at: self.characterIndexForGlyph(at: glyph), effectiveRange: nil) == nil }
+            func blank(_ glyph: Int) -> Bool { !self.propertyForGlyph(at: glyph).isDisjoint(with: [.elastic, .controlCharacter]) }
+            var from = part.location, to = NSMaxRange(part)
+            while from < to, !shows(from) || self.characterIndexForGlyph(at: from) < range.location { from += 1 }
+            var after = to
+            while after < NSMaxRange(whole), !shows(after) { after += 1 }
+            // At the end of the line the space it wrapped at is not covered.
+            let ends = after >= NSMaxRange(whole)
+            while to > from, !shows(to - 1) || ends && blank(to - 1) { to -= 1; if shows(to) { after = to } }
+            guard to > from else { return }
+            let start = self.location(forGlyphAt: from), left = line.minX + start.x
+            let right = after < NSMaxRange(whole) ? line.minX + self.location(forGlyphAt: after).x : used.maxX - container.lineFragmentPadding
+            var box = CGRect(x: left, y: 0, width: right - left, height: 0)
+            // Right to left, places run the other way.
+            if right <= left { box = self.boundingRect(forGlyphRange: NSRange(location: from, length: to - from), in: container) }
+            if box.width > 0.5 { out.append(CGRect(x: box.minX, y: line.minY + start.y - font.ascender, width: box.width, height: font.ascender - font.descender)) }
         }
         return out
     }
