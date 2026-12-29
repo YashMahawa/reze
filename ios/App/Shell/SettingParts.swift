@@ -94,20 +94,14 @@ struct LookPicker: View {
 /// The palettes with their names; choosing one leaves a custom theme.
 struct PaletteGrid: View {
     @State private var settings = AppSettings.shared
-    @Environment(\.colorScheme) private var scheme
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 16) {
             ForEach(Palettes.all, id: \.id) { palette in
                 let on = settings.themeDocument == nil && settings.accent == palette.id
                 Button { withAnimation(.snappy) { settings.clearPattern(); settings.customTheme = ""; settings.accent = palette.id } } label: {
                     VStack(spacing: 7) {
-                        let colours = Palettes.swatch(palette.id, dark: scheme == .dark)
-                        SwatchCircle(colours: colours).frame(width: 46, height: 46)
-                            .overlay {
-                                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(colours[0].swiftUI).frame(width: 24, height: 24)
-                                    .background(Color(uiColor: .systemBackground), in: .circle).opacity(on ? 1 : 0).scaleEffect(on ? 1 : 0.4)
-                            }
-                            .padding(5).overlay { Circle().strokeBorder(colours[0].swiftUI, lineWidth: 2.5).opacity(on ? 1 : 0) }
+                        SwatchDot(colour: palette.colour, second: Palettes.second[palette.id], on: on).frame(width: 52, height: 52)
+                            .overlay { Image(systemName: "checkmark").font(.system(size: 17, weight: .bold)).foregroundStyle(.white).opacity(on ? 1 : 0).scaleEffect(on ? 1 : 0.4) }
                         Text(palette.name).font(.caption).foregroundStyle(on ? .primary : .secondary).lineLimit(1).minimumScaleFactor(0.7)
                     }.frame(maxWidth: .infinity).contentShape(.rect)
                 }.buttonStyle(TileStyle()).accessibilityAddTraits(on ? .isSelected : [])
@@ -116,19 +110,25 @@ struct PaletteGrid: View {
     }
 }
 
-/// A palette in a circle: one colour, or a half and two quarters for one with several.
-struct SwatchCircle: View {
-    let colours: [Colour]
+/// A palette's dot; one of two colours has a small dot of the second at its edge.
+struct SwatchDot: View {
+    let colour: Colour, second: Colour?, on: Bool
     var body: some View {
         Canvas { context, size in
-            let all = CGRect(origin: .zero, size: size), middle = CGPoint(x: size.width / 2, y: size.height / 2), far = size.width
-            guard colours.count > 2 else { return context.fill(Path(all), with: .color(colours[0].swiftUI)) }
-            for (colour, from, to) in [(colours[0], 135.0, 315.0), (colours[1], 315.0, 405.0), (colours[2], 45.0, 135.0)] {
-                // A hair wider than its share, so no seam shows between two.
-                let slice = Path { $0.move(to: middle); $0.addArc(center: middle, radius: far, startAngle: .degrees(from - 0.4), endAngle: .degrees(to + 0.4), clockwise: false); $0.closeSubpath() }
-                context.fill(slice, with: .color(colour.swiftUI))
+            let all = CGRect(origin: .zero, size: size)
+            func dot(_ rect: CGRect, _ colour: Colour) {
+                let top = colour.mixed(.white, 0.2).swiftUI
+                context.fill(Path(ellipseIn: rect), with: .linearGradient(Gradient(colors: [top, colour.swiftUI]), startPoint: CGPoint(x: rect.midX, y: rect.minY), endPoint: CGPoint(x: rect.midX, y: rect.maxY)))
             }
-        }.clipShape(.circle).overlay { Circle().strokeBorder(.primary.opacity(0.1), lineWidth: 1) }.accessibilityHidden(true)
+            if on { context.stroke(Path(ellipseIn: all.insetBy(dx: 1.25, dy: 1.25)), with: .color(colour.swiftUI), lineWidth: 2.5) }
+            dot(all.insetBy(dx: 5, dy: 5), colour)
+            guard let second else { return }
+            let small = CGRect(x: size.width - 19, y: size.height - 19, width: 18, height: 18)
+            context.blendMode = .destinationOut
+            context.fill(Path(ellipseIn: small.insetBy(dx: -2.75, dy: -2.75)), with: .color(.black))
+            context.blendMode = .normal
+            dot(small, second)
+        }.accessibilityHidden(true)
     }
 }
 

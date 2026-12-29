@@ -95,17 +95,8 @@ enum Palettes {
     static let all: [(id: String, name: String, colour: Colour)] = AppSettings.palettes.compactMap { id in
         file(id).map { (id, $0["name"] as? String ?? id, Colour(hex: $0["seed"] as? String) ?? .black) }
     }
-    /// What a palette's swatch shows: its accent, and for one of several colours its links' (or headings') and its soft fill.
-    @MainActor static func swatch(_ id: String, dark: Bool) -> [Colour] {
-        let key = "\(id)|\(dark)"
-        if let known = swatches[key] { return known }
-        let look = Palette(theme: file(id), accent: id, mode: dark ? .dark : .light)
-        var out = [look.primary]
-        if ["fuchsia", "marigold", "lagoon", "blueprint"].contains(id) { out += [id == "blueprint" ? look.heading ?? look.link : look.link, look.primaryContainer] }
-        swatches[key] = out
-        return out
-    }
-    @MainActor private static var swatches: [String: [Colour]] = [:]
+    /// The other colour of the palettes with two, as bright as their seeds.
+    static let second: [String: Colour] = ["fuchsia": Colour(0x6A4FE0), "marigold": Colour(0x1F74C4), "lagoon": Colour(0xE0447C), "blueprint": Colour(0x8CC8EE)]
     @MainActor private static var made: [String: Palette] = [:]
     /// The chosen colour in one mode, kept: the tiles show three at once.
     @MainActor static func look(_ settings: AppSettings, _ mode: Palette.Mode) -> Palette {
